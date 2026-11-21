@@ -71,6 +71,11 @@ capture task.
 
 ### Durable research and distribution
 
+All research skills assess source dates, applicable versions and supersession before synthesis.
+They retain useful older evidence, identify claims replaced by newer evidence and seek better
+sources when the remaining evidence cannot answer the question. See the
+[source-currency procedure](../skills/research-sources/references/source-currency.md).
+
 `research-sources` and `research-topic` share the [research artifact contract][3]. Every artifact
 is one Markdown file in `output/` with the same documented structure:
 
