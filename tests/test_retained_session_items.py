@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ['claude', 'codex']
 
 
-def command(tmp_path, session, script, *args, payload=None, tool='codex'):
+def command(tmp_path, session, script, *args, payload=None, tool='codex', env=None):
     sessions = tmp_path / 'codex/sessions'
     sessions.mkdir(parents=True, exist_ok=True)
     (sessions / f'{session}.jsonl').write_text(json.dumps({'type': 'session_meta',
@@ -24,7 +24,7 @@ def command(tmp_path, session, script, *args, payload=None, tool='codex'):
         'CHECKLIST_USER_PROFILE': str(tmp_path / 'profile.md'),
         'CLAUDE_CODE_ENTRYPOINT': 'cli', 'HIPPOCAMPUS_HARNESS': tool,
         'CODEX_THREAD_ID': session if tool == 'codex' else '',
-        'CLAUDE_SESSION_ID': session, 'CLAUDE_CODE_SESSION_ID': session}
+        'CLAUDE_SESSION_ID': session, 'CLAUDE_CODE_SESSION_ID': session} | (env or {})
     (tmp_path / 'profile.md').write_text('```checklist-profile\n{"name":"user"}\n```')
     return subprocess.run([sys.executable, str(ROOT / script), *map(str, args)],
         input=json.dumps(payload) if payload is not None else None,
@@ -56,8 +56,13 @@ def lesson(session='A', **changes):
                         'two failing tests.'), **changes}
 
 
+def carried(data):
+    """Every item a handoff carries: its open loops, then its session items."""
+    return [*data['resume']['open_loops'], *data.get('session_items', [])]
+
+
 def lessons(data):
-    return [loop for loop in data['resume']['open_loops'] if loop.get('type') == 'lesson']
+    return [loop for loop in carried(data) if loop.get('type') == 'lesson']
 
 
 @pytest.mark.parametrize('tool', TOOLS)
@@ -231,7 +236,7 @@ def store(tmp_path):
 
 
 def drop_at_wrap(tmp_path, session, item, tool):
-    loops = handoff(tmp_path, session)['resume']['open_loops']
+    loops = carried(handoff(tmp_path, session))
     # The wrap drops this item and keeps every other one.
     wrap_filing(tmp_path, session, tool, *(
         {'index': index, 'rule': 'R6', 'status': 'dropped', 'reason': 'Already in AGENTS.md.'} if loop == item
@@ -294,7 +299,7 @@ def test_a_receipt_closes_only_the_item_of_its_type(tmp_path, tool):
     checkpoint(tmp_path, 'A', tool, items=[lesson(), commitment])
     assert settle_identity(tmp_path, [receipt(lesson())], tool)[0] == 0
     data = checkpoint(tmp_path, 'A', tool)
-    assert lessons(data) == [] and commitment in data['resume']['open_loops']
+    assert lessons(data) == [] and commitment in carried(data)
 
 
 @pytest.mark.parametrize('tool', TOOLS)
@@ -312,7 +317,7 @@ def test_an_artifact_is_stopped_only_by_a_receipt_never_by_its_own_status(tmp_pa
     artifact = {'type': 'artifact', 'context': 'Published artifact', 'location': 'https://example.com/a',
                 'disposition': 'keep', 'session_id': 'A', 'produced_at': '2026-11-05T12:00:00Z', **terminal}
     written = checkpoint(tmp_path, 'A', tool, resume={'open_loops': [artifact]})
-    assert artifact in written['resume']['open_loops']
+    assert artifact in carried(written)
 
 
 @pytest.mark.parametrize('tool', TOOLS)
@@ -448,7 +453,7 @@ def test_settle_records_the_slots_disposition_once_the_handoff_is_saved(tmp_path
                     '--session-id', 'A', tool=tool, payload=dict(payload, spawned_processes=[]))
     assert saved.returncode == 0, saved.stderr
     assert [(row['disposition'], row['identity']['type']) for row in store(tmp_path)] == [(disposition, item['type'])]
-    assert item not in handoff(tmp_path, 'A')['resume']['open_loops']
+    assert item not in carried(handoff(tmp_path, 'A'))
 
 
 # Second review round.
@@ -546,7 +551,7 @@ def test_an_item_the_wrap_keeps_is_written_even_after_an_earlier_receipt(tmp_pat
     checkpoint(tmp_path, 'A', tool, items=[lesson()])
     assert settle_identity(tmp_path, [receipt(lesson())], tool)[0] == 0
     data = handoff(tmp_path, 'A')
-    data['resume']['open_loops'] = [lesson()]
+    data['resume']['open_loops'], data['session_items'] = [lesson()], []
     (tmp_path / 'A.json').write_text(json.dumps(data))
     kept = wrap_filing(tmp_path, 'A', tool, {'index': 0, 'rule': 'R4', 'status': 'declined',
                                               'reason': 'The user wants to discuss it first.'})
@@ -554,3 +559,112 @@ def test_an_item_the_wrap_keeps_is_written_even_after_an_earlier_receipt(tmp_pat
                      '--session-id', 'A', '--trigger', 'wrap', tool=tool, payload=kept)
     assert result.returncode == 0, result.stderr
     assert lessons(handoff(tmp_path, 'A')) == [lesson()]
+
+
+# A checkpoint's open loops match its caller; dropped loops are settled with a bounded record.
+
+def loop(text, session='A', **changes):
+    return {'type': 'open_loop', 'session_id': session, 'produced_at': '2026-11-05T12:00:00Z',
+            'disposition': 'carry to the next session', 'context': text, **changes}
+
+
+def identity(item):
+    return {key: item[key] for key in ('session_id', 'produced_at', 'type', 'context')}
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_a_checkpoint_stores_the_loops_it_was_passed_and_settles_the_dropped_one(tmp_path, tool):
+    first = checkpoint(tmp_path, 'A', tool, resume={'open_loops': [loop('A'), loop('B')]}, items=[lesson()])
+    assert first['resume']['open_loops'] == [loop('A'), loop('B')] and first['session_items'] == [lesson()]
+    second = checkpoint(tmp_path, 'A', tool, resume={'open_loops': [loop('A')]})
+    assert second['resume']['open_loops'] == [loop('A')]
+    assert second['resume']['settled_loops'] == {'count': 1, 'recent': [identity(loop('B'))]}
+    assert second['session_items'] == [lesson()]
+    assert [(row['identity']['text'], row['disposition'], row['reason']) for row in store(tmp_path)] == [
+        ('B', 'dropped', 'not re-supplied at checkpoint')]
+    # The dropped loop stays settled: a later write neither restores nor counts it again.
+    third = checkpoint(tmp_path, 'A', tool, resume={'open_loops': [loop('A')]})
+    assert carried(third) == [loop('A'), lesson()] and third['resume']['settled_loops']['count'] == 1
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_the_settled_loop_record_stays_bounded_while_its_count_grows(tmp_path, tool):
+    for index in range(13):
+        data = checkpoint(tmp_path, 'A', tool, resume={'open_loops': [loop(f'{index:02} ' + 'x' * 300)]})
+    record = data['resume']['settled_loops']
+    assert record['count'] == 12 and len(record['recent']) == 10
+    assert all(len(row['context']) <= 200 for row in record['recent'])
+    assert [row['context'][:2] for row in record['recent']] == [f'{index:02}' for index in range(2, 12)]
+    assert data['resume']['open_loops'] == [loop('12 ' + 'x' * 300)]
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_a_plain_loop_the_caller_drops_is_not_carried_and_not_counted(tmp_path, tool):
+    plain = {'context': 'Check the deploy', 'anchor': {'ticket': 'owner/repo#1'}}
+    checkpoint(tmp_path, 'A', tool, resume={'open_loops': [plain]})
+    data = checkpoint(tmp_path, 'A', tool)
+    assert carried(data) == [] and data['resume']['settled_loops'] == {'count': 0, 'recent': []}
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_a_handoff_without_a_settled_loop_record_settles_nothing_at_its_next_checkpoint(tmp_path, tool):
+    """Before session_items was stored, retained items were written into resume.open_loops."""
+    checkpoint(tmp_path, 'A', tool, resume={'open_loops': [loop('A'), lesson()]})
+    data = handoff(tmp_path, 'A')
+    del data['resume']['settled_loops']
+    (tmp_path / 'A.json').write_text(json.dumps(data))
+    second = checkpoint(tmp_path, 'A', tool, resume={'open_loops': [loop('A')]})
+    assert second['resume']['open_loops'] == [loop('A')] and second['session_items'] == [lesson()]
+    assert store(tmp_path) == [] and second['resume']['settled_loops']['count'] == 0
+
+
+def sweep_inspect(tmp_path):
+    result = command(tmp_path, 'A', 'scripts/lib/sweep.py', 'inspect', '--scope', 'all',
+                     env={'HANDOFF_STATE_DIR': str(tmp_path), 'HOME': str(tmp_path / 'home')})
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_a_chain_never_re_carries_a_loop_its_successor_settled(tmp_path, tool):
+    def write(session, loops):
+        return checkpoint(tmp_path, session, tool, resume={'open_loops': loops})
+
+    (tmp_path / 'home').mkdir()
+    item = loop('X', session='P')
+    write('P', [item])
+    pickup(tmp_path, 'S', 'P', tool)
+    assert item in carried(write('S', []))
+    write('S', [item])
+    # P and S both hold X: the sweep counts it once, for the newer handoff.
+    found = [(Path(candidate['path']).name, candidate['item_count'], candidate.get('superseded_items'))
+             for candidate in sweep_inspect(tmp_path)['candidates']
+             if any(row['item']['context'] == 'X' for row in candidate['items'])]
+    assert found == [('S.json', 1, 0)]
+    write('S', [])
+    assert carried(handoff(tmp_path, 'S')) == [] and len(store(tmp_path)) == 1
+    pickup(tmp_path, 'T', 'P', tool)
+    assert item not in carried(write('T', []))
+    assert item not in carried(write('P', []))
+    assert not any(row['item']['context'] == 'X' for candidate in sweep_inspect(tmp_path)['candidates']
+                   for row in candidate['items'])
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_a_successor_owns_what_it_carries_so_its_predecessor_never_restores_it(tmp_path, tool):
+    checkpoint(tmp_path, 'A', tool, items=[lesson()])
+    pickup(tmp_path, 'B', 'A', tool)
+    assert lessons(checkpoint(tmp_path, 'B', tool)) == [lesson()]
+    assert lessons(checkpoint(tmp_path, 'A', tool)) == []
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_a_handoff_with_its_items_in_open_loops_still_reads_for_pickup(tmp_path, tool):
+    """A handoff written before session_items was stored holds every typed item in open_loops."""
+    checkpoint(tmp_path, 'A', tool)
+    data = handoff(tmp_path, 'A')
+    data['resume']['open_loops'] = [loop('A'), lesson()]
+    del data['session_items'], data['resume']['settled_loops']
+    (tmp_path / 'A.json').write_text(json.dumps(data))
+    pickup(tmp_path, 'B', 'A', tool)
+    assert carried(checkpoint(tmp_path, 'B', tool)) == [loop('A'), lesson()]

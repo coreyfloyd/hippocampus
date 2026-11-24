@@ -66,7 +66,7 @@ def settings():
         raise ValueError('sweep configuration must be an object')
     result = dict(mode='watch-only', idle_days=2, open_session_checks=[],
                   new_ticket_limit=10, report_location=str(Path(handoff.state_dir()).parent / 'sweep-reports'),
-                  archive_retention_days=None, binding_timeout_seconds=30)
+                  archive_retention_days=None, binding_timeout_seconds=30, candidate_item_limit=200)
     result.update(config)
     if result['mode'] not in ('watch-only', 'act'):
         raise ValueError('sweep.mode must be watch-only or act')
@@ -80,6 +80,8 @@ def settings():
         raise ValueError('sweep.binding_timeout_seconds must be positive')
     if type(result['new_ticket_limit']) is not int:
         raise ValueError('sweep.new_ticket_limit must be an integer')
+    if type(result['candidate_item_limit']) is not int or result['candidate_item_limit'] < 1:
+        raise ValueError('sweep.candidate_item_limit must be a positive integer')
     checks = result['open_session_checks']
     if not isinstance(checks, list) or not all(isinstance(c, str) and c.strip() for c in checks):
         raise ValueError('sweep.open_session_checks must be a list of non-empty command strings')
@@ -123,9 +125,11 @@ def null_loops_as_empty(data):
 
 
 def carried_items(data, path):
-    """Every open loop is a carried item, typed or not, with the sweep's fallback identity.
+    """Every open loop, typed or not, then every session item, with the sweep's fallback identity.
 
-    The sweep and the catch-up pass both list items through this function.
+    The sweep and the catch-up pass both list items through this function. ``position`` is
+    an open loop's index in ``resume.open_loops``, which names an empty loop, and None for a
+    session item; ``label`` names the item's field and index.
     """
     resume = data.get('resume')
     if not isinstance(resume, dict):
@@ -133,9 +137,15 @@ def carried_items(data, path):
     loops = resume.get('open_loops', [])
     if not isinstance(loops, list):
         raise ValueError('resume.open_loops must be an array')
-    if not all(isinstance(item, dict) for item in loops):
+    held = data.get('session_items', [])
+    if not isinstance(held, list):
+        raise ValueError('session_items must be an array')
+    if not all(isinstance(item, dict) for item in [*loops, *held]):
         raise ValueError('carried item must be an object')
-    return [{'item': item, 'identity': item_identity(item, data, path)} for item in loops]
+    return ([{'item': item, 'identity': item_identity(item, data, path), 'position': index,
+              'label': f'open_loops[{index}]'} for index, item in enumerate(loops)]
+            + [{'item': item, 'identity': item_identity(item, data, path), 'position': None,
+                'label': f'session_items[{index}]'} for index, item in enumerate(held)])
 
 
 def identity_key(identity):
@@ -198,8 +208,8 @@ WARN_ONLY_LINT = (
     r'spawned_processes must be an array',
     r'spawned_processes\[\d+\] not an object',
     r'spawned_processes\[\d+\] missing pid\+started_at — identity reconcile \(F4\) is impossible without both; kill -0 alone can hit a stranger',
-    r'open_loops\[\d+\]\.context is \d+ chars — that reads like durable progress; put it in the record and leave a pointer here',
-    r'open_loops\[\d+\] has no anchor \(ticket\|project\) and no disposition — an un-anchored loop MUST say where it will be filed',
+    r'(?:open_loops|session_items)\[\d+\]\.context is \d+ chars — that reads like durable progress; put it in the record and leave a pointer here',
+    r'(?:open_loops|session_items)\[\d+\] has no anchor \(ticket\|project\) and no disposition — an un-anchored loop MUST say where it will be filed',
 )
 
 
@@ -266,18 +276,48 @@ def discover(scope, config, now):
             # An untyped or empty loop settled by its dropped receipt is never filed again; the
             # handoff's report row counts the loops skipped so.
             carried = carried_items(data, path)
-            items = [item for index, item in enumerate(carried)
-                     if handoff.receipt_key(handoff.loop_receipt_identity(item['item'], data, index)) not in settled]
-            occurrences = Counter(identity_key(item['identity']) for item in items)
-            for item in items:
-                item['identity_occurrences'] = occurrences[identity_key(item['identity'])]
+            items = [{'item': item['item'], 'identity': item['identity']} for item in carried
+                     if handoff.receipt_key(handoff.loop_receipt_identity(item['item'], data, item['position']))
+                     not in settled]
             result['candidates'].append({'path': str(path), 'directory': directory or 'unknown directory',
                 'session_id': session or path.stem, 'activity_at': activity, 'idle_seconds': idle,
                 'abandoned': idle > config['idle_days'] * 86400,
                 'items': items, 'settled_loops': len(carried) - len(items), 'handoff': data, 'source_snapshot': source_snapshot, 'warnings': warnings})
         except (OSError, ValueError, TypeError, AttributeError) as exc:
             result['errors'].append({'path': str(path), 'reason': str(exc)})
+    limit_items(result['candidates'], config['candidate_item_limit'])
     return result
+
+
+def written_time(candidate):
+    """A candidate's handoff write time, else its activity time, for ordering copies."""
+    try:
+        return timestamp(candidate['handoff'].get('written_at'))
+    except ValueError:
+        return candidate['activity_at']
+
+
+def limit_items(candidates, limit):
+    """Count each identity once across candidates, then judge at most ``limit`` items of each.
+
+    An identity carried by several handoffs belongs to the newest one; older copies are
+    already-settled duplicates (``superseded_items``). A candidate's items past the limit
+    are deferred: they stay in its handoff, pending a later run (``deferred_items``).
+    ``item_count`` is the candidate's item count after this deduplication.
+    """
+    owner = {}
+    for candidate in sorted(candidates, key=written_time, reverse=True):
+        for item in candidate['items']:
+            owner.setdefault(identity_key(item['identity']), candidate['path'])
+    for candidate in candidates:
+        items = [item for item in candidate['items'] if owner[identity_key(item['identity'])] == candidate['path']]
+        candidate['superseded_items'] = len(candidate['items']) - len(items)
+        candidate['item_count'] = len(items)
+        candidate['deferred_items'] = max(0, len(items) - limit)
+        candidate['items'] = items[:limit]
+        occurrences = Counter(identity_key(item['identity']) for item in candidate['items'])
+        for item in candidate['items']:
+            item['identity_occurrences'] = occurrences[identity_key(item['identity'])]
 
 
 @contextmanager
@@ -599,7 +639,7 @@ def build_report(discovery, decisions, plan, ask, checks, interactive, started, 
                     ['keep work', 'review files'], 'handoff lists uncommitted files', ask)
         clean_check = archive_worktree_check(candidate)
         candidate['archive_worktree_check'] = clean_check
-        archive = (not dirty and (clean_check is None or clean_check['clean']) and
+        archive = (not dirty and not candidate.get('deferred_items') and (clean_check is None or clean_check['clean']) and
                    not any(row.get('native_step') in checklist.NATIVE for row in outcomes) and
                    all(row['outcome'] == 'dry run' or
                        (row.get('already_settled') and row['outcome'] in ('already_written', 'dropped'))
@@ -608,8 +648,9 @@ def build_report(discovery, decisions, plan, ask, checks, interactive, started, 
         section[key].append({'path': candidate['path'], 'outcome': 'dry run' if archive else 'kept',
             'worktree_check': clean_check,
             'destination': str(Path(candidate['path']).parent / 'archive' / Path(candidate['path']).name),
-            'reason': 'all items would be filed or dropped' if archive else 'unfiled items, unbound ask, or uncommitted files',
-            **settled_loops(candidate)})
+            'reason': 'all items would be filed or dropped' if archive else
+                      'unfiled or deferred items, unbound ask, or uncommitted files',
+            **handoff_counts(candidate)})
     protected = worktree_protection(discovery, report, checks)
     for candidate in discovery['candidates']:
         if not candidate['abandoned']:
@@ -636,9 +677,11 @@ def build_report(discovery, decisions, plan, ask, checks, interactive, started, 
     return report
 
 
-def settled_loops(candidate):
-    """How many settled untyped or empty loops the sweep skipped in this handoff, when any."""
-    return {'settled_loops': candidate['settled_loops']} if candidate.get('settled_loops') else {}
+def handoff_counts(candidate):
+    """The handoff's items this run did not judge, when any: settled untyped or empty loops it
+    skipped, copies a newer handoff carries, and items past the candidate item limit."""
+    return {key: candidate[key] for key in ('settled_loops', 'superseded_items', 'deferred_items')
+            if candidate.get(key)}
 
 
 def pending_path():
@@ -991,34 +1034,10 @@ def apply_knowledge(report, row, assessment, profile):
         raise_fact_ask(report, row, done['resume']['open_loops'][0])
 
 
-def share_result(row, first):
-    """Copy the one journaled ask's standing onto a row that shares it."""
-    row['outcome'] = 'dry run' if first['outcome'] == 'intent' else first['outcome']
-    for key in ('receipt', 'destination', 'error'):
-        if key in first:
-            row[key] = first[key]
-
-
 def journal_ask(report, followup):
-    """One ask per item in a run: a second handoff carrying the item shares the first ask's result."""
-    if not report['ask_bound']:
-        return
-    key = handoff.session_item_identity(ledger_item(followup))
-    first = next((row for row in report['work'] if row['operation'] == 'ask' and row.get('settles') == followup['settles']
-                  and handoff.session_item_identity(ledger_item(row)) == key), None)
-    if first is None:
+    """Journal one ask for an item; discovery gives each item identity to one handoff only."""
+    if report['ask_bound']:
         add_intent(report, followup, followup['directory'], 'ask')
-        return
-    followup.update(shares_ask=first['write_id'], reason='One ask per item: shares the ask raised for ' + first['source_handoff'])
-    share_result(followup, first)
-
-
-def settle_shared_asks(report, first):
-    for section in report['directories'].values():
-        for rows in section.values():
-            for row in (rows if isinstance(rows, list) else []):
-                if isinstance(row, dict) and row.get('shares_ask') == first['write_id']:
-                    share_result(row, first)
 
 
 def raise_fact_ask(report, row, item):
@@ -1241,8 +1260,6 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
                 row.update(outcome='carried', reason=OPEN_SESSION + '; the sweep applies nothing from it')
             else:
                 apply_assessed(report, row, result, knowledge_profile)
-        if row['operation'] == 'ask':
-            settle_shared_asks(report, row)
         if row.get('settles') and row['outcome'] in ('written', 'already_written'):
             record_delivered_ask(row)
         if row['operation'] == 'file_slot' and row['outcome'] == 'failed' and result.get('pending') is True:
@@ -1451,11 +1468,11 @@ def finish_act(report, discovery, ask, path, save, send_ask):
             live_check = (initial_check if any(Path(directory) == Path(root) or Path(root) in Path(directory).parents
                                               for root in removed_paths) else archive_worktree_check(candidate))
             clean = all(check is None or check['clean'] for check in (initial_check, live_check))
-            archived = (clean and not candidate['handoff'].get('uncommitted_files') and
+            archived = (clean and not candidate['handoff'].get('uncommitted_files') and not candidate.get('deferred_items') and
                         all(r['outcome'] in ('written', 'already_written', 'dropped') for r in outcomes) and
                         all(r['outcome'] in ('written', 'already_written') for r in asks))
             row = dict(path=source, outcome='kept', worktree_check=live_check,
-                       reason='unfiled items, asks, or uncommitted files', **settled_loops(candidate))
+                       reason='unfiled or deferred items, asks, or uncommitted files', **handoff_counts(candidate))
             unpushed = [r for r in outcomes if r['outcome'] == 'not pushed']
             if unpushed:
                 row['reason'] = 'lesson commits not pushed: ' + '; '.join(

@@ -261,13 +261,13 @@ def inventory(store, cutoff, receipts, paths=None):
             if null_loops and written_before(data, cutoff):
                 warnings.append(str(path) + ': ' + sweep.NULL_LOOPS)
             subject = data.get('subject')
-            for index, carried in enumerate(carried_items):
-                problem = unstable_identity(carried['item'], data, index)
+            for carried in carried_items:
+                problem = unstable_identity(carried['item'], data, carried['position'])
                 if problem:
-                    loop_errors.append(str(path) + ': open_loops[' + str(index) + '] ' + problem)
+                    loop_errors.append(str(path) + ': ' + carried['label'] + ' ' + problem)
                     continue
                 identity = carried['identity']
-                loop = handoff.loop_receipt_identity(carried['item'], data, index)
+                loop = handoff.loop_receipt_identity(carried['item'], data, carried['position'])
                 if loop:
                     # An untyped or empty loop is identified by its receipt identity, whose reserved
                     # type keeps an empty loop and an untyped loop of the same text apart.

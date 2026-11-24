@@ -29,6 +29,7 @@ Add a `sweep` object to the existing hippocampus configuration file resolved by
     "idle_days": 2,
     "open_session_checks": [],
     "new_ticket_limit": 10,
+    "candidate_item_limit": 200,
     "report_location": "~/sweep-reports",
     "archive_retention_days": null
   }
@@ -89,7 +90,9 @@ control creation capacity and optional archive deletion respectively.
 Retention runs only through the separate `retention` command described below. Watch-only creates no ticket and
 deletes nothing, regardless of these values. Act mode never deletes a
 handoff; it can remove eligible linked worktrees and their local branches. `binding_timeout_seconds` defaults to 30; it
-must be a positive finite number.
+must be a positive finite number. `candidate_item_limit` (a positive integer, default 200)
+is the most items one run judges from any one handoff, so a handoff with a long item list
+never crowds out the other candidates; see deferred items below.
 
 ## Command and judgment contract
 
@@ -102,7 +105,10 @@ python3 scripts/lib/sweep.py run --scope all --decisions /example/decisions.json
 
 `inspect` prints candidates as JSON and writes nothing. Candidates include the
 original handoff, directory, session id, latest activity, idle seconds,
-abandoned status, and every item's identity. Identity consists of the producing
+abandoned status, and every item's identity. A handoff's items are its
+`resume.open_loops`, then its top-level `session_items`; a handoff written before
+`session_items` was stored holds them all in `resume.open_loops` and reads the same.
+Identity consists of the producing
 session, production time and text. Legacy items without provenance use their
 source handoff's session and timestamp, falling back to the filename and file
 write time. No item is identified by its array position.
@@ -118,6 +124,14 @@ multiple supplied decisions for an ambiguous identity all produce that same
 retained outcome per copy; none is applied. Discovery repeats this check at
 run time. This check is local to a handoff: carrying the same identity into a
 separate successor handoff is valid and does not create an ambiguity.
+
+Across handoffs, the sweep counts each identity once, for the newest handoff that
+carries it (by `written_at`). Older copies are already-settled duplicates: they are not
+judged, and their handoff's row reports how many as `superseded_items`. Each candidate's
+`item_count` is its item count after this deduplication. A run judges at most
+`candidate_item_limit` of a candidate's items, in handoff order; the rest are **deferred
+items**: they stay in the handoff, pending a later run, the candidate's
+`deferred_items` counts them, and its handoff is kept with that count in the report.
 
 The sweep skill chooses filing rules using the checklist's ordered filing
 rules, then supplies an array via `--decisions`. Each row names `handoff` (the

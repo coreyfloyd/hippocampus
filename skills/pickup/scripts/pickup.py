@@ -270,6 +270,8 @@ def handoff_briefing(path, no_commitments=False):
     files = files if isinstance(files, list) else []
     loops = resume.get("open_loops", [])
     loops = loops if isinstance(loops, list) else []
+    items = handoff.get("session_items", [])
+    loops = [*loops, *(items if isinstance(items, list) else [])]
     report = {
         "version": REPORT_VERSION,
         "source": "handoff",

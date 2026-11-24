@@ -482,7 +482,7 @@ class ChecklistTests(unittest.TestCase):
                 self.assertEqual(result.returncode, int(bound), result.stderr)
                 self.assertIn("progress now", result.stderr)
                 self.assertIn("tickets", result.stderr)
-                self.assertTrue(json.loads(target.read_text())["resume"]["open_loops"])
+                self.assertTrue(json.loads(target.read_text())["session_items"])
 
     def test_wrap_rejects_lost_unbound_ask_and_unfinished_next_action(self):
         profile = self.filing_profile(ask=False)
@@ -526,15 +526,15 @@ class ChecklistTests(unittest.TestCase):
             self.assertEqual(checkpoint.returncode, 0, checkpoint.stderr)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(result.stdout), {"wrap": "ok", "record_check": "not run: record unbound"})
-            loops = json.loads(target.read_text())["resume"]["open_loops"]
-            self.assertEqual(loops, items)
+            data = json.loads(target.read_text())
+            self.assertEqual([*data["resume"]["open_loops"], *data.get("session_items", [])], items)
 
     def test_wrap_fails_when_the_handoff_is_invalid(self):
         with tempfile.TemporaryDirectory() as directory:
             checkpoint, result, _ = self.wrap(directory, [{"type": "decision", "context": "no author"}])
             self.assertNotEqual(checkpoint.returncode, 0)
             self.assertEqual(result.returncode, 1)
-            self.assertIn("wrap failed: handoff invalid: open_loops[0].session_id must be a non-empty string", result.stderr)
+            self.assertIn("wrap failed: handoff invalid: session_items[0].session_id must be a non-empty string", result.stderr)
             missing = subprocess.run([sys.executable, str(ENGINE), "wrap-check", "--written-handoff", str(Path(directory) / "absent.json")], text=True, capture_output=True)
             self.assertEqual(missing.returncode, 1)
             self.assertIn("handoff invalid: no file at", missing.stderr)

@@ -57,7 +57,7 @@ def prepare(report, no_commitments=False):
     handoff = report['handoff']
     references = []
     # Ticket pointers are typed anchors, not text mined from a transcript.
-    for loop in handoff['resume'].get('open_loops', []):
+    for loop in [*handoff['resume'].get('open_loops', []), *handoff.get('session_items', [])]:
         anchor = loop.get('anchor') if isinstance(loop, dict) else None
         reference = anchor.get('ticket') if isinstance(anchor, dict) else None
         if isinstance(reference, str) and reference.strip() and reference not in references:

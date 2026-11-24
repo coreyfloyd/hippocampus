@@ -141,8 +141,9 @@ The outlines follow the engines where wording elsewhere is narrower or broader:
   engine actually uses `ambient_session_id`, prioritizing `CODEX_THREAD_ID`
   before either Claude session variable. Capture passes an explicit sandbox ID.
 
-Checkpoint stores unrecorded input `session_items` as `resume.open_loops`, appends
-`resume.session_history` and retains the dated entries in the ledger, and removes the top-level input array. The outline
+Checkpoint stores `resume.open_loops` as supplied and unrecorded input `session_items`, with
+the pending artifact from the ledger, in the stored top-level `session_items`; it appends
+`resume.session_history`, retains the dated entries in the ledger, and writes `resume.settled_loops`. The outline
 distinguishes input from stored output. The tool hook's repository observations
 have no `kind` field; they are documented separately from the four explicit
 command-generated entry kinds in the example.

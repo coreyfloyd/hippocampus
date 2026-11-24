@@ -307,8 +307,17 @@ def slot_inputs(plan: Sequence[Mapping[str, Any]], slot: str,
     if not isinstance(resume, Mapping) or not isinstance(resume.get("open_loops", []), list):
         raise ValueError("resume.open_loops must be an array")
     return [{"index": index, "item": copy.deepcopy(item)}
-            for index, item in enumerate(resume.get("open_loops", []))
+            for index, item in enumerate(filing_inputs(handoff))
             if isinstance(item, dict) and item.get("type") in consumes]
+
+
+def filing_inputs(handoff: Mapping[str, Any]) -> list[Any]:
+    """The items a filing pass indexes: the open loops, then the unrecorded session items."""
+    loops = handoff.get("resume", {}).get("open_loops", [])
+    current = handoff.get("session_items", [])
+    return [*(loops if isinstance(loops, list) else []),
+            *(item for item in (current if isinstance(current, list) else [])
+              if not (isinstance(item, Mapping) and item.get("recorded") is True))]
 
 
 def settle(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
@@ -331,8 +340,14 @@ def settle(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
         removed.update(indexes)
     result = copy.deepcopy(dict(handoff))
     if "resume" in result and "open_loops" in result["resume"]:
-        loops = result["resume"]["open_loops"]
-        result["resume"]["open_loops"] = [loop for i, loop in enumerate(loops) if i not in removed]
+        loops = filing_inputs(result)
+        count = len(result["resume"]["open_loops"])
+        result["resume"]["open_loops"] = [loop for i, loop in enumerate(loops[:count]) if i not in removed]
+        if isinstance(result.get("session_items"), list):
+            unrecorded = iter(range(count, len(loops)))
+            result["session_items"] = [item for item in result["session_items"]
+                                       if (isinstance(item, Mapping) and item.get("recorded") is True)
+                                       or next(unrecorded) not in removed]
         # A saved item is settled, so no later checkpoint restores it from the ledger.
         module = _load_handoff_module()
         session_id = result.get("subject", {}).get("session_id") or module.ambient_session_id()
@@ -457,7 +472,7 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
     if (not isinstance(loops, list) or not isinstance(current, list)
             or not all(isinstance(item, Mapping) for item in [*loops, *current])):
         raise ValueError("filing items must be arrays of objects")
-    loops = [*loops, *(item for item in current if item.get("recorded") is not True)]
+    loops = filing_inputs(handoff)
     if (not isinstance(outcomes, list) or not all(isinstance(row, Mapping) for row in outcomes)
             or any(type(row.get("index")) is not int for row in outcomes)
             or sorted(row["index"] for row in outcomes) != list(range(len(loops)))):
@@ -718,7 +733,7 @@ def filing_check(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
     bindings["ask"] = ask
     writes = next(step for step in plan if step["id"] == "record")["record_writes"]
     bindings.update(writes)
-    loops = data.get("resume", {}).get("open_loops", [])
+    loops = filing_inputs(data)
     for row in report.get("items", []):
         item = row.get("item")
         if row.get("binding") == "ask" and (row.get("status") == "filed" or row.get("ask_status") == "filed"):
@@ -806,7 +821,7 @@ def saved_state(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
             kept.append(f"{label}: native {binding} item kept in handoff ({reason})")
         else:
             not_saved.append(f"{label}: {status or 'pending'}: {reason}")
-    for item in data.get("resume", {}).get("open_loops", []):
+    for item in filing_inputs(data):
         if not isinstance(item, Mapping) or any(row.get("item") == item for row in rows):
             continue
         label = item.get("context", str(item))
@@ -1359,10 +1374,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             loops = resume.get("open_loops", [])
             if isinstance(loops, list):
                 # The lessons and knowledge steps see every unsettled retained item,
-                # including a successor's own, without reading the transcript.
+                # including a successor's own, without reading the transcript; the wrap
+                # files the handoff's session items as open loops.
                 _, settled = module._session_item_rows(session_id)
                 resume["open_loops"] = module.merge_session_items(
-                    [loop for loop in loops if module.session_item_identity(loop) not in settled], session_id)
+                    [loop for loop in module.handoff_items(handoff)
+                     if module.session_item_identity(loop) not in settled], session_id)
+                handoff = {key: value for key, value in handoff.items() if key != "session_items"}
             handoff = dict(handoff, resume=resume, subject={
                 "session_id": session_id, "working_directory": str(Path.cwd())})
         if args.operation == "plan":
@@ -1409,8 +1427,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 persist = next(step for step in plan if step["id"] == "persist").get("binding")
                 rows = lessons.deliver(module, session_id, bool(persist), lessons.routing_rules())
                 # An applied lesson may be a carried open loop or one found during this wrap.
-                items = [*handoff.get("resume", {}).get("open_loops", []),
-                         *(item for item in handoff.get("session_items", []) if item.get("recorded") is not True)]
+                items = filing_inputs(handoff)
                 output = {**handoff, "lesson_outcomes": rows,
                           "lesson_asks": [ask_payload({**item, "ask_text": lessons.ask_text(row)},
                                                       handoff.get("subject", {}), ask)
@@ -1425,8 +1442,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             output = knowledge.apply(handoff, json.loads(args.knowledge.read_text()), module, session_id,
                                      knowledge.profile_path(args.knowledge_profile))
             # A fact about the user, carried or found this wrap, goes to the ask binding.
-            items = [*output.get("resume", {}).get("open_loops", []),
-                     *(item for item in output.get("session_items", []) if item.get("recorded") is not True)]
+            items = filing_inputs(output)
             output["knowledge_asks"] = [ask_payload(item, output.get("subject", {}), ask)
                                         for item in items if item.get("user_fact")]
         elif args.operation == "record-over-limit":

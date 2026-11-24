@@ -95,6 +95,8 @@ def source(home):
     value['resume']['session_history'][-1]['session_id'] = 'captured-session'
     value['git'] = {'repository_root': '', 'branch': '', 'head': ''}
     value['uncommitted_files'] = []
+    value.pop('session_items', None)
+    value['resume'].pop('settled_loops', None)
     value['resume']['open_loops'] = [
         {'type': kind, 'context': f'Carried {kind}', 'session_id': 'captured-session',
          'produced_at': value['written_at'], 'disposition': 'carry to native step'} for kind in ('knowledge', 'lesson')]

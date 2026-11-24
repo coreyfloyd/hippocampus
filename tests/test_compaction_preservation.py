@@ -358,5 +358,6 @@ def test_checkpoint_with_null_open_loops_keeps_supplied_session_items(runtime):
     result = run(runtime, 'checkpoint', '--session-id', 'test', payload=payload)
     assert result.returncode == 0, result.stdout + result.stderr
     handoff_path = Path(run(runtime, 'resolve', str(directory), '--session-id', 'test').stdout.strip())
-    assert json.loads(handoff_path.read_text())['resume']['open_loops'] == [commitment]
+    data = json.loads(handoff_path.read_text())
+    assert data['resume']['open_loops'] == [] and data['session_items'] == [commitment]
     assert run(runtime, 'lint', str(handoff_path)).returncode == 0

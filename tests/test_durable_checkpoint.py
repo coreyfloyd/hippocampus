@@ -35,12 +35,18 @@ def invoke(tmp_path, provider, mode='ok', durable=True, items=None, rows=None, p
             'HANDOFF_STATE_DIR': str(tmp_path / 'state'), 'HIPPOCAMPUS_HARNESS': provider, 'CODEX_THREAD_ID': 'fixture' if provider == 'codex' else ''})
 
 
+
+def carried(tmp_path):
+    """Every item the handoff carries: its open loops, then its session items."""
+    data = json.loads((tmp_path / 'handoff.json').read_text())
+    return [*data['resume']['open_loops'], *data.get('session_items', [])]
+
 @pytest.mark.parametrize('provider', ['claude', 'codex'])
 def test_durable_files_receipt_and_keeps_continuation(tmp_path, provider):
     result = invoke(tmp_path, provider)
     assert result.returncode == 0, result.stderr
     data = json.loads((tmp_path / 'handoff.json').read_text())
-    assert data['resume']['open_loops'] == []
+    assert carried(tmp_path) == []
     assert data['resume']['next_action'] == 'Continue fixture work'
     assert data['trigger'] == 'checkpoint'
     report = json.loads((tmp_path / 'report.json').read_text())
@@ -53,14 +59,14 @@ def test_durable_files_receipt_and_keeps_continuation(tmp_path, provider):
 def test_failed_filing_stays_carried_and_reported(tmp_path):
     result = invoke(tmp_path, 'codex', 'failed')
     assert result.returncode == 1
-    assert json.loads((tmp_path / 'handoff.json').read_text())['resume']['open_loops']
+    assert carried(tmp_path)
     assert json.loads((tmp_path / 'report.json').read_text())['unfiled']
 
 
 def test_ordinary_checkpoint_does_not_file(tmp_path):
     assert invoke(tmp_path, 'claude', durable=False).returncode == 0
     assert not (tmp_path / 'store.json').exists()
-    assert json.loads((tmp_path / 'handoff.json').read_text())['resume']['open_loops']
+    assert carried(tmp_path)
 
 
 def test_schedule_contract_requires_each_nodes_catchup_before_enablement(tmp_path):
@@ -144,7 +150,7 @@ def test_approved_user_decision_uses_configured_document_folder(tmp_path):
     receipt = json.loads((tmp_path / 'report.json').read_text())['filed'][0]['receipt']
     assert receipt['folder'] == 'decisions/fixture'
     assert receipt['identity']['text'] == decision['context']
-    assert json.loads((tmp_path / 'handoff.json').read_text())['resume']['open_loops'] == []
+    assert carried(tmp_path) == []
 
 
 def test_explicit_schedule_uses_only_configured_fixture_adapter(tmp_path):
@@ -191,7 +197,7 @@ def test_deferred_ask_judgment_is_not_delivery_authority(tmp_path, provider, sta
     if status == 'pending' and requested:
         assert result.returncode == 0, result.stderr
         assert json.loads((tmp_path / 'report.json').read_text())['filed'][0]['receipt']
-        assert json.loads((tmp_path / 'handoff.json').read_text())['resume']['open_loops'] == []
+        assert carried(tmp_path) == []
     else:
         assert result.returncode == 1, result.stderr
         assert not (tmp_path / 'store.json').exists()
@@ -199,7 +205,7 @@ def test_deferred_ask_judgment_is_not_delivery_authority(tmp_path, provider, sta
         assert report['filed'] == [] and report['unfiled'] == [source]
         assert report['items'][0]['status'] == status
         assert invoke(tmp_path, provider, durable=False, items=[]).returncode == 0
-        assert json.loads((tmp_path / 'handoff.json').read_text())['resume']['open_loops'] == [source]
+        assert carried(tmp_path) == [source]
 
 
 @pytest.mark.parametrize('failure', ['exception', 'no-file', 'keep-warm', 'lint-no-resume', 'lint-no-loops', 'profile-error', 'filing-error'])
@@ -276,7 +282,7 @@ def test_requested_ask_guards_retain_source_and_actual_outcome(tmp_path, problem
     assert result.returncode == 1
     report = json.loads((tmp_path / 'report.json').read_text())
     assert report['filed'] == [] and report['unfiled'] == [source]
-    assert json.loads((tmp_path / 'handoff.json').read_text())['resume']['open_loops'] == [source]
+    assert carried(tmp_path) == [source]
     if problem in ('no-owner', 'no-choices'):
         assert not (tmp_path / 'store.json').exists()
     if problem == 'uncertain':
@@ -322,7 +328,7 @@ def test_record_judgment_controls_effects_and_retention(tmp_path, provider, kind
         assert not (tmp_path / 'store.json').exists()
         assert report['filed'] == [] and report['unfiled'] == [source]
         assert invoke(tmp_path, provider, durable=False, items=[]).returncode == 0
-        assert json.loads((tmp_path / 'handoff.json').read_text())['resume']['open_loops'] == [source]
+        assert carried(tmp_path) == [source]
 
 
 @pytest.mark.parametrize('provider', ['claude', 'codex'])
@@ -354,7 +360,7 @@ def test_existing_ask_receipt_requires_authoritative_owner(tmp_path, provider, a
     assert report['unfiled'] == ([] if permitted else [source])
     assert len(json.loads((tmp_path / 'store.json').read_text())) == 1
     assert invoke(tmp_path, provider, durable=False, items=[]).returncode == 0
-    assert json.loads((tmp_path / 'handoff.json').read_text())['resume']['open_loops'] == ([] if permitted else [source])
+    assert carried(tmp_path) == ([] if permitted else [source])
 
 
 @pytest.mark.parametrize('provider', ['claude', 'codex'])
@@ -380,7 +386,7 @@ def test_omitted_judgment_retains_original_without_effects(tmp_path, provider):
     assert not (tmp_path / 'store.json').exists()
     assert json.loads((tmp_path / 'report.json').read_text())['unfiled'] == [source]
     assert invoke(tmp_path, provider, durable=False, items=[]).returncode == 0
-    assert json.loads((tmp_path / 'handoff.json').read_text())['resume']['open_loops'] == [source]
+    assert carried(tmp_path) == [source]
 
 
 @pytest.mark.parametrize('provider', ['claude', 'codex'])

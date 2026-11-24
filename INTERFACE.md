@@ -279,11 +279,33 @@ commitment, decision, knowledge, lesson, artifact, or open_loop), `context` (at 
 characters), `disposition`, the producing `session_id`, and `produced_at`. A decision also
 has `author` and `location`; an artifact has `location` and a `keep` or `remove`
 disposition. An item carried in a handoff keeps its producer's identity and date until a
-slot binding consumes it. Checkpoint retains every session item other than an artifact
-in the session ledger; it is restored into `resume.open_loops`
-by each later checkpoint, pre-compaction write, stop skeleton and wrap, once per
+slot binding consumes it. The stored handoff keeps `resume.open_loops` exactly as
+supplied, minus exact duplicates and settled items. The supplied unrecorded session items,
+and every retained item or pending artifact the write did not supply, go in the handoff's
+top-level `session_items`. Checkpoint retains every session item other than an artifact
+in the session ledger; each later checkpoint, pre-compaction write, stop skeleton and wrap
+restores it into `session_items`, once per
 `session_id`, `produced_at`, `type` and `context`, until the wrap files or drops it.
-Pickup copies the resumed session's unsettled items into the successor's ledger. Every
+Every reader of a handoff's items (pickup, the sweep, catch-up, the restore projection,
+the checklist's filing pass and lint) reads `resume.open_loops`, then `session_items`; a
+handoff written before `session_items` was stored, with its typed items in
+`resume.open_loops`, reads the same.
+
+**Drop rule.** A typed item in the session's previously stored `resume.open_loops` that
+the next checkpoint does not supply, in `resume.open_loops` or `session_items`, is
+settled: it gets a settlement receipt with disposition `dropped` and reason
+`not re-supplied at checkpoint`, and no later write carries it. A previous handoff written
+by a filing pass (it has a `filing` report) holds the items that pass kept, so nothing is
+dropped from it, and the drop rule never settles a `session_items` entry. A plain loop with no session-item identity is simply not carried.
+The comparison applies only when the previous handoff has `resume.settled_loops`, so a
+handoff whose open loops still hold restored items settles nothing at its next checkpoint.
+`resume.settled_loops` is the bounded **settled-loop record**: `count`, the cumulative
+number of loops dropped so, and `recent`, the last 10, each with `session_id`,
+`produced_at`, `type` and `context` cut to 200 characters. Every checkpoint writes it.
+
+Pickup copies the resumed session's unsettled items into the successor's ledger, and the
+successor owns them: the resumed session's later writes no longer restore an item its
+successor carried, and a settlement by the successor closes it for every pickup. Every
 settlement also writes a settlement receipt to the settled-identity store, keyed by the
 item's `session_id`, `produced_at`, `type` and `context` (the receipt's `text`), so a
 receipt closes only an item of its own type; no pickup, checkpoint, pre-compaction
@@ -872,7 +894,10 @@ session. A structural verdict cannot establish record accuracy or completeness.
 
 The shared command defaults to watch-only. `sweep.mode: "act"` enables planning
 when `run` receives `--decisions`. Without decisions it writes a watch-only
-inventory, even with act configured. The agent performs every profile binding
+inventory, even with act configured. Discovery counts each item identity once, for the
+newest handoff that carries it; `sweep.candidate_item_limit` (default 200) caps the items
+one run judges from one handoff, and the rest stay pending, counted as `deferred_items`
+on the candidate and its kept handoff row ([sweep contract](docs/sweep.md)). The agent performs every profile binding
 call, following its `command` and `instructions` as during a checklist wrap.
 The agent executes record writes as described in `skills/record/SKILL.md`; the package never executes record-read, persist or ask bindings. Skill
 commands need no executable adapter or JSON stdin/stdout protocol.
@@ -979,9 +1004,8 @@ or a capture's files; a lesson row also keeps `target`, `change`, `commit`, `bra
 as `deliver-lessons` does, only when that result is `written` or `already_written`; any other
 result leaves the commits `not pushed` with the reason, including `uncertain` with a null `error`. With persist unbound it delivers at once. Asks for facts about the user and for always-loaded lessons follow in the
 same way, the latter only once its commit is delivered, with `choices: []`; a commit `not pushed` raises no ask yet; a delivered ask settles its item, and its ledger records that, so no later run raises it again.
-One ask per item identity per run: when two handoffs carry the same item, the second's ask row
-carries `shares_ask` (the first ask's write id) and takes that ask's outcome, receipt and error
-instead of journaling a second intent.
+One ask per item identity per run: when two handoffs carry the same item, discovery gives it
+to the newer handoff only, so one ask is journaled.
 
 If an older slot leaves work pending without writing, return `failed` with `pending:
 true` and an error. Completion journals an ask for that item. If worktree

@@ -830,40 +830,21 @@ def lint_data(data: Any) -> tuple[list[str], list[str]]:
     files = data.get("uncommitted_files", [])
     if not isinstance(files, list) or any(not isinstance(path, str) or not os.path.isabs(path) for path in files):
         problems.append("uncommitted_files must be an array of absolute paths")
-    for index, loop in enumerate(loops):
-        if not isinstance(loop, dict):
-            problems.append(f"open_loops[{index}] not an object")
-            continue
-        if "type" in loop:
-            prefix = f"open_loops[{index}]"
-            if not isinstance(loop["type"], str) or loop["type"] not in ITEM_TYPES:
-                problems.append(f"{prefix}.type is not a session-item type")
-            for field in ("context", "session_id", "produced_at", "disposition"):
-                if not isinstance(loop.get(field), str) or not loop[field].strip():
-                    problems.append(f"{prefix}.{field} must be a non-empty string")
-            try:
-                stamp = datetime.fromisoformat(str(loop.get("produced_at", "")).replace("Z", "+00:00"))
-                if stamp.tzinfo is None:
-                    raise ValueError("timezone required")
-            except ValueError:
-                problems.append(f"{prefix}.produced_at must be an ISO timestamp with timezone")
-            if loop["type"] == "decision":
-                for field in ("author", "location"):
-                    if not isinstance(loop.get(field), str) or not loop[field].strip():
-                        problems.append(f"{prefix}.{field} is required for a decision")
-            if loop["type"] == "artifact":
-                if not isinstance(loop.get("location"), str) or not loop["location"].strip():
-                    problems.append(f"{prefix}.location is required for an artifact")
-                if loop.get("disposition") not in ("keep", "remove"):
-                    problems.append(f"{prefix}.disposition must be keep or remove for an artifact")
-        context = loop.get("context", "")
-        full_proposal = loop.get("type") in ("decision", "lesson") or bool(loop.get("choices"))
-        if isinstance(context, str) and len(context) > 600 and not full_proposal:
-            problems.append(f"open_loops[{index}].context is {len(context)} chars — that reads like durable progress; put it in the record and leave a pointer here")
-        anchor = loop.get("anchor")
-        anchored = isinstance(anchor, dict) and bool(anchor.get("ticket") or anchor.get("project"))
-        if not anchored and not loop.get("disposition"):
-            problems.append(f"open_loops[{index}] has no anchor (ticket|project) and no disposition — an un-anchored loop MUST say where it will be filed")
+    _lint_items("open_loops", loops, problems)
+    items = data.get("session_items", [])
+    if not isinstance(items, list):
+        problems.append("session_items must be an array")
+    else:
+        _lint_items("session_items", items, problems, typed=True)
+    record = resume.get("settled_loops")
+    if record is not None and (
+            not isinstance(record, dict) or type(record.get("count")) is not int or record["count"] < 0
+            or not isinstance(record.get("recent"), list) or len(record["recent"]) > SETTLED_RECENT
+            or len(record["recent"]) > record["count"]
+            or any(not isinstance(row, dict) or not isinstance(row.get("context"), str)
+                   or len(row["context"]) > SETTLED_CONTEXT for row in record["recent"])):
+        problems.append(f"resume.settled_loops requires a count and at most {SETTLED_RECENT} recent "
+                        f"entries, each with context of at most {SETTLED_CONTEXT} characters")
     processes = data.get("spawned_processes", [])
     if not isinstance(processes, list):
         problems.append("spawned_processes must be an array")
@@ -874,6 +855,44 @@ def lint_data(data: Any) -> tuple[list[str], list[str]]:
         elif process.get("pid") is None or not process.get("started_at"):
             problems.append(f"spawned_processes[{index}] missing pid+started_at — identity reconcile (F4) is impossible without both; kill -0 alone can hit a stranger")
     return problems, warnings
+
+
+def _lint_items(field: str, rows: list[Any], problems: list[str], *, typed: bool = False) -> None:
+    """Lint carried items; every ``session_items`` entry is a typed session item."""
+    for index, loop in enumerate(rows):
+        if not isinstance(loop, dict):
+            problems.append(f"{field}[{index}] not an object")
+            continue
+        if "type" in loop or typed:
+            prefix = f"{field}[{index}]"
+            if not isinstance(loop.get("type"), str) or loop["type"] not in ITEM_TYPES:
+                problems.append(f"{prefix}.type is not a session-item type")
+            for key in ("context", "session_id", "produced_at", "disposition"):
+                if not isinstance(loop.get(key), str) or not loop[key].strip():
+                    problems.append(f"{prefix}.{key} must be a non-empty string")
+            try:
+                stamp = datetime.fromisoformat(str(loop.get("produced_at", "")).replace("Z", "+00:00"))
+                if stamp.tzinfo is None:
+                    raise ValueError("timezone required")
+            except ValueError:
+                problems.append(f"{prefix}.produced_at must be an ISO timestamp with timezone")
+            if loop.get("type") == "decision":
+                for key in ("author", "location"):
+                    if not isinstance(loop.get(key), str) or not loop[key].strip():
+                        problems.append(f"{prefix}.{key} is required for a decision")
+            if loop.get("type") == "artifact":
+                if not isinstance(loop.get("location"), str) or not loop["location"].strip():
+                    problems.append(f"{prefix}.location is required for an artifact")
+                if loop.get("disposition") not in ("keep", "remove"):
+                    problems.append(f"{prefix}.disposition must be keep or remove for an artifact")
+        context = loop.get("context", "")
+        full_proposal = loop.get("type") in ("decision", "lesson") or bool(loop.get("choices"))
+        if isinstance(context, str) and len(context) > 600 and not full_proposal:
+            problems.append(f"{field}[{index}].context is {len(context)} chars — that reads like durable progress; put it in the record and leave a pointer here")
+        anchor = loop.get("anchor")
+        anchored = isinstance(anchor, dict) and bool(anchor.get("ticket") or anchor.get("project"))
+        if not anchored and not loop.get("disposition"):
+            problems.append(f"{field}[{index}] has no anchor (ticket|project) and no disposition — an un-anchored loop MUST say where it will be filed")
 
 
 def lint_file(path: str) -> tuple[list[str], list[str]]:
@@ -930,8 +949,8 @@ def record_pickup(path: str, data: Mapping[str, Any], session_id: str) -> int:
             raise ValueError(f"pickup: session already recorded resumed handoff {previous['handoff']}; got {selected}")
         return 0
     predecessor = data["subject"]["session_id"]
-    # The resumed session's unsettled items: its handoff's typed loops and its ledger.
-    loops = data["resume"].get("open_loops", [])
+    # The resumed session's unsettled items: its handoff's typed items and its ledger.
+    loops = handoff_items(data)
     written = {session_item_identity(loop) for loop in loops}
     store = settled_identities()
     carried = [*loops, *(item for item in retained_session_items(predecessor, store)
@@ -965,6 +984,10 @@ def record_pickup(path: str, data: Mapping[str, Any], session_id: str) -> int:
             items.setdefault(identity, []).append(dict(item))
     rows += [{"kind": "session_item", "identity": list(identity), "items": _distinct(copies)}
              for identity, copies in items.items()]
+    # The successor owns what it carries: no later write by the resumed session restores it.
+    handed = carried_away(predecessor)
+    handover = [{"kind": "session_item_carried", "identity": list(identity), "carried_by": session_id}
+                for identity in items if identity not in handed]
     rows += [{"kind": "resumed_chain", "record": record} for record in chain]
     rows.append({"kind": "resumed_handoff", "handoff": selected, "data": data})
     existing = _ledger_records(ledger_path(session_id))
@@ -976,6 +999,8 @@ def record_pickup(path: str, data: Mapping[str, Any], session_id: str) -> int:
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("a", encoding="utf-8") as handle:
         handle.write("".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows))
+    for row in handover:
+        append_ledger(predecessor, row)
     return closed
 
 
@@ -1307,9 +1332,17 @@ def settle_identity_file(path: str) -> tuple[int, dict[str, Any]]:
     return (1 if invalid else 0), summary
 
 
+def carried_away(session_id: str) -> set[tuple[str, ...]]:
+    """Identities of this session's items that a successor carried through pickup."""
+    return {tuple(row["identity"]) for row in _ledger_records(ledger_path(session_id)) if session_id
+            and row.get("kind") == "session_item_carried" and isinstance(row.get("identity"), list)}
+
+
 def retained_session_items(session_id: str, store: set[tuple[str, ...]] | None = None) -> list[dict[str, Any]]:
-    """This session's retained session items that no session on the machine has settled."""
+    """This session's retained session items that no session on the machine has settled,
+    and no successor has carried away through pickup."""
     items, settled = _session_item_rows(session_id)
+    settled |= carried_away(session_id)
     store = settled_identities() if store is None else store
     return [item for identity, copies in items.items() if identity not in settled
             for item in copies if may_carry(item, store, identity)]
@@ -1388,35 +1421,59 @@ def settle_session_items(items: Sequence[Any], session_id: str, *,
         write_settlement_receipts(receipts)
 
 
-def merge_session_items(loops: list[Any], session_id: str, recorded: Sequence[Any] = (), *,
-                        store: set[tuple[str, ...]] | None = None, drop_settled: bool = True) -> list[Any]:
-    """Drop exact duplicates and settled items, then restore retained items not supplied or recorded."""
+def split_session_items(loops: list[Any], items: Sequence[Any], session_id: str,
+                        recorded: Sequence[Any] = (), *, store: set[tuple[str, ...]] | None = None,
+                        drop_settled: bool = True) -> tuple[list[Any], list[Any]]:
+    """The open loops as supplied and the session items a write holds beside them.
+
+    Both lists drop exact duplicates and settled items. The session items are the supplied
+    ones, then the retained items whose identity the write neither supplied nor recorded.
+    """
     excluded = {session_item_identity(item) for item in recorded} - {None}
     store = settled_identities() if store is None else store
-    result: list[Any] = []
     supplied: set[tuple[str, ...]] = set()
-    for loop in loops:
-        identity = session_item_identity(loop)
-        if identity and loop in result:
-            continue
-        if drop_settled and not may_carry(loop, store, identity):
-            continue  # A settled item never comes back, whichever session settled it.
-        if identity:
-            supplied.add(identity)
-        result.append(loop)
+    kept: list[Any] = []
+
+    def carry(rows: Sequence[Any]) -> list[Any]:
+        result: list[Any] = []
+        for row in rows:
+            identity = session_item_identity(row)
+            if identity and row in kept:
+                continue
+            if drop_settled and not may_carry(row, store, identity):
+                continue  # A settled item never comes back, whichever session settled it.
+            if identity:
+                supplied.add(identity)
+            kept.append(row)
+            result.append(row)
+        return result
+
+    loops, held = carry(loops), carry(items)
     for item in retained_session_items(session_id, store):
         identity = session_item_identity(item)
-        if identity not in supplied and identity not in excluded and item not in result:
-            result.append(item)
-    return result
+        if identity not in supplied and identity not in excluded and item not in held:
+            held.append(item)
+    return loops, held
 
 
-def supplied_session_items(supplied: Mapping[str, Any]) -> list[Any]:
-    """Typed items a writer received: the continuation's open loops and session items."""
-    resume = supplied.get("resume") if isinstance(supplied, Mapping) else None
+def merge_session_items(loops: list[Any], session_id: str, recorded: Sequence[Any] = (), *,
+                        store: set[tuple[str, ...]] | None = None, drop_settled: bool = True) -> list[Any]:
+    """Every item a write carries in one list: its open loops, then its session items."""
+    loops, held = split_session_items(loops, (), session_id, recorded, store=store, drop_settled=drop_settled)
+    return [*loops, *held]
+
+
+def handoff_items(data: Any) -> list[Any]:
+    """Every item a handoff carries: ``resume.open_loops``, then top-level ``session_items``.
+
+    A handoff written before ``session_items`` was stored holds all its items in
+    ``resume.open_loops`` and reads the same way.
+    """
+    resume = data.get("resume") if isinstance(data, Mapping) else None
     loops = resume.get("open_loops", []) if isinstance(resume, Mapping) else []
-    items = supplied.get("session_items", []) if isinstance(supplied, Mapping) else []
+    items = data.get("session_items", []) if isinstance(data, Mapping) else []
     return [*(loops if isinstance(loops, list) else []), *(items if isinstance(items, list) else [])]
+
 
 
 def missing_chain_facts(data: Mapping[str, Any]) -> list[str]:
@@ -1524,41 +1581,93 @@ def outcome_line(resume: Mapping[str, Any]) -> str:
                      for o in outcomes) + "."
 
 
-def checkpoint_loops(supplied: Mapping[str, Any], session_id: str, *,
-                     store: set[tuple[str, ...]] | None = None, drop_settled: bool = True) -> Any:
-    """The open loops a checkpoint writes: supplied loops and items, then retained ones.
+def checkpoint_items(supplied: Mapping[str, Any], session_id: str, *,
+                     store: set[tuple[str, ...]] | None = None, drop_settled: bool = True) -> tuple[Any, Any]:
+    """The open loops and session items a checkpoint writes.
 
-    ``drop_settled=False`` gives the positions the writer was supplied, settled items
-    included, so a filing row can be matched to its item before settlement removes it.
+    The open loops are the supplied ones; the session items are the supplied unrecorded
+    ones, then the retained items and pending artifacts the write did not supply. Either is
+    None when the supplied value is not a list, so post-write lint names it.
+    ``drop_settled=False`` keeps settled items, so a filing row can be matched to its item
+    before settlement removes it.
     """
     resume = supplied.get("resume")
     loops = resume.get("open_loops", []) if isinstance(resume, Mapping) else None
     if loops is None and isinstance(resume, Mapping):
         loops = []  # A null list carries nothing; write the array every reader requires.
     items = supplied.get("session_items", [])
+    if items is None:
+        items = []
     if not isinstance(items, list):
         # Preserve a malformed input for post-write lint instead of losing it.
-        return items
+        return None, items
     if not isinstance(loops, list):
-        return None
-    loops = list(loops)
+        return None, None
     recorded = [item for item in items if isinstance(item, dict) and item.get("recorded") is True]
-    for item in items:
-        if isinstance(item, dict) and item.get("recorded") is True:
-            continue
-        loops.append(dict(item, type=item.get("type", "")) if isinstance(item, dict) else item)
-    # Retained items survive checkpoints that do not re-supply them.
+    held = [dict(item, type=item.get("type", "")) if isinstance(item, dict) else item
+            for item in items if not (isinstance(item, dict) and item.get("recorded") is True)]
     store = settled_identities() if store is None else store
-    loops = merge_session_items(loops, session_id, recorded, store=store, drop_settled=drop_settled)
+    loops, held = split_session_items(list(loops), held, session_id, recorded, store=store,
+                                      drop_settled=drop_settled)
+    loops, held = carry_artifacts(loops, session_id, held)
     # A settled artifact stays settled, even while its ledger row is still pending.
-    return [loop for loop in carry_artifacts(loops, session_id) if not drop_settled or may_carry(loop, store)]
+    return tuple([row for row in rows if not drop_settled or may_carry(row, store)] for rows in (loops, held))
+
+
+# A checkpoint settles a typed loop its previous write stored and this one no longer supplies.
+DROPPED_REASON = "not re-supplied at checkpoint"
+SETTLED_RECENT = 10
+SETTLED_CONTEXT = 200
+
+
+def settled_loops_record(previous: Any) -> dict[str, Any] | None:
+    """The previous write's ``resume.settled_loops``, or None when it stored none."""
+    resume = previous.get("resume") if isinstance(previous, Mapping) else None
+    record = resume.get("settled_loops") if isinstance(resume, Mapping) else None
+    if (not isinstance(record, Mapping) or type(record.get("count")) is not int
+            or not isinstance(record.get("recent"), list)):
+        return None
+    return {"count": record["count"], "recent": list(record["recent"])}
+
+
+def dropped_loops(previous: Any, supplied: Mapping[str, Any], store: set[tuple[str, ...]]) -> list[dict[str, Any]]:
+    """Typed loops the previous write stored that this write's caller no longer supplies.
+
+    Only a previous checkpoint that kept a settled-loop record stored its open loops as its
+    caller supplied them, so only its loops are compared. A handoff a filing pass wrote
+    (it has a ``filing`` report) holds the items that pass kept, so nothing is dropped
+    from it. An item supplied anywhere in this write, or already settled, is not dropped.
+    """
+    if settled_loops_record(previous) is None or "filing" in previous:
+        return []
+    supplied_ids = {session_item_identity(item) for item in handoff_items(supplied)}
+    dropped: dict[tuple[str, ...], dict[str, Any]] = {}
+    loops = previous["resume"].get("open_loops")
+    for loop in loops if isinstance(loops, list) else []:
+        identity = session_item_identity(loop)
+        if identity and identity not in supplied_ids and identity not in store:
+            dropped.setdefault(identity, loop)
+    return list(dropped.values())
+
+
+def settled_loops_after(previous: Any, dropped: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """The bounded record of dropped loops: a cumulative count and the last few identities."""
+    record = settled_loops_record(previous) or {"count": 0, "recent": []}
+    recent = record["recent"] + [{"session_id": loop["session_id"], "produced_at": loop["produced_at"],
+                                  "type": loop["type"], "context": loop["context"][:SETTLED_CONTEXT]}
+                                 for loop in dropped]
+    return {"count": record["count"] + len(dropped), "recent": recent[-SETTLED_RECENT:]}
 
 
 def overlay_checkpoint(supplied: Mapping[str, Any], cwd: str, session_id: str, trigger: str,
                        repository_root: str | None = None, branch: str | None = None,
-                       head: str | None = None, store: set[tuple[str, ...]] | None = None) -> dict[str, Any]:
+                       head: str | None = None, store: set[tuple[str, ...]] | None = None,
+                       previous: Any = None, dropped: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
+    """The handoff a write stores. ``previous`` is this session's last stored handoff, and
+    ``dropped`` the typed loops this write settles because its caller no longer supplies them."""
     if not isinstance(supplied, Mapping):
         raise ValueError("checkpoint: JSON object required")
+    items = None
     subject = canonical_subject(cwd)
     root = repository_root if repository_root is not None else globals()["repository_root"](subject)
     branch = branch if branch is not None else (_run_git(subject, "branch", "--show-current") if root else "")
@@ -1605,11 +1714,15 @@ def overlay_checkpoint(supplied: Mapping[str, Any], cwd: str, session_id: str, t
             elif isinstance(text, str) and text.strip() == "Session checkpoint.":
                 resume.pop("session_summary", None)
             resume["session_history"] = history
-        loops = checkpoint_loops(supplied, session_id, store=store)
+        loops, items = checkpoint_items(supplied, session_id, store=store)
         if loops is not None:
             resume["open_loops"] = loops
+        if items is not None:
+            handoff["session_items"] = items
+        resume["settled_loops"] = settled_loops_after(previous, dropped)
         handoff["resume"] = resume
-    handoff.pop("session_items", None)
+    if not isinstance(handoff.get("resume"), Mapping) or items is None:
+        handoff.pop("session_items", None)
     handoff.pop("settled_items", None)
     handoff["uncommitted_files"] = uncommitted_files(session_id)
     handoff.update({
@@ -1630,16 +1743,25 @@ def checkpoint(supplied: Mapping[str, Any], cwd: str, session_id: str, trigger: 
     path = resolve_path(cwd, session_id)
     if not path:
         raise ValueError("checkpoint: a session id is required (--session-id or CLAUDE_SESSION_ID)")
-    items = supplied_session_items(supplied)
+    items = handoff_items(supplied)
     stored = settled_identities()
     receipts, closed = closing_receipts(items, session_id, stored)
     receipts += settled_item_receipts(supplied, session_id)
     # This write's own settlements already apply to the handoff it writes, and an item
     # its own filing report kept stays carried whatever an earlier receipt says.
     store = (stored | {receipt_key(receipt["identity"]) for receipt in receipts}) - filing_kept(supplied)
-    handoff = overlay_checkpoint(supplied, cwd, session_id, trigger, store=store)
+    try:
+        previous = read_json(path)
+    except (OSError, ValueError, TypeError):
+        previous = None
+    dropped = dropped_loops(previous, supplied, store)
+    receipts += [receipt for loop in dropped
+                 for receipt in [settlement_receipt(loop, session_id, "dropped", DROPPED_REASON)] if receipt]
+    store |= {session_item_identity(loop) for loop in dropped}
+    handoff = overlay_checkpoint(supplied, cwd, session_id, trigger, store=store,
+                                 previous=previous, dropped=dropped)
     if positions:
-        positions = supplied_positions(supplied, session_id, store, handoff.get("resume", {}).get("open_loops"))
+        positions = supplied_positions(supplied, session_id, store, handoff_items(handoff))
     atomic_write(path, handoff)
     # The saved handoff no longer carries these items, so their receipts follow at once.
     if receipts:
@@ -1662,15 +1784,17 @@ def checkpoint(supplied: Mapping[str, Any], cwd: str, session_id: str, trigger: 
 
 def supplied_positions(supplied: Mapping[str, Any], session_id: str, store: set[tuple[str, ...]],
                        written: Any) -> list[tuple[int | None, Any]] | None:
-    """For each loop position a writer was supplied, settled items included, its index in
-    the written loops (None when the write dropped it as settled) and the loop itself.
+    """For each item position a writer was supplied, settled items included, its index in
+    the written items (None when the write dropped it as settled) and the item itself.
 
-    Both lists come from one store snapshot, so the written loops are the supplied
-    positions minus the settled ones. None when they cannot be aligned.
+    Positions count the open loops, then the session items, as ``handoff_items`` reads the
+    written handoff. Both lists come from one store snapshot, so the written items are the
+    supplied positions minus the settled ones. None when they cannot be aligned.
     """
-    loops = checkpoint_loops(supplied, session_id, store=store, drop_settled=False)
-    if not isinstance(loops, list) or not isinstance(written, list):
+    loops, items = checkpoint_items(supplied, session_id, store=store, drop_settled=False)
+    if not isinstance(loops, list) or not isinstance(items, list) or not isinstance(written, list):
         return None
+    loops = [*loops, *items]
     positions: list[tuple[int | None, Any]] = []
     kept = 0
     for loop in loops:
@@ -1897,8 +2021,9 @@ def record_artifact(cwd: str, session_id: str, location: str, disposition: str,
                               "working_directory": canonical_subject(cwd), "ts": utc_now()})
 
 
-def carry_artifacts(loops: list[Any], session_id: str) -> list[Any]:
-    sessions = {session_id} | {loop.get("session_id") for loop in loops
+def carry_artifacts(loops: list[Any], session_id: str, items: list[Any]) -> tuple[list[Any], list[Any]]:
+    """Refresh carried artifacts from their ledger rows and add pending ones to the session items."""
+    sessions = {session_id} | {loop.get("session_id") for loop in [*loops, *items]
                               if isinstance(loop, dict) and loop.get("type") == "artifact"
                               and isinstance(loop.get("session_id"), str)}
     artifacts: dict[tuple[str, str], dict[str, Any]] = {}
@@ -1906,24 +2031,32 @@ def carry_artifacts(loops: list[Any], session_id: str) -> list[Any]:
         for row in _ledger_records(ledger_path(producer)):
             if row.get("kind") == "artifact" and row.get("session_id") == producer:
                 artifacts[(producer, row["location"])] = row
-    result = []
     seen: set[tuple[str, str]] = set()
-    for loop in loops:
-        if (isinstance(loop, dict) and loop.get("type") == "artifact"
-                and isinstance(loop.get("session_id"), str)
-                and isinstance(loop.get("location"), str)):
-            key = (loop.get("session_id"), loop.get("location"))
-            row = artifacts.get(key)
-            if row:
-                if row.get("status") in ("recorded", "removed") or key in seen:
-                    continue
-                loop = {field: row[field] for field in ("type", "context", "location", "disposition", "session_id", "produced_at")}
-            seen.add(key)
-        result.append(loop)
+
+    def refresh(rows: list[Any]) -> list[Any]:
+        result = []
+        for loop in rows:
+            if (isinstance(loop, dict) and loop.get("type") == "artifact"
+                    and isinstance(loop.get("session_id"), str)
+                    and isinstance(loop.get("location"), str)):
+                key = (loop.get("session_id"), loop.get("location"))
+                row = artifacts.get(key)
+                if row:
+                    if row.get("status") in ("recorded", "removed") or key in seen:
+                        continue
+                    loop = {field: row[field] for field in ARTIFACT_FIELDS}
+                seen.add(key)
+            result.append(loop)
+        return result
+
+    loops, items = refresh(loops), refresh(items)
     for key, row in artifacts.items():
         if key not in seen and row.get("status") == "pending":
-            result.append({field: row[field] for field in ("type", "context", "location", "disposition", "session_id", "produced_at")})
-    return result
+            items.append({field: row[field] for field in ARTIFACT_FIELDS})
+    return loops, items
+
+
+ARTIFACT_FIELDS = ("type", "context", "location", "disposition", "session_id", "produced_at")
 
 
 def _dirty_paths(checkout: str) -> list[tuple[str, set[str]]] | None:
@@ -1969,8 +2102,7 @@ def guard_decide(handoff_path: str, ledger_path: str, cwd: str = "", session_id:
                 {"resume": {"headline": "", "open_loops": []}, "spawned_processes": []},
                 cwd, session_id, "stop", store=store)
             # A skeleton has no new agent-authored continuation; it keeps only
-            # the session items earlier checkpoints retained.
-            skeleton["resume"]["open_loops"] = retained_session_items(session_id, store)
+            # the session items earlier checkpoints retained, in ``session_items``.
             atomic_write(handoff_path, skeleton, replace=False)
         return {"decision": "allow"}
     except (OSError, ValueError, TypeError):
@@ -2133,6 +2265,8 @@ def _bounded_restore_context(data: Mapping[str, Any], path: str) -> str:
         return _targeted_restore_context(path, "The handoff has no readable active continuation.")
     fields = ("headline", "next_action", "open_loops")
     continuation = {field: resume[field] for field in fields if field in resume}
+    if data.get("session_items"):
+        continuation["session_items"] = data["session_items"]
     context = ("Session handoff — bounded restore:\n\n"
                "Current continuation:\n"
                + json.dumps(continuation, separators=(",", ":"))
@@ -2142,7 +2276,7 @@ def _bounded_restore_context(data: Mapping[str, Any], path: str) -> str:
     if _context_fits(context):
         return context
     return _targeted_restore_context(path, "The active continuation exceeds the bounded restore projection.",
-                                    tuple("resume." + field for field in fields))
+                                    (*("resume." + field for field in fields), "session_items"))
 
 
 def post_compact(payload: Mapping[str, Any]) -> None:
@@ -2409,19 +2543,20 @@ def main(argv: Sequence[str] | None = None) -> int:
                 return 2
             session_id = parsed.get("subject", {}).get("session_id", "")
             parsed["resume"].update(retain_session_facts(parsed["resume"], session_id, record=False))
-            loops = parsed["resume"].get("open_loops", [])
             stored = settled_identities()
-            receipts, closed = closing_receipts(loops if isinstance(loops, list) else [], session_id, stored)
+            receipts, closed = closing_receipts(handoff_items(parsed), session_id, stored)
             store = stored | {receipt_key(receipt["identity"]) for receipt in receipts}
-            if isinstance(loops, list):
-                merged = merge_session_items(list(loops), session_id, store=store)
-                if merged or "open_loops" in parsed["resume"]:
-                    parsed["resume"]["open_loops"] = merged
+            loops, held = split_session_items(list(parsed["resume"].get("open_loops", [])),
+                                              list(parsed.get("session_items", [])), session_id, store=store)
+            if loops or "open_loops" in parsed["resume"]:
+                parsed["resume"]["open_loops"] = loops
+            if held or "session_items" in parsed:
+                parsed["session_items"] = held
             atomic_write(args.path, parsed)
             if receipts:
                 write_settlement_receipts(receipts)
             retain_session_facts(parsed["resume"], session_id)
-            retain_session_items(parsed["resume"].get("open_loops", []), session_id, store=store)
+            retain_session_items(handoff_items(parsed), session_id, store=store)
             sys.stdout.write(terminal_line(closed))
         elif args.command == "lint":
             path = args.path or resolve_path(os.getcwd(), args.session_id)

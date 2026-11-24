@@ -760,11 +760,11 @@ def test_carried_items_preserve_producer_and_decision_and_summary(tmp_path, monk
     first = module.checkpoint(payload, str(tmp_path), "current", "checkpoint")
     assert first.exit_code == 0, first.errors
     data = module.read_json(first.path)
-    assert data["resume"]["open_loops"][1:] == items
-    assert "session_items" not in data
+    assert data["resume"]["open_loops"] == [valid_payload()["resume"]["open_loops"][0]]
+    assert data["session_items"] == items
     assert data["resume"]["session_summary"] == "Implemented hippocampus capture."
     again = module.checkpoint(data, str(tmp_path), "successor", "checkpoint")
-    assert module.read_json(again.path)["resume"]["open_loops"][1:] == items
+    assert module.handoff_items(module.read_json(again.path))[1:] == items
 
 
 def test_artifact_command_is_ledger_backed_and_retired_explicitly(tmp_path, monkeypatch):
@@ -780,17 +780,17 @@ def test_artifact_command_is_ledger_backed_and_retired_explicitly(tmp_path, monk
     assert publish().returncode == 0
     assert publish().returncode == 0
     first = module.checkpoint(valid_payload(), str(tmp_path), "publisher", "checkpoint")
-    loops = module.read_json(first.path)["resume"]["open_loops"]
+    loops = module.handoff_items(module.read_json(first.path))
     artifacts = [loop for loop in loops if loop.get("type") == "artifact"]
     assert len(artifacts) == 1
     assert artifacts[0]["location"] == "https://example.test/page"
     assert artifacts[0]["session_id"] == "publisher"
     assert artifacts[0]["produced_at"] and artifacts[0]["disposition"] == "keep"
     successor = module.checkpoint(module.read_json(first.path), str(tmp_path), "successor", "checkpoint")
-    assert artifacts[0] in module.read_json(successor.path)["resume"]["open_loops"]
+    assert artifacts[0] in module.handoff_items(module.read_json(successor.path))
     assert publish("recorded").returncode == 0
     retired = module.checkpoint(module.read_json(successor.path), str(tmp_path), "successor", "checkpoint")
-    assert not any(loop.get("type") == "artifact" for loop in module.read_json(retired.path)["resume"]["open_loops"])
+    assert not any(loop.get("type") == "artifact" for loop in module.handoff_items(module.read_json(retired.path)))
 
 
 @pytest.mark.parametrize("change, fragment", [
@@ -870,10 +870,10 @@ def test_artifact_remove_disposition_and_removed_state(tmp_path, monkeypatch):
     module = load_module()
     monkeypatch.setenv("HANDOFF_LEDGER_DIR", str(tmp_path / "ledger"))
     module.record_artifact(str(tmp_path), "s", str(tmp_path / "page.html"), "remove")
-    loops = module.carry_artifacts([], "s")
+    _, loops = module.carry_artifacts([], "s", [])
     assert loops[0]["disposition"] == "remove"
     module.record_artifact(str(tmp_path), "s", str(tmp_path / "page.html"), "remove", "removed")
-    assert module.carry_artifacts(loops, "next") == []
+    assert module.carry_artifacts(loops, "next", []) == ([], [])
 
 
 def test_summary_updates_current_session_without_rewriting_carried_history(tmp_path, monkeypatch):

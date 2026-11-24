@@ -270,23 +270,28 @@ def test_each_identity_component_distinguishes_items_in_one_handoff(sandbox, fie
     assert section['handoffs_archived'][0]['path'] == str(path)
 
 
-def test_same_identity_carried_to_a_successor_is_not_a_within_handoff_ambiguity(sandbox):
+def test_same_identity_carried_to_a_successor_is_judged_once_for_the_newer_handoff(sandbox):
     item = json.loads(FIXTURE.read_text())['resume']['open_loops'][0]
     original = source(sandbox, name='original', loops=[item])
     successor = source(sandbox, name='successor', directory=sandbox[0] / 'successor', loops=[item])
+    data = json.loads(successor.read_text())
+    data['written_at'] = data['resume']['session_history'][-1]['produced_at'] = '2026-10-02T00:00:00Z'
+    successor.write_text(json.dumps(data))
+    old = int(time.time()) - 5 * 86400
+    os.utime(successor, (old, old))
     args = decisions(sandbox, [{'rule': 'R6', 'reason': 'No stated outcome'}])
 
     _, data = report(sandbox, *args)
 
-    identities = []
-    for directory, path in ((sandbox[0], original), (sandbox[0] / 'successor', successor)):
-        section = data['directories'][str(directory)]
-        row, = section['filing_outcomes']
-        assert row['outcome'] == 'dry run' and row['source_handoff'] == str(path)
-        assert section['handoffs_archived'][0]['path'] == str(path)
-        identities.append(row['identity'])
-    assert identities[0] == identities[1] == {
+    sections = {Path(directory).name: section for directory, section in data['directories'].items()}
+    row, = sections['successor']['filing_outcomes']
+    assert row['outcome'] == 'dry run' and row['source_handoff'] == str(successor)
+    assert row['identity'] == {
         'session_id': item['session_id'], 'produced_at': item['produced_at'], 'text': item['context']}
+    older = sections[sandbox[0].name]
+    assert older['filing_outcomes'] == []
+    archived, = older['handoffs_archived']
+    assert archived['path'] == str(original) and archived['superseded_items'] == 1
 
 
 def test_duplicate_identity_added_after_inspection_blocks_the_existing_decision(sandbox):
@@ -1478,3 +1483,55 @@ def test_an_untyped_loop_without_a_valid_receipt_identity_is_never_skipped_as_se
                                  'settled_by': 'maintainer'}) + '\n')
     swept = json.loads(command(sandbox, 'inspect', '--scope', 'all').stdout)
     assert [item['item'] for candidate in swept['candidates'] for item in candidate['items']] == [loop]
+
+
+def numbered_loops(session, count, start=0):
+    return [{'context': f'Item {index}', 'disposition': 'drop it', 'session_id': session,
+             'produced_at': '2026-10-01T00:00:00Z'} for index in range(start, start + count)]
+
+
+def test_a_large_candidate_defers_items_past_the_limit_without_crowding_the_others(sandbox):
+    config = json.loads(sandbox[2].read_text())
+    config['sweep']['candidate_item_limit'] = 200
+    sandbox[2].write_text(json.dumps(config))
+    large = source(sandbox, name='large', loops=numbered_loops('large', 500))
+    small = [source(sandbox, name=f'small{index}', directory=sandbox[0] / f'small{index}',
+                    loops=numbered_loops(f'small{index}', 3)) for index in range(3)]
+    # One small handoff also carries a copy of a large handoff's item, written later.
+    data = json.loads(small[0].read_text())
+    data['resume']['open_loops'].append(numbered_loops('large', 1)[0])
+    data['written_at'] = data['resume']['session_history'][-1]['produced_at'] = '2026-10-02T00:00:00Z'
+    small[0].write_text(json.dumps(data))
+    old = int(time.time()) - 5 * 86400
+    os.utime(small[0], (old, old))
+
+    inspected = json.loads(command(sandbox, 'inspect', '--scope', 'all').stdout)
+    counts = {Path(c['path']).name: (c['item_count'], len(c['items']), c['deferred_items'], c['superseded_items'])
+              for c in inspected['candidates']}
+    assert counts == {'large.json': (499, 200, 299, 1), 'small0.json': (4, 4, 0, 0),
+                      'small1.json': (3, 3, 0, 0), 'small2.json': (3, 3, 0, 0)}
+
+    _, report_data = report(sandbox, *decisions(sandbox, [{'rule': 'R6', 'reason': 'No stated outcome'}]))
+    sections = {Path(directory).name: section for directory, section in report_data['directories'].items()}
+    for index, path in enumerate(small):
+        section = sections[f'small{index}']
+        assert len(section['filing_outcomes']) == len(json.loads(path.read_text())['resume']['open_loops'])
+        assert all(row['outcome'] == 'dry run' for row in section['filing_outcomes'])
+        assert section['handoffs_archived'][0]['path'] == str(path)
+    section = sections[sandbox[0].name]
+    assert len(section['filing_outcomes']) == 200
+    kept, = section['handoffs_kept']
+    assert kept['path'] == str(large) and kept['deferred_items'] == 299 and kept['superseded_items'] == 1
+    assert large.exists()
+
+
+def test_typed_items_in_open_loops_or_session_items_are_both_discovered(sandbox):
+    old = numbered_loops('old', 2)
+    source(sandbox, name='old', loops=[dict(item, type='commitment') for item in old])
+    path = source(sandbox, name='new', directory=sandbox[0] / 'new', loops=numbered_loops('new', 1))
+    data = json.loads(path.read_text())
+    data['session_items'] = [dict(item, type='commitment') for item in numbered_loops('new', 2, start=1)]
+    path.write_text(json.dumps(data))
+    inspected = json.loads(command(sandbox, 'inspect', '--scope', 'all').stdout)
+    found = {Path(c['path']).name: [row['item']['context'] for row in c['items']] for c in inspected['candidates']}
+    assert found == {'old.json': ['Item 0', 'Item 1'], 'new.json': ['Item 0', 'Item 1', 'Item 2']}

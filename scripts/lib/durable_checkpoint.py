@@ -41,7 +41,7 @@ def run(module, supplied, args):
     if Path(args.report).resolve() == Path(path).resolve():
         raise ValueError('durable report must differ from the handoff')
     report = dict(session_id=args.session_id, started_at=module.utc_now(),
-                  filed=[], unfiled=copy.deepcopy(module.supplied_session_items(supplied)), errors=[],
+                  filed=[], unfiled=copy.deepcopy(module.handoff_items(supplied)), errors=[],
                   already_settled=[])
     resume = supplied.get('resume') if isinstance(supplied, dict) else None
     continuation = resume.get('next_action') if isinstance(resume, dict) else None
@@ -64,9 +64,10 @@ def run(module, supplied, args):
         if not initial.path or not Path(initial.path).is_file():
             raise ValueError('checkpoint wrote no handoff; filing skipped')
         data = module.read_json(initial.path)
-        loops = data.get('resume', {}).get('open_loops')
-        if not isinstance(loops, list):
+        if not isinstance(data.get('resume', {}).get('open_loops'), list):
             raise ValueError('checkpoint has no open_loops array; filing skipped')
+        # Filing rows count the open loops, then the session items.
+        loops = module.handoff_items(data)
         continuation = data['resume'].get('next_action', continuation)
         report.update(unfiled=copy.deepcopy(loops), next_action=continuation)
         rows, report['already_settled'], skipped = settled_rows(initial.positions, rows)
@@ -77,7 +78,7 @@ def run(module, supplied, args):
         checklist.file_items(plan, data, rows, ask, execute_writes=False)
         rows = copy.deepcopy(rows)
         for row in rows:
-            item = data['resume']['open_loops'][row['index']]
+            item = loops[row['index']]
             if checklist.filing_binding(row['rule'], item, row) != 'ask':
                 continue
             if row.get('status') == 'filed':

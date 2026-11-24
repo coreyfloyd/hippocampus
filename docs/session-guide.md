@@ -340,14 +340,16 @@ handoff JSON
 │   ├── touched_tickets[]              # references read, changed, or closed in the chain
 │   ├── resumed_chain[]                # selected handoff, producing session, resume time
 │   │   └── handoff, session_id, resumed_at, written_at, skeleton
-│   └── open_loops[]                   # unconsumed items, with original provenance
+│   ├── open_loops[]                   # the open loops the last checkpoint was passed
+│   └── settled_loops                  # count of loops dropped so far; recent: the last 10, context cut to 200
+├── session_items[]                    # retained and supplied session items not in open_loops
 ├── uncommitted_files[]                # absolute changed paths owned by this session in the ledger
 ├── spawned_processes[]                # processes to reconcile before adoption or teardown
 │   └── pid, started_at                # process identity; a PID alone can name a different process
 └── suggested_skills[]                 # optional continuation suggestions supplied by the session
 ```
 
-`session_items[]` is checkpoint **input**, not a stored top-level field. Every
+`session_items[]` is checkpoint input and a stored top-level field. Every
 item has `type`, `context` (at most 600 characters except asks and lessons), `disposition` (what to do
 next), `session_id` (producer), and `produced_at` (ISO timestamp with timezone).
 Asks and lessons keep complete text and choices at any length through checkpoint,
@@ -367,18 +369,25 @@ session_items[] / typed resume.open_loops[]
 
 An optional `anchor` with `ticket` or `project` points at the record; legacy
 untyped loops need an anchor or disposition. Only an item already saved in the
-record may have `recorded: true` in the input; checkpoint omits it. Other input
-items move into `resume.open_loops`. Checkpoint retains each well-formed item other
+record may have `recorded: true` in the input; checkpoint omits it. The stored
+`resume.open_loops` is the supplied list, minus exact duplicates and settled items; other
+input items are stored in `session_items`. Checkpoint retains each well-formed item other
 than an artifact in the session ledger, keyed by `session_id`, `produced_at`, `type`
 and `context`, and every later checkpoint, pre-compaction write, stop skeleton and
-wrap restores it, once, without the agent supplying it again. The wrap settles an
+wrap restores it into `session_items`, once, without the agent supplying it again. A
+typed loop the previous checkpoint stored in `resume.open_loops` and the next one does
+not supply anywhere is dropped: it gets a `dropped` settlement receipt (`not re-supplied
+at checkpoint`) and is counted in `resume.settled_loops`; see the drop rule in
+[INTERFACE.md](../INTERFACE.md). Readers take a handoff's items from `resume.open_loops`,
+then `session_items`. The wrap settles an
 item when it files or drops it or a native step returns its receipt; a later input
 copy with `recorded: true`, or with a terminal `disposition` or `status` (`captured`,
 `dropped`, `filed`, `applied`, `recorded` or `done`), settles it too. Each settlement
 also writes a settlement receipt, keyed by `session_id`, `produced_at`, `type` and
 `context`, to the machine's settled-identity store, and no
 session on the machine carries a settled item again, whether its ledger retains it or
-its agent supplies it again. Another session's items enter only through pickup. The stale-handoff guard and the
+its agent supplies it again. Another session's items enter only through pickup, and
+the successor then owns them: the resumed session's later writes no longer restore them. The stale-handoff guard and the
 context-usage warning both ask for new lessons, decisions and knowledge in
 `session_items`. Pending artifacts are supplied from the
 ledger, preserving their producer and time. Extra session-supplied fields are

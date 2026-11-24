@@ -133,7 +133,11 @@
       "session_history": [],
       "close_outcomes": [],
       "touched_tickets": [],
-      "resumed_chain": []
+      "resumed_chain": [],
+      "settled_loops": {
+        "count": 0,
+        "recent": []
+      }
     },
     "spawned_processes": [],
     "suggested_skills": [

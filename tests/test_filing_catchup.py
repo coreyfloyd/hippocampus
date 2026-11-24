@@ -739,7 +739,7 @@ def test_a_reasoned_drop_writes_one_receipt_and_no_carry_step_restores_it(tmp_pa
     else:
         written = carry.checkpoint(tmp_path, 'A', tool, items=[{'type': kind, 'context': 'Ran the migration.',
             'session_id': 'A', 'produced_at': '2026-11-05T12:00:00Z', 'disposition': 'carry'}])
-    [loop] = [x for x in written['resume']['open_loops'] if x.get('type') == kind]
+    [loop] = [x for x in carry.carried(written) if x.get('type') == kind]
     sources = tmp_path / 'sources'
     sources.mkdir()
     stale = (tmp_path / 'A.json').read_text()

@@ -126,7 +126,15 @@ An open loop with no type and no context; a typed item without context is an inv
 _Avoid_: blank loop, null loop
 
 **Retained session item**:
-A session item, other than an artifact, that a checkpoint received and stored in the session ledger with its original identity: producing session, time, type, and context. Every later checkpoint, pre-compaction write, stop skeleton, and wrap restores it as an open loop, once, until it is settled. The wrap settles an item when it files or drops it, or when a native step returns its receipt; a later item marked recorded, or one whose disposition or status is terminal (captured, dropped, filed, applied, recorded or done), settles it too. Every settlement also adds a settlement receipt to the settled-identity store. Another session's items enter the ledger only through pickup, which copies the resumed session's unsettled items to the successor.
+A session item, other than an artifact, that a checkpoint received and stored in the session ledger with its original identity: producing session, time, type, and context. Every later checkpoint, pre-compaction write, stop skeleton, and wrap restores it into the handoff's `session_items`, beside the open loops, once, until it is settled. The wrap settles an item when it files or drops it, or when a native step returns its receipt; a later item marked recorded, or one whose disposition or status is terminal (captured, dropped, filed, applied, recorded or done), settles it too. Every settlement also adds a settlement receipt to the settled-identity store. Another session's items enter the ledger only through pickup, which copies the resumed session's unsettled items to the successor; the successor then owns them, and the resumed session's later writes no longer restore them.
+
+**Dropped loop**:
+A typed open loop that a session's previous checkpoint stored and its next checkpoint no longer supplies. The checkpoint settles it with a dropped settlement receipt and counts it in the settled-loop record; a handoff stores its open loops exactly as its caller supplied them.
+_Avoid_: stale loop, removed loop
+
+**Settled-loop record**:
+A handoff's bounded account of its dropped loops (`resume.settled_loops`): the cumulative count, and the last ten with their identity and context cut to 200 characters. It never holds the full text of every dropped loop.
+_Avoid_: settled list, tombstone
 
 **Settled-identity store**:
 One file per machine, beside the session ledgers, holding one settlement receipt per settled item: the item's identity (producing session, time, type and text), its terminal disposition, a one-line reason, its destination or none, when it was settled and by which session. No pickup, checkpoint or wrap on that machine carries a session item or artifact whose identity has a receipt, whichever session settled it, nor an untyped loop with a receipt that carries its own session and time; an untyped loop named by its handoff, and any empty loop, are left to the carry step unchanged, and no carry path restores an item whose own disposition or status is terminal; that item gets a receipt saying no filing step settled it, and the checkpoint or pickup reports how many it closed. The terminal values are past-tense statements of fact (captured, dropped, filed, applied, recorded, done); an item's author states intent with plan words such as drop, file, keep or pending, which never close it. A wrap gives an artifact no receipt, since it keeps its own ledger status; a catch-up drop is the one receipt that settles an artifact. An untyped or empty loop's receipt names a reserved type (`untyped_loop` or `empty_loop`), is valid only as dropped, and is read by catch-up and the sweep. `handoff.py settle-identity` records receipts produced elsewhere.
@@ -139,6 +147,10 @@ _Avoid_: tombstone, drop marker
 **Sweep**:
 An unattended-safe pass over the handoffs in one scope: a directory together with every worktree of its repository, or every handoff on the machine. For each abandoned session in scope it applies the filing rules to the handoff's items, removes the session's clean, merged worktrees, archives the handoff once nothing in it is left unhandled, and writes a sweep report. With the auto-apply setting on, in act mode, it applies the session's carried lessons and knowledge by a wrap's rules. A sweep never acts on a session that is still open.
 _Avoid_: cleanup, reconcile, prune (prune is pickup's move of dead handoffs into the archive)
+
+**Deferred item**:
+A handoff item a sweep run did not judge because the handoff already supplied the run's candidate item limit (`sweep.candidate_item_limit`). It stays in the handoff, pending a later run, and the sweep report counts it; the handoff is kept.
+_Avoid_: skipped item, overflow
 
 **Filing rules**:
 The fixed, ordered table that decides what each carried item becomes: dropped with a reason, a comment on the ticket it names, an ask, a lesson or knowledge item for its native step, a document change, or a new ticket. A wrap and a sweep apply the same rules.

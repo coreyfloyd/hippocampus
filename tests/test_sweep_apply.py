@@ -322,15 +322,15 @@ def test_two_handoffs_carrying_one_lesson_apply_it_once(sandbox, tool):
     configure(sandbox)
     count = commits(checkout)
     payload = start(sandbox)
-    assert len(payload['work']) == 2
+    # The sweep counts the identity once, for one handoff; the other copy is superseded.
+    assert len(payload['work']) == 1
     first = agent(assessment(checkout / 'rules.md'))
     run, _ = finish(sandbox, payload, first)
     assert commits(checkout) == count + 1
     assert (checkout / 'rules.md').read_text().count('Run the suite first.') == 1
     assert archived(sandbox, PRODUCER) and archived(sandbox, 'successor')
-    # The second handoff only found the first one's outcome, so this run applied one lesson.
     assert len(section(sandbox, run)['lessons_applied']) == 1
-    assert len(section(sandbox, run)['already_settled']) == 1
+    assert section(sandbox, run)['already_settled'] == []
     undo = json.loads(command(sandbox, 'undo', '--run-id', run['run_id'], '--user-started').stdout)
     assert len(undo['applied_left_in_place']) == 1
 
@@ -801,11 +801,11 @@ def test_two_handoffs_carrying_one_fact_raise_one_ask_and_both_archive_on_its_de
     source(sandbox, 'successor', loops=[knowledge()])
     configure(sandbox)
     payload = start(sandbox, 'knowledge')
-    assert len(payload['work']) == 2
+    assert len(payload['work']) == 1
     run, rounds = finish(sandbox, payload, agent(knowledge_row=FACT), *extra)
-    assert [[row['operation'] for row in group] for group in rounds] == [['apply_knowledge', 'apply_knowledge'], ['ask']]
+    assert [[row['operation'] for row in group] for group in rounds] == [['apply_knowledge'], ['ask']]
     asks = [row for row in section(sandbox, run)['asks_raised']]
-    assert len(asks) == 2 and all(row['outcome'] == 'written' for row in asks)
+    assert len(asks) == 1 and asks[0]['outcome'] == 'written'
     assert archived(sandbox, PRODUCER) and archived(sandbox, 'successor')
 
 
@@ -817,12 +817,12 @@ def test_two_handoffs_carrying_one_always_loaded_lesson_raise_one_ask(sandbox, t
     count = commits(checkout)
     run, rounds = finish(sandbox, start(sandbox), agent(assessment(checkout / 'rules.md', always_loaded=True)))
     assert [[row['operation'] for row in group] for group in rounds] == [
-        ['apply_lesson', 'apply_lesson'], ['persist'], ['ask']]
+        ['apply_lesson'], ['persist'], ['ask']]
     assert commits(checkout) == count + 1
     assert archived(sandbox, PRODUCER) and archived(sandbox, 'successor')
 
 
-def test_shared_ask_that_fails_keeps_both_handoffs(sandbox, tool):
+def test_a_failed_ask_keeps_the_handoff_that_carries_its_item(sandbox, tool):
     _, extra = knowledge_root(sandbox)
     source(sandbox, PRODUCER, loops=[knowledge()])
     source(sandbox, 'successor', loops=[knowledge()])
@@ -836,8 +836,11 @@ def test_shared_ask_that_fails_keeps_both_handoffs(sandbox, tool):
 
     run, rounds = finish(sandbox, start(sandbox, 'knowledge'), answer, *extra)
     assert sum(row['operation'] == 'ask' for group in rounds for row in group) == 1
-    assert not archived(sandbox, PRODUCER) and not archived(sandbox, 'successor')
-    assert len(section(sandbox, run)['handoffs_kept']) == 2
+    # The other handoff's copy is a superseded duplicate, so only the owner is kept.
+    kept, = section(sandbox, run)['handoffs_kept']
+    archived_copy, = section(sandbox, run)['handoffs_archived']
+    assert archived_copy['superseded_items'] == 1
+    assert not archived(sandbox, Path(kept['path']).stem) and archived(sandbox, Path(archived_copy['path']).stem)
 
 
 def test_watch_only_lists_settled_items_apart_from_what_it_would_apply(sandbox, tool):
