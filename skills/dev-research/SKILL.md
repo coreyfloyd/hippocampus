@@ -63,6 +63,8 @@ Run searches in parallel where possible.
 
 ## Phase 3 — Inline Synthesis
 
+Before synthesis, apply [source currency](../research-sources/references/source-currency.md). Tie findings to the relevant versions, preserve applicable older evidence, and replace superseded claims or state the unresolved gap in the inline answer.
+
 Deliver everything inline, structured as:
 
 ### Diagnoses & Solutions

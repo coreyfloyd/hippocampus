@@ -19,6 +19,8 @@ Before choosing sources, a durable output location, or local follow-up policy, r
 
 ## Analyze and improve evidence
 
+Before synthesis, apply [source currency](../research-sources/references/source-currency.md), including when reusing a notebook. Preserve useful older material, exclude claims actually superseded, and improve evidence where needed.
+
 Query the notebook for key findings, source agreement, contradictions, evidence gaps, and support for each actionable claim. Classify claims as verified, unverified, contradicted, or overstated.
 
 When evidence is incomplete, identify the specific gap and add the smallest useful set of sources. Use [the evidence-improvement procedure](../research-sources/references/improve-evidence.md) for source discovery and categorization. Re-run synthesis and claim verification after adding sources.
