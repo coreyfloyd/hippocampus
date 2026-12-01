@@ -130,6 +130,11 @@ what you want to understand or decide, the scope, and the evidence needed. Both
 produce an **answer** in a research report, with citations, a source
 assessment and open gaps.
 
+All research skills assess source dates, applicable versions and supersession
+before synthesis. They retain useful older evidence, identify claims replaced
+by newer evidence and seek better sources when the remaining evidence cannot
+answer the question. See the [source-currency procedure](skills/research-sources/references/source-currency.md).
+
 Substantial research is grounded in [NotebookLM][8], which answers from the
 sources you selected and cites them. That keeps the synthesis tied to what your
 sources say rather than to a model's training data. Citations still need

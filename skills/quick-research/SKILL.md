@@ -67,6 +67,8 @@ Run all searches in parallel.
 
 ## Output Format
 
+Before synthesis, apply [source currency](../research-sources/references/source-currency.md). Preserve applicable older evidence, replace claims actually superseded, and state material exclusions or unresolved gaps with the inline answer.
+
 Deliver inline in the conversation. No files, no persisted workspace.
 
 ```
