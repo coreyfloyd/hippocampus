@@ -16,7 +16,15 @@ No profile, data or handoff migration. Claude Code and Codex consume the same re
 
 ## Verification and publication state
 
-Source procedure checks and isolated installation checks passed before PR336 merged. Release-candidate verification is in progress. The standalone runbook checks, including the Swift transcript tests, passed; the selected system Python lacked pytest, so that suite is running through an isolated uv environment. No claim is made that pending CI or pytest passed. This candidate is unsigned and untagged. Exact commit, asset digests, SIGN and publication receipt are recorded by the release operation; a changed candidate requires a new approval.
+Published [v0.16.6](https://github.com/coreyfloyd/hippocampus/releases/tag/v0.16.6) at 2026-12-01 19:37:54Z after the maintainer’s exact SIGN. The annotated tag resolves to `65ea12818d5a8dc3503fe5ee2c21ab810091fae0` (PR337). The frozen archive was not rebuilt after approval.
+
+- Archive SHA256: `1b22540f2681b98279cf35179a686518680314d5a02ddbff35c729dad36f8974`.
+- Checksum-file SHA256: `f29628464ab06df7c67cb921c107e7f72e4d1d5ec4b5389ace27f3d9d81c00c7`.
+- Six published assets: `hippocampus-0.16.6.tar.gz`, `hippocampus-0.16.6.tar.gz.sha256`, `hippocampus-0.16.6.tar.gz.asc`, `hippocampus-release.asc`, `install-release.sh`, `verify-release.sh`. The signature signs the checksum file.
+
+The managed signing operation verified the exact public inventory and frozen digests, then the pinned signature and checksum. Its first verification download received HTTP500; the supported retry verified the existing release without replacing assets or tags. Three reachable deployment machines installed the signature-verified release, updated both Claude Code and Codex registration to0.16.6 and passed `install.sh --verify-runtime`. A fourth machine is unavailable and remains pending catch-up; it does not hold publication.
+
+All17 standalone runbook commands passed, including five Swift transcript tests. Exact release-preparation CI passed on macOS and Ubuntu (run46605549571); source-procedure CI also passed on both platforms (run46601312744). The separate local full pytest run was stopped after exact-head CI succeeded; it is not claimed as a completed local full-suite run. Documentation-link checks passed. (validated: CI results, release metadata, frozen digest comparison, signing-operation verification and three installer exit0 receipts)
 
 ## Release-note draft
 
