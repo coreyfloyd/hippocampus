@@ -421,6 +421,11 @@ def ask_record(module: Any, identity: Sequence[str]) -> dict[str, Any]:
     return {"asked": True, **flags, "choices": list(choices), "outcome": fullest}
 
 
+def _is_new_skill(row: Mapping[str, Any], item: Mapping[str, Any], record: Mapping[str, Any]) -> bool:
+    """A new-skill lesson: flagged on its row or item, or its ask was already raised."""
+    return new_skill(row, item) or record["asked"]
+
+
 def _asks(row: Mapping[str, Any], item: Mapping[str, Any], record: Mapping[str, Any]) -> bool:
     """Whether this row raises the new-skill ask: only `apply` with no answer, never after the
     user's yes, and never while a delivered ask is still open.
@@ -428,7 +433,7 @@ def _asks(row: Mapping[str, Any], item: Mapping[str, Any], record: Mapping[str, 
     A skip, dictated or not, drops a new-skill lesson; an `approved` one waits for the skill creator.
     """
     return (row["recommend"] == "apply" and "answer" not in row and not record["approved"]
-            and not record["delivered"] and (new_skill(row, item) or record["asked"]))
+            and not record["delivered"] and _is_new_skill(row, item, record))
 
 
 def _offered(row: Mapping[str, Any], item: Mapping[str, Any], record: Mapping[str, Any]) -> list[Any]:
@@ -510,7 +515,7 @@ def apply(handoff: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], module:
         records[index] = (ask_record(module, identity) if identity and (
             new_skill(row, item) or "answer" in row or (prior or {}).get("status") == "asked") else dict(NO_ASK))
         record = records[index]
-        skill = new_skill(row, item) or record["asked"]
+        skill = _is_new_skill(row, item, record)
         if "answer" in row:
             # No skill without the user's yes, and the yes only answers an ask that was raised.
             if not skill or not record["asked"]:
@@ -557,7 +562,7 @@ def apply(handoff: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], module:
         if item.get("applied"):
             continue
         record = records[row["index"]]
-        skill = new_skill(row, item) or record["asked"]
+        skill = _is_new_skill(row, item, record)
         if skill and not (prior and prior["status"] in ("applied", "dropped")):
             base = {**(record["outcome"] or {}), "identity": list(identity), "new_skill": True,
                     "change": row.get("change") or (record["outcome"] or {}).get("change") or item["context"],

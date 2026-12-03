@@ -334,7 +334,7 @@ produced path traces back to its source. An absent mapping or explicit `[]`
 produces no surfaces. Mapping lookup never runs commands. After editing a source,
 regenerate its listed surfaces and check for drift; edit the source rather than
 the generated file. See the routing block format in
-[improve-harness](../skills/improve-harness/SKILL.md#produced-surfaces-routing-contract).
+[improve-harness](../skills/improve-harness/references/produced-surfaces.md).
 
 Set-up never deletes a memory store or any file in it; a nonempty store is
 reported for you to act on. `native` changes no memory setting. When a tool's
