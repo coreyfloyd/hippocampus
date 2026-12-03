@@ -110,7 +110,10 @@ briefs, standing documents, repository docs. Retention/discard decisions
 use their explicit shared row kinds. Every item states what exists now,
 the change, why it matters, and how much to trust it, with options and a
 recommendation when a genuine choice exists, and names the side it takes on
-any disagreement it touches. Nothing may be merely staged:
+any disagreement it touches. When a disagreement changes which items are worth
+doing, How to Absorb opens with direction forks: each path's stance and the
+items it brings and drops, so the reader picks a path. A wiki page then records
+the chosen side as the reader's position, beside the other side's sources. Nothing may be merely staged:
 absorb it or discard it. Adoption decisions about third-party work require
 real-world usage and sentiment evidence, not just the source itself.
 The artifact is durable enough to support review and execution, but it is

@@ -281,14 +281,27 @@ def research_findings(text: str) -> list[str]:
                 findings.append(f'### {first} must come before ### {second} under ## {name}')
         if name == 'How to Absorb':
             items = children(index, 2)
+            classes = [h for h in items if h[0] == 3]
+            if any(h[1] == 'direction forks' for h in classes[1:]):
+                findings.append('### Direction forks must open ## How to Absorb')
+            parent = None
             for position, heading in enumerate(items):
+                if heading[0] == 3:
+                    parent = heading[1]
                 if heading[0] != 4:
                     continue
                 end = next((h[3] for h in items[position + 1:] if h[0] <= 4), None)
                 if end is None:
                     following = [h[3] for h in headings if h[3] > heading[3] and h[0] <= 2]
                     end = following[0] if following else len(lines)
-                if not any(DIRECTION.match(line.strip()) for line in lines[heading[3]:end]):
+                body = [line.strip() for line in lines[heading[3] + 1:end]]
+                if parent == 'direction forks':
+                    rows = [line for line in body if line.startswith('|')]
+                    if len(rows) < 4:  # header, separator, and at least two paths
+                        findings.append(f'Direction fork "{heading[2]}" needs at least two paths')
+                    if not any(line.lstrip('*').startswith('Recommended') for line in body):
+                        findings.append(f'Direction fork "{heading[2]}" has no Recommended line')
+                elif not any(DIRECTION.match(line) for line in body):
                     findings.append(f'How to Absorb item "{heading[2]}" has no Direction row')
     for (a, first), (b, second) in zip(located, located[1:]):
         if a > b:

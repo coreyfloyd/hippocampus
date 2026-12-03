@@ -106,7 +106,10 @@ synthesis. After drafting, it compares the closest existing articles and records
 actual tensions or gaps rather than silently merging incompatible assertions.
 When invoked with an approved distribution plan, disposition decisions made
 upstream — topic assignment, named referents, page conventions — carry into the
-compile; the compiler does not re-derive them. It uses
+compile; the compiler does not re-derive them. An approved stance, the reader's
+chosen side of a disagreement, is compiled into an optional `## Position`
+section, attributed to the reader and dated; the other side stays with its
+sources. It uses
 root-relative `sources:` paths, maintains affected topic indexes and the master
 index, and records the final source disposition only after the result is known.
 
