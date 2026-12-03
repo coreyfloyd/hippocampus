@@ -98,7 +98,8 @@ It does not generate prose, search external systems or grant approval.
   the selected template even on retry; no silent fallback.
 - `check-research RECORD`: list what a research artifact lacks against the
   artifact contract (a missing or out-of-order section or subsection, an
-  absorption item without a Direction row) as JSON `findings`; exit 1 when any.
+  absorption item without a Direction row, a misplaced or incomplete direction
+  fork) as JSON `findings`; exit 1 when any.
 - `prepare-research RECORD --input sources.json`: add shared mechanics to a
   validated legacy artifact, preserving its prose and original execution table.
 - `plan RECORD --input plan.json`: `decisions`, `rows`, optional `class_results` (class-name to assessment map); `writing_result` remains a legacy input.

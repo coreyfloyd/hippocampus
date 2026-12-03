@@ -644,6 +644,18 @@ print(json.dumps({'confirmed': saved['identity'] == request['idempotency_key'], 
             '## Agreement, Disagreement and Gaps must come before ## How to Absorb',
             '## Evidence Gaps is now ### Gaps under ## Agreement, Disagreement and Gaps'])
 
+    def test_research_check_accepts_a_fork_and_names_incomplete_or_misplaced_forks(self):
+        fork = '\n'.join(['### Direction forks', '#### X1. Review code?', '| Path | Stance | Brings | Drops |', '|---|---|---|---|',
+                          '| A | S1: yes | repo/tool | — |', '| B | S2: no | — | repo/tool |', '**Recommended:** A, measured.', ''])
+        good = self.research_artifact().replace('### Actions', fork + '### Actions')
+        self.assertEqual(self.module().research_findings(good), [])
+        thin = fork.replace('| B | S2: no | — | repo/tool |\n', '').replace('**Recommended:** A, measured.\n', '')
+        late = self.research_artifact().replace('### Wiki Additions', thin + '### Wiki Additions')
+        self.assertEqual(self.module().research_findings(late), [
+            '### Direction forks must open ## How to Absorb',
+            'Direction fork "X1. Review code?" needs at least two paths',
+            'Direction fork "X1. Review code?" has no Recommended line'])
+
     def test_research_check_cli_exits_nonzero_with_findings(self):
         good, bad = self.root / 'output/good.md', self.root / 'output/bad.md'
         good.write_text(self.research_artifact())

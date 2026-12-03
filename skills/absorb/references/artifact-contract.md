@@ -53,7 +53,9 @@ For a worked artifact in a source checkout, see the [public example](https://git
 
 Run the absorb helper's `check-research RECORD` before presenting the
 artifact. It reports a missing or out-of-order section or subsection and any
-How to Absorb item without a **Direction** row; fix every finding.
+How to Absorb item without a **Direction** row, and a direction fork that is
+misplaced, has fewer than two paths or no **Recommended:** line; fix every
+finding.
 
 ### Sizing rule
 
@@ -107,7 +109,9 @@ Build the plan on Agreement, Disagreement and Gaps. Where the sources split on a
 question an item touches, the item chooses a side in its **Direction** field and
 says why; an Action, which changes something directly, never implements a
 contested choice without naming the side it implements. The side not taken is a
-rejected direction and stays inline in the item's **Rejected** field.
+rejected direction and stays inline in the item's **Rejected** field. When the
+side chosen changes which items are worth doing, lay it out as a direction fork
+(below) so the reader picks the path and the plan follows it.
 
 Before proposing destinations, inventory the user's intended outcomes from the request and subsequent decisions. Give each an explicit disposition: already satisfied (with evidence), proposed below, deferred (with reason and the outstanding decision), or declined. Check personal application/actions, wiki knowledge, maintained documents, and declared custom classes when the objective calls for them; do not manufacture an item merely to fill a category. A request to understand or apply material is not satisfied by compilation alone. If the approved work covers only part of a broader objective, state that boundary and preserve the remaining outcome in the plan or a named follow-up artifact. Proposed application is not adoption, and a custom class follows local policy without authorizing first-person drafting.
 
@@ -145,6 +149,31 @@ does — the project brief, the context file, whatever the next session will
 actually open. A knowledge-base compile alone leaves the material invisible to
 the work that consumes it.
 
+### Direction forks
+
+Some disagreements change which items to do, not only how one item is written:
+on one side the reader would do three items, on the other a different two.
+Present each such disagreement as a fork.
+
+- A `### Direction forks` subsection opens How to Absorb, before the item
+  classes. Omit it when no disagreement changes the item set; a disagreement
+  that changes only one item's content is settled in that item's Direction row.
+- One entry per fork: a level-4 heading with the disagreement's code and
+  question (`#### X1. Must a human review the code?`), then a
+  `| Path | Stance | Brings | Drops |` table with one row per path, at least
+  two. **Stance** is the side the reader would hold, with the sources that hold
+  it; **Brings** and **Drops** name items by target path or decision ID. Follow
+  the table with a **Recommended:** line naming the path and why the evidence
+  favors it.
+- Every item still appears once, in its class. An item that belongs to one path
+  names that path in its Direction row (`Path X1-A only`); an item every path
+  keeps is not marked.
+- Choosing a path approves its items and discards the items only other paths
+  bring; those stay inline as rejected directions. Forks are chosen
+  independently unless an entry names a combination that conflicts.
+- The chosen stance is the reader's position, not a source's. Each Wiki
+  Addition the fork touches records it (Item shape, below).
+
 ### Item shape
 
 Every proposed outcome, including a custom-class candidate, states in order:
@@ -161,6 +190,13 @@ Every proposed outcome, including a custom-class candidate, states in order:
 An Action item also names its execution route inside its **Change**: filed as a
 task for another session, or run inline on approval. Wiki Additions and Document
 Updates always execute inline and carry no route.
+
+A Wiki Addition on a question where the reader holds a side, chosen through a
+fork or recommended by its Direction row, states in its **Change** the position
+the page records: the side, attributed to the reader with the date and this
+report, alongside the other side with its sources. Before approval it carries
+the recommended stance; the path the reader chooses replaces it, and the
+execution row's change carries the approved stance to the compiler.
 
 ### Options
 

@@ -35,7 +35,9 @@ confirmation; no second generic approval after a caller approved the concrete ro
    In runtime use, return the concrete plan to the authorized caller and wait
    for its approval; capturing an artifact does not approve its mutations.
 3. Wiki rows stage selected complete extracted evidence, when needed, then call
-   `wiki-compile` with only the approved primary subset and existing assignments.
+   `wiki-compile` with only the approved primary subset and existing assignments,
+   including any approved stance the row's change carries (the reader's chosen
+   side of a disagreement).
    Summary-only files and Notebook source IDs alone are not raw evidence. When
    the wiki is disabled, stage nothing for compilation and invoke no compiler;
    propose a permitted document route for approval instead.
