@@ -1176,6 +1176,10 @@ def ask_delivered(ask_id: str, receipt: Any) -> dict[str, Any]:
         _bind_asks(state)
         ask = next((ask for ask in state["asks"] if ask["id"] == ask_id), None)
         if ask is not None:
+            # A receipt is proof: an accidental null, false, number or empty value never settles an ask.
+            if not (isinstance(receipt, Mapping) and receipt or isinstance(receipt, str) and receipt.strip()):
+                raise ValueError("slim ask-delivered: receipt must be a nonempty JSON object or token; "
+                                 "quote a numeric token as a JSON string")
             checklist.require_ask_receipt(checklist.load_ask_binding(), receipt, ask)
             state["asks"] = [ask for ask in state["asks"] if ask["id"] != ask_id]
             return {"id": ask_id, "receipt": receipt}
