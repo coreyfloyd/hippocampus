@@ -28,7 +28,8 @@ stays carried with its original identity and judgment.
 Reports contain `session_id`, `started_at`, `ended_at`, `filed`, `unfiled`, `items`
 (when filing ran) and `errors`, preserving identities, destinations and receipts.
 Filing rows index the loops as supplied. Rows may cover a subset: an item without a row
-is left out of the pass and stays carried unchanged, counted as `carried_without_row`.
+is left out of the pass and stays carried unchanged, and `carried_without_row` lists each
+such item's identity (`session_id`, `produced_at`, `type`, `text`).
 The rows present are validated as one set: one invalid row refuses the set
 (`filing set refused, nothing filed: <reason>` in `errors`), nothing is filed, and every
 item stays carried. Two passes that file the same identity (a pickup's durable checkpoint
@@ -312,7 +313,8 @@ checkpoint prints a `Closed N carried item(s) ...` line and pickup's report has
 **Carry size.** When a written handoff carries more open loops than the carry limit
 (`carry_limit`, section 2), `checkpoint` prints one line with the carry size, split into
 own and inherited items, naming `checkpoint --durable`; `lint` adds one warning naming the
-count and the limit and still exits 0; pickup adds a briefing line (`source: "carry_limit"`)
+count and the limit and still exits 0 (an unreadable limit adds the warning
+`Carry limit not checked: <reason>` instead, and lint exits as it would without it); pickup adds a briefing line (`source: "carry_limit"`)
 with the inherited count and how many earlier sessions produced it. Written loops already
 leave out settled items; lint counts the loops as written and reads no store. The report
 never blocks a write, a pickup or a stop: an unreadable limit is printed as
@@ -320,12 +322,17 @@ never blocks a write, a pickup or a stop: an unreadable limit is printed as
 
 **Pickup filing.** With `pickup.filing` true, a selected handoff's pickup report has
 `inherited_to_file`: `{"count": N, "items": [...]}`, the successor's unsettled inherited
-items after the copy, each with its original identity; an empty object counts 0. With the
+items after the copy, with their original identities. `items` holds every copy of an
+identity (supply all of them, or the copies left out are replaced); `count` counts
+identities, as the carry line does. With nothing inherited, `count` is 0 and `items` empty. With the
 setting false or absent the field is absent. When filing is on but the checklist user
 profile is missing or invalid, binds no record write, or has no `ask.owner_agent` while an
 inherited decision or item with `choices` may need an ask, the report has no field and one
 briefing line (`source: "pickup_filing"`) names the missing prerequisite; everything stays
-carried. Pickup itself never files: the agent runs `checkpoint --durable` afterwards (see
+carried. That check covers only decisions and items with `choices`: any item becomes
+ask-bound if its row uses R3, or R4 with `destination: ask`, and without an ask owner such a
+row refuses the whole filing set (nothing filed, nothing lost). Pickup itself never files:
+the agent runs `checkpoint --durable` afterwards (see
 [Durable checkpoint](#durable-checkpoint-and-file-4h)). An identity also supplied as an unsettled copy in the same write stays
 open, and an identity the store already settled is neither closed nor counted again. An
 item the payload's own wrap `filing` report kept (neither filed nor dropped) is written

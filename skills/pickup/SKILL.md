@@ -227,8 +227,11 @@ files nothing; the durable checkpoint is the only filing path.
    [checklist](../checklist/SKILL.md) filing rules, as for any durable checkpoint.
    File the ones you can judge now; a long list may be filed over several pickups.
 2. Write the continuation JSON with the resumed headline and next action, and put
-   the items you file first in `resume.open_loops`, unchanged, in the order you write
-   their rows. Rows index those positions.
+   every entry of `inherited_to_file.items` in `resume.open_loops`, unchanged,
+   including each copy of an identity that appears more than once (`count` counts
+   identities). Rows index those positions; write rows only for the items you file.
+   When the user profile has no `ask.owner_agent`, write no ask-bound row (R3, or R4
+   with `destination: ask`): the pass would refuse the whole set.
 3. Run [checkpoint with `durable`](../checkpoint/SKILL.md#checkpoint-with-durable):
    `<checkpoint.sh> --durable --user-profile <user-profile> --filing <rows.json> --report <report-path>`.
 

@@ -927,10 +927,11 @@ def lint_file(path: str) -> tuple[list[str], list[str]]:
     return lint_data(read_json(path))
 
 
-def lint_output(path: str, limit: int | None = None) -> tuple[int, str]:
+def lint_output(path: str, limit: int | None = None, notes: Sequence[str] = ()) -> tuple[int, str]:
     try:
         data = read_json(path)
         problems, warnings = lint_data(data)
+        warnings += list(notes)
         loops = data.get("resume", {}).get("open_loops") if isinstance(data, dict) and isinstance(data.get("resume"), dict) else None
         # Lint counts the loops as written; a write already left out settled items.
         if limit is not None and isinstance(loops, list) and len(loops) > limit:
@@ -2480,7 +2481,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             path = args.path or resolve_path(os.getcwd(), args.session_id)
             if not path:
                 raise ValueError("lint: a session id is required when no path is supplied (--session-id or CLAUDE_SESSION_ID)")
-            code, output = lint_output(path, carry_limit()); sys.stdout.write(output); return code
+            try:
+                limit, notes = carry_limit(), []
+            except ValueError as error:
+                limit, notes = None, [f"Carry limit not checked: {error}"]
+            code, output = lint_output(path, limit, notes); sys.stdout.write(output); return code
         elif args.command == "checkpoint":
             supplied = _read_stdin_json()
             if args.durable:

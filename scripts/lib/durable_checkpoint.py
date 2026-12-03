@@ -93,7 +93,10 @@ def run(module, supplied, args):
             report['skipped_rows'] = skipped
         data, rows, without_row = subset(data, rows)
         if without_row:
-            report['carried_without_row'] = len(without_row)
+            report['carried_without_row'] = [
+                {'session_id': loop.get('session_id'), 'produced_at': loop.get('produced_at'),
+                 'type': loop.get('type'), 'text': loop.get('context')} if isinstance(loop, dict) else loop
+                for loop in without_row]
         # Validate the entire set before dispatching asks. Their writer shares
         # the record lookup protocol; file_items validates the returned owner.
         try:

@@ -32,13 +32,12 @@ def profile_path():
 
 
 def inherited(session_id):
-    """The successor's unsettled retained items that an earlier session produced, one copy each."""
-    items = {}
-    for item in retained_session_items(session_id):
-        identity = session_item_identity(item)
-        if identity[0] != session_id:
-            items.setdefault(identity, item)
-    return list(items.values())
+    """The successor's unsettled retained items that an earlier session produced, every copy.
+
+    One identity can hold several copies; supplying only one would replace the others.
+    """
+    return [item for item in retained_session_items(session_id)
+            if session_item_identity(item)[0] != session_id]
 
 
 def filing_prerequisite(items):
@@ -64,14 +63,15 @@ def filing_prerequisite(items):
 def settle_inherited(report, session_id):
     """Report the inherited carry size over the limit and, with pickup filing on, the items to file."""
     items = inherited(session_id)
+    count = len({session_item_identity(item) for item in items})
     try:
         limit = carry_limit()
     except ValueError as error:
         line(report, 'Carry limit not checked: ' + str(error), 'validated: configuration read', 'carry_limit')
         limit = None
-    if limit is not None and len(items) > limit:
+    if limit is not None and count > limit:
         sessions = len({item['session_id'] for item in items})
-        line(report, f"Inherited carry size {len(items)} from {sessions} earlier session{'s' if sessions != 1 else ''} "
+        line(report, f"Inherited carry size {count} from {sessions} earlier session{'s' if sessions != 1 else ''} "
              f"is over the carry limit {limit}. A durable checkpoint (checkpoint --durable) files them.",
              'validated: successor ledger and settled-identity store', 'carry_limit')
     try:
@@ -87,7 +87,7 @@ def settle_inherited(report, session_id):
         line(report, f'Pickup filing unavailable: {missing}; every inherited item stays carried.',
              'validated: user profile read', 'pickup_filing')
         return
-    report['inherited_to_file'] = {'count': len(items), 'items': items}
+    report['inherited_to_file'] = {'count': count, 'items': items}
 
 
 def prepare(report, no_commitments=False):

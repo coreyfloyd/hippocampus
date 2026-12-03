@@ -204,7 +204,28 @@ def test_unfiled_inherited_items_stay_carried_once(tmp_path):
     assert len(receipts(tmp_path)) == 1
     written = [identity(l) for l in handoff(tmp_path, 'B')['resume']['open_loops']]
     assert sorted(written) == sorted(identity(i) for i in items[1:])
-    assert 'store refused' in json.dumps(json.loads((tmp_path / 'report.json').read_text()))
+    report = json.loads((tmp_path / 'report.json').read_text())
+    assert 'store refused' in json.dumps(report)
+    assert report['carried_without_row'] == [{'session_id': 'A', 'produced_at': items[2]['produced_at'],
+                                              'type': 'progress', 'text': 'A item 3'}]
+
+
+def test_every_copy_of_an_inherited_identity_stays_carried(tmp_path):
+    configure(tmp_path, {'pickup': {'filing': True}}, profile(tmp_path))
+    first = item('A', 1)
+    second = dict(first, disposition='Keep for the second ask')  # same identity, another copy
+    other = item('A', 2)
+    assert checkpoint(tmp_path, 'A', [first, second, other]).returncode == 0
+    to_file = pickup(tmp_path, 'B', 'A')['inherited_to_file']
+    assert to_file['count'] == 2
+    loops = to_file['items']
+    result = durable(tmp_path, 'B', loops, [row(loops.index(other))])
+    assert result.returncode == 1
+    assert len(receipts(tmp_path)) == 1
+    written = handoff(tmp_path, 'B')['resume']['open_loops']
+    assert written.count(first) == 1 and written.count(second) == 1 and len(written) == 2
+    later = pickup(tmp_path, 'C', 'B')['inherited_to_file']['items']
+    assert later.count(first) == 1 and later.count(second) == 1
 
 
 def test_every_write_failing_keeps_the_handoff_and_every_item(tmp_path):
@@ -234,29 +255,36 @@ def test_one_invalid_row_files_nothing(tmp_path):
 
 # S3: opt-in, unchanged when off.
 
-def normalized(rows, root):
-    text = json.dumps(rows, sort_keys=True).replace(str(root), 'ROOT')
-    text = re.sub(r'\d{4}-\d\d-\d\dT[\d:.]+Z', 'TIME', text)
-    return json.loads(text.replace('"filing": true', '"filing": false'))
+# Recorded from the code before pickup filing existed (65ea128), same chain; see the provenance file.
+FIXTURE = ROOT / 'tests/fixtures/pickup-filing-off-chain.json'
+
+
+def normalized(value, root):
+    text = json.dumps(value, sort_keys=True)
+    for path in {str(root.resolve()), str(root)}:
+        text = text.replace(path, 'ROOT')
+    return json.loads(re.sub(r'\d{4}-\d\d-\d\dT[\d:.]+Z', 'TIME', text))
+
+
+def chain_outcome(root, config):
+    """Pickup's report keys, the successor's ledger and its next handoff for the standard chain."""
+    configure(root, config, profile(root))
+    chain(root)
+    report = pickup(root, 'C', 'B')
+    assert checkpoint(root, 'C').returncode == 0
+    return normalized({'report_keys': sorted(report), 'ledger': ledger(root, 'C'),
+                       'handoff': handoff(root, 'C')}, root)
 
 
 def test_filing_off_keeps_todays_pickup_ledger_and_handoff(tmp_path):
-    outcomes = []
-    for name, config in (('default', None), ('off', {'pickup': {'filing': False}}),
-                         ('on', {'pickup': {'filing': True}})):
-        root = tmp_path / name
-        root.mkdir()
-        configure(root, config, profile(root))
-        chain(root)
-        report = pickup(root, 'C', 'B')
-        assert checkpoint(root, 'C').returncode == 0
-        rows = [r for r in ledger(root, 'C') if r['kind'] != 'resumed_handoff']
-        data = handoff(root, 'C')
-        data['resume']['resumed_chain'] = [dict(r, handoff='') for r in data['resume']['resumed_chain']]
-        data.pop('subject'), data['resume'].pop('session_history')
-        outcomes.append((normalized(rows, root), normalized(data, root), 'inherited_to_file' in report))
-    assert outcomes[0] == outcomes[1][:2] + (False,)
-    assert outcomes[2][:2] == outcomes[0][:2] and outcomes[2][2]
+    recorded = json.loads(FIXTURE.read_text())
+    for name, config in (('default', None), ('off', {'pickup': {'filing': False}})):
+        (tmp_path / name).mkdir()
+        assert chain_outcome(tmp_path / name, config) == recorded
+    (tmp_path / 'on').mkdir()
+    on = chain_outcome(tmp_path / 'on', {'pickup': {'filing': True}})
+    assert on['report_keys'] == sorted([*recorded['report_keys'], 'inherited_to_file'])
+    assert (on['ledger'], on['handoff']) == (recorded['ledger'], recorded['handoff'])
 
 
 def test_pickup_filing_ignores_sweep_mode_and_reports_a_bad_value(tmp_path):
@@ -312,6 +340,16 @@ def test_lint_warns_over_the_limit_without_failing(tmp_path):
     assert 'FAIL' not in result.stdout
     [warning] = [line for line in result.stdout.splitlines() if line.startswith('WARN') and 'carry limit' in line]
     assert re.search(r'\b6\b.*\b4\b', warning)
+
+
+def test_lint_with_an_invalid_limit_still_lints(tmp_path):
+    configure(tmp_path, {'carry_limit': 'many'})
+    assert checkpoint(tmp_path, 'A', [item('A', 1)]).returncode == 0
+    result = run(tmp_path, 'A', 'scripts/lib/handoff.py', 'lint', tmp_path / 'A.json')
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 'FAIL' not in result.stdout and 'lint-handoff: clean' in result.stdout
+    [warning] = [line for line in result.stdout.splitlines() if line.startswith('WARN') and 'Carry limit not checked' in line]
+    assert 'carry_limit' in warning
 
 
 def test_settled_items_do_not_count_toward_the_limit(tmp_path):

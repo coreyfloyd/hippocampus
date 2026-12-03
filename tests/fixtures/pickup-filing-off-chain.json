@@ -1,0 +1,330 @@
+{
+ "handoff": {
+  "git": {
+   "branch": "",
+   "head": "",
+   "repository_root": ""
+  },
+  "resume": {
+   "close_outcomes": [],
+   "headline": "Work",
+   "next_action": "Continue",
+   "open_loops": [
+    {
+     "context": "B item 1",
+     "disposition": "File in the fixture record",
+     "produced_at": "TIME",
+     "session_id": "B",
+     "type": "progress"
+    },
+    {
+     "context": "B item 2",
+     "disposition": "File in the fixture record",
+     "produced_at": "TIME",
+     "session_id": "B",
+     "type": "progress"
+    },
+    {
+     "context": "A item 1",
+     "disposition": "File in the fixture record",
+     "produced_at": "TIME",
+     "session_id": "A",
+     "type": "progress"
+    },
+    {
+     "context": "A item 2",
+     "disposition": "File in the fixture record",
+     "produced_at": "TIME",
+     "session_id": "A",
+     "type": "progress"
+    },
+    {
+     "context": "A item 3",
+     "disposition": "File in the fixture record",
+     "produced_at": "TIME",
+     "session_id": "A",
+     "type": "progress"
+    }
+   ],
+   "resumed_chain": [
+    {
+     "handoff": "ROOT/A.json",
+     "resumed_at": "TIME",
+     "session_id": "A",
+     "skeleton": false,
+     "written_at": "TIME"
+    },
+    {
+     "handoff": "ROOT/B.json",
+     "resumed_at": "TIME",
+     "session_id": "B",
+     "skeleton": false,
+     "written_at": "TIME"
+    }
+   ],
+   "session_history": [
+    {
+     "produced_at": "TIME",
+     "session_id": "A",
+     "summary": "Implemented A."
+    },
+    {
+     "produced_at": "TIME",
+     "session_id": "B",
+     "summary": "Implemented B."
+    },
+    {
+     "produced_at": "TIME",
+     "session_id": "C",
+     "summary": "Implemented C."
+    }
+   ],
+   "session_summary": "Implemented C.",
+   "touched_tickets": []
+  },
+  "schema_version": 2,
+  "skeleton": false,
+  "subject": {
+   "session_id": "C",
+   "working_directory": "ROOT"
+  },
+  "trigger": "checkpoint",
+  "uncommitted_files": [],
+  "written_at": "TIME"
+ },
+ "ledger": [
+  {
+   "entry": {
+    "produced_at": "TIME",
+    "session_id": "A",
+    "summary": "Implemented A."
+   },
+   "kind": "history_entry"
+  },
+  {
+   "entry": {
+    "produced_at": "TIME",
+    "session_id": "B",
+    "summary": "Implemented B."
+   },
+   "kind": "history_entry"
+  },
+  {
+   "identity": [
+    "B",
+    "TIME",
+    "progress",
+    "B item 1"
+   ],
+   "items": [
+    {
+     "context": "B item 1",
+     "disposition": "File in the fixture record",
+     "produced_at": "TIME",
+     "session_id": "B",
+     "type": "progress"
+    }
+   ],
+   "kind": "session_item"
+  },
+  {
+   "identity": [
+    "B",
+    "TIME",
+    "progress",
+    "B item 2"
+   ],
+   "items": [
+    {
+     "context": "B item 2",
+     "disposition": "File in the fixture record",
+     "produced_at": "TIME",
+     "session_id": "B",
+     "type": "progress"
+    }
+   ],
+   "kind": "session_item"
+  },
+  {
+   "identity": [
+    "A",
+    "TIME",
+    "progress",
+    "A item 1"
+   ],
+   "items": [
+    {
+     "context": "A item 1",
+     "disposition": "File in the fixture record",
+     "produced_at": "TIME",
+     "session_id": "A",
+     "type": "progress"
+    }
+   ],
+   "kind": "session_item"
+  },
+  {
+   "identity": [
+    "A",
+    "TIME",
+    "progress",
+    "A item 2"
+   ],
+   "items": [
+    {
+     "context": "A item 2",
+     "disposition": "File in the fixture record",
+     "produced_at": "TIME",
+     "session_id": "A",
+     "type": "progress"
+    }
+   ],
+   "kind": "session_item"
+  },
+  {
+   "identity": [
+    "A",
+    "TIME",
+    "progress",
+    "A item 3"
+   ],
+   "items": [
+    {
+     "context": "A item 3",
+     "disposition": "File in the fixture record",
+     "produced_at": "TIME",
+     "session_id": "A",
+     "type": "progress"
+    }
+   ],
+   "kind": "session_item"
+  },
+  {
+   "kind": "resumed_chain",
+   "record": {
+    "handoff": "ROOT/A.json",
+    "resumed_at": "TIME",
+    "session_id": "A",
+    "skeleton": false,
+    "written_at": "TIME"
+   }
+  },
+  {
+   "kind": "resumed_chain",
+   "record": {
+    "handoff": "ROOT/B.json",
+    "resumed_at": "TIME",
+    "session_id": "B",
+    "skeleton": false,
+    "written_at": "TIME"
+   }
+  },
+  {
+   "data": {
+    "git": {
+     "branch": "",
+     "head": "",
+     "repository_root": ""
+    },
+    "resume": {
+     "close_outcomes": [],
+     "headline": "Work",
+     "next_action": "Continue",
+     "open_loops": [
+      {
+       "context": "B item 1",
+       "disposition": "File in the fixture record",
+       "produced_at": "TIME",
+       "session_id": "B",
+       "type": "progress"
+      },
+      {
+       "context": "B item 2",
+       "disposition": "File in the fixture record",
+       "produced_at": "TIME",
+       "session_id": "B",
+       "type": "progress"
+      },
+      {
+       "context": "A item 1",
+       "disposition": "File in the fixture record",
+       "produced_at": "TIME",
+       "session_id": "A",
+       "type": "progress"
+      },
+      {
+       "context": "A item 2",
+       "disposition": "File in the fixture record",
+       "produced_at": "TIME",
+       "session_id": "A",
+       "type": "progress"
+      },
+      {
+       "context": "A item 3",
+       "disposition": "File in the fixture record",
+       "produced_at": "TIME",
+       "session_id": "A",
+       "type": "progress"
+      }
+     ],
+     "resumed_chain": [
+      {
+       "handoff": "ROOT/A.json",
+       "resumed_at": "TIME",
+       "session_id": "A",
+       "skeleton": false,
+       "written_at": "TIME"
+      }
+     ],
+     "session_history": [
+      {
+       "produced_at": "TIME",
+       "session_id": "A",
+       "summary": "Implemented A."
+      },
+      {
+       "produced_at": "TIME",
+       "session_id": "B",
+       "summary": "Implemented B."
+      }
+     ],
+     "session_summary": "Implemented B.",
+     "touched_tickets": []
+    },
+    "schema_version": 2,
+    "skeleton": false,
+    "subject": {
+     "session_id": "B",
+     "working_directory": "ROOT"
+    },
+    "trigger": "checkpoint",
+    "uncommitted_files": [],
+    "written_at": "TIME"
+   },
+   "handoff": "ROOT/B.json",
+   "kind": "resumed_handoff"
+  },
+  {
+   "entry": {
+    "produced_at": "TIME",
+    "session_id": "C",
+    "summary": "Implemented C."
+   },
+   "kind": "history_entry"
+  }
+ ],
+ "report_keys": [
+  "branches",
+  "briefing",
+  "git",
+  "handoff",
+  "handoff_path",
+  "notice",
+  "provenance",
+  "resume",
+  "session",
+  "source",
+  "uncommitted_files",
+  "version"
+ ]
+}
