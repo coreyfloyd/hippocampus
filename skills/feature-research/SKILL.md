@@ -77,8 +77,13 @@ Requirements: [link or path]   Platform: [iOS / macOS / web]   Researched: [date
 ## Platform conventions
 - [HIG / Material / platform guideline] ([link](url))
 
+## Agreement, disagreement and gaps
+- Agreement: [pattern or judgment the sources share] — [how many, which] (S1, S2)
+- Disagreement X1: [question] — [Product A / source]: [position] [evidence/opinion] (S1); [Product B / source]: [position] [evidence/opinion] (S3)
+- Gap: [what no source showed or measured] — [follow-up that would close it, or none and why]
+
 ## Implications
-[What this suggests for our design; the text the spec draws on]
+[What this suggests for our design; the text the spec draws on. Each implication that touches a disagreement names the side it takes and why (X1: ...).]
 
 ## Sources
 | ID | Product | Type | Link | Date | Version observed |
@@ -92,7 +97,9 @@ Requirements: [link or path]   Platform: [iOS / macOS / web]   Researched: [date
 ```
 
 Include the requirement × product matrix when three or more products are
-compared; keep cell values short. Every claim in Comparison, Common patterns,
+compared; keep cell values short. Agreement, disagreement and gaps comes before
+Implications and keeps every dissenting product or source; an implication never
+settles a disagreement silently. Every claim in Comparison, Common patterns,
 Novel approaches, and Table stakes cites a Sources row by ID.
 
 ## Constraints

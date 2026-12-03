@@ -182,10 +182,40 @@ Hacker News launch thread: an Anthropic employee reports a less stereotypical wr
 - **The fallback caveat applies to the independent numbers too.** Artificial Analysis's score includes about 4% of tokens answered by Opus. The "60% fewer interventions" figure is vendor-reported and unverified.
 - **Latency is the least-reported and most decision-relevant number.** The assessed sources do not provide a verified Fable 5.1-versus-Opus 5 time-to-first-token comparison, so this artifact does not use one in its routing recommendation.
 - **Community quota reports are directionally consistent with the July Fable 5 pattern** already recorded in the wiki (Max 20x exhausted in about 24 hours of orchestrator use). They are self-selected and do not separate effort level from model.
-- **No contradiction between sources.** The only tension is framing: the videos say "use Fable 5.1 for everything," Anthropic's docs say "start with Opus 5." The evidence supports Anthropic's framing.
 - **The user's harness config does not match the wiki policy** (validated: grep of `agents/*.md` frontmatter). The wiki says Opus 5 is the gen and eval default. The agent files pin gen agents to `sonnet` and eval and investigate agents to `claude-opus-4-8`. This is unrelated to Fable 5.1 but changes what "Opus use cases" means in practice: today almost nothing in the fleet runs Opus 5.
 
-## 4. How to Absorb
+## 4. Agreement, Disagreement and Gaps
+
+### Agreement
+
+- **Fable 5.1 scores above Fable 5 and Opus 5 at max effort.** Three sources: the vendor table (S3) and two independent evaluators (S9, S10). Evidence, and independent: each evaluator ran its own tasks.
+- **Effort level moves cost more than the model choice does.** Two sources, S10 (per-effort scores and cost) and S12 (a 14x cost step from high to xhigh). Evidence, independent.
+- **Fable 5.1 costs more per task than Opus 5.** Two sources, S9 (1.6 times at max) and S11 (1.8 times at low). Evidence, independent, at different effort levels.
+
+### Disagreement
+
+#### X1. Should Fable 5.1 be the default model for all work?
+
+| Source | Position | Basis | Citation |
+|---|---|---|---|
+| S1 | Yes: "beats Opus at literally everything." | opinion (reads the vendor table) | [Chase AI video](https://youtu.be/onL8VFMzxsA) |
+| S2 | Yes, use it for everything. | evidence, one prompt with no quality rubric | [Nate Herk video](https://youtu.be/8IyORt-7rOQ) |
+| S4 | No: start with Opus 5 and escalate to Fable 5.1 when evals at higher effort still fall short. | opinion (vendor guidance) | [What's new in Fable 5.1](https://platform.claude.com/docs/en/models/fable-5-1/whats-new-fable-5-1) |
+| S9 | No as a default: a 3-point index gain at 1.6 times Opus 5's cost per task. | evidence | [Artificial Analysis](https://artificialanalysis.ai/articles/claude-fable-5-1) |
+
+Silent: S3, S5–S8 and S10–S18 compare no defaults. Settled by: the high-versus-high benchmark run in Gaps.
+
+### Gaps
+
+| Gap | Follow-up |
+|---|---|
+| No Fable 5.1 vs Opus 5 measurement on the user's workloads, effort held constant. | The benchmark action in §5. Nothing public will close this. |
+| No verified Fable 5.1-versus-Opus 5 time-to-first-token comparison in the assessed sources. | Collect a cited comparison before using latency in routing. |
+| The 60% fewer cyber interventions claim is vendor-only. | Observe over two weeks of Fable 5.1 sessions: count model-switch notices. First-party only. |
+| Whether the agent roster's Sonnet and Opus 4.8 pins are deliberate or drift from the July policy. | Not closable from evidence. It is a decision for the user. Named in the wiki edit, not proposed as a fix here. |
+| Quota burn rate on Max with Fable 5.1 at high effort in Claude Code. | First-party only: read `/usage` after a day of normal work. Community numbers do not separate effort from model. |
+
+## 5. How to Absorb
 
 The profile records the wiki as enabled, so all three classes apply.
 
@@ -198,6 +228,7 @@ The profile records the wiki as enabled, so all three classes apply.
 | **What exists now** | The alias table maps `fable` and `claude-fable-5` to the frontier tier. `claude-fable-5-1` is absent, and an unknown ID exits 0, so a subagent dispatched with the full Fable 5.1 ID passes any ceiling. |
 | **Change** | Add `"claude-fable-5-1": "frontier"` to the alias table and a matching case to `tests/hooks/test-model-ceiling.sh`. Run inline on approval. |
 | **Why** | The ceiling exists to conserve tokens. Fable 5.1 is the most expensive model in the fleet and currently the only one the guard cannot see. |
+| **Direction** | None applies: the guard must see Fable 5.1 whichever side of X1 holds. |
 | **Confidence** | High. Read the guard source directly. |
 
 #### <harness repo>/benchmarks (Fable 5.1 vs Opus 5 run)
@@ -207,6 +238,7 @@ The profile records the wiki as enabled, so all three classes apply.
 | **What exists now** | The harness and its suites exist for the Fable-vs-Opus-5 orchestrator question. The 2026-08-03 model report returned INSUFFICIENT-DATA for every seat except scheduled jobs, and no run has included Fable 5.1. |
 | **Change** | File a GitHub issue in the harness repo to run the existing orchestration and generation suites with `claude-fable-5-1` and `claude-opus-5` as the model axis, effort held at high for both, three repeats, reporting cost per task, wall-clock, and the verification-honesty and boundary-adherence dimensions already defined. Route: `artifact_followup_destination` is GitHub Issues for project work. |
 | **Why** | This is the only measurement that answers Q3 for the user's workloads. Every public benchmark holds effort and harness differently from the fleet. Skipping it leaves the routing rule below resting on vendor tables and a 14-task low-effort test. |
+| **Direction** | X1: takes no side; this run is the follow-up that settles it, and it closes the first gap. |
 | **Confidence** | High that the run is needed. Medium that the suites are ready to execute without repair, per the harness README's own note that the suites are separate tickets. |
 | **Rejected** | Trusting Artificial Analysis cost-per-task as a proxy. Its tasks are single-turn evaluations, not multi-hour agent loops with cache reuse, which is where the two models' economics diverge. |
 
@@ -219,6 +251,7 @@ The profile records the wiki as enabled, so all three classes apply.
 | **What exists now** | The tier table lists Fable 5 at $10/$50 with the classifier-fallback, 30-day retention, and quota-bucket notes. It has no Fable 5.1 row, still states Sonnet 5 at "$3/$15 (post-August standard)," and the Fable section describes fallback as silent. |
 | **Change** | Add a Fable 5.1 row (released 2026-09-01, $10/$50, cache read $0.25, 1M context, 128K output, thinking always on, Claude Code 2.1.255+). Add a "Fable 5.1" subsection with the vendor table from §2b, the independent numbers from §2c, the effort-cost data, the behavior changes from §2f, and the corrected fallback description (user-visible label, Opus billing on input-blocked requests, 4% of tokens in the Artificial Analysis run). Correct Sonnet 5 to $2/$10 with the cancelled increase. Mark Fable 5 as superseded. Update the Key Takeaways and Sources. Leave the Opus 5 and Sonnet 5 alignment content alone. |
 | **Why** | This is the article the routing policy reasons over. Without it the next model-selection session re-derives everything above. |
+| **Direction** | None applies: the article records the measurements on both sides of X1 and chooses no routing. |
 | **Confidence** | High on prices, quota, and behavior changes (official docs). Medium on the coding-gap magnitude (vendor table plus one independent index). |
 
 #### <vault>/wiki/ai/agent-model-assignment.md
@@ -228,6 +261,7 @@ The profile records the wiki as enabled, so all three classes apply.
 | **What exists now** | Assignment table gives Fable 5 one row: "Peak-difficulty advisory, selectively." The persistent-orchestrator question is listed as open pending benchmark data. Sources are July 2026. |
 | **Change** | Replace the Fable 5 row with a Fable 5.1 rule: main interactive session on Fable 5.1 (already true in settings), plus escalation from Opus 5 for three shapes of work: multi-hour agentic runs with large cached context, multistep research and document synthesis, and debugging where Opus 5 at high effort fails. Add an explicit "stay on Opus 5" list: short interactive turns, latency-sensitive work, output-heavy generation, anything needing zero data retention. Add an effort rule with the §2g curves as its evidence: high by default (already Claude Code's default), medium as the cost control to test, xhigh raised mid-conversation for one hard step where evals show the gain, never max for routine work. State that every published Fable 5.1 headline score is a max-effort number and does not describe the high-effort model the fleet runs. Add a note that the fleet's agent files currently pin gen to Sonnet and eval to Opus 4.8, so "Opus use cases" in this decision means the interactive session and ad-hoc dispatches, not the agent roster. Keep the persistent-orchestrator question open and point it at the benchmark action above. |
 | **Why** | This is the answer to Q2 in the place future sessions read it. |
+| **Direction** | X1: takes Anthropic's side (S4) with S9's measurement: escalate from Opus 5, not default to Fable 5.1, because the only evidence for the default (S2) is one prompt with no rubric, while S9 measured the cost. |
 | **Confidence** | Medium-high. The rule matches Anthropic's own guidance and every independent cost number. The specific 140K-token cache crossover is from a secondary source and is stated as approximate. |
 | **Rejected** | Making Fable 5.1 the default for gen agents. At 1.6 to 1.8 times Opus 5's cost per task for a 3-point gain, and with the 50% weekly-limit rule, that trades the whole quota for a marginal coding delta. Also rejected: recording the agent-roster mismatch as a fix here. It predates Fable 5.1 and deserves its own decision. |
 
@@ -237,7 +271,7 @@ Named referents considered: Artificial Analysis, ARC Prize, and LMArena each app
 
 None. The benchmark harness README already states the question the action above executes.
 
-## 5. Evidence Record
+## 6. Evidence Record
 
 NotebookLM notebook ["Research: Fable 5.1 performance and model routing"](https://notebook.google.com/notebook/6df011dc-7391-4399-919f-345b6067e29f), shared publicly so the evidence layer is inspectable. 13 sources indexed. Firecrawl was configured but its MCP server failed to connect this session, so every web page was read with the native fetch tool.
 
@@ -264,16 +298,6 @@ NotebookLM notebook ["Research: Fable 5.1 performance and model routing"](https:
 | Local | `settings.json`, `<harness repo>/agents/*.md`, `hooks/model-ceiling-guard.sh`, `benchmarks/README.md` | Harness state | Read directly. Source of the settings, agent-pin, and ceiling-guard findings. |
 
 Searched and not found: a SWE-bench Verified score for Fable 5.1 (absent from S3, S9, and S13). A system card fetch was not attempted; the launch post links it and no claim here depends on it. No Reddit thread was fetched directly because the community signal was already consistent with the July record and the stakes of one more thread were below its cost.
-
-## 6. Evidence Gaps
-
-| Gap | Follow-up |
-|---|---|
-| No Fable 5.1 vs Opus 5 measurement on the user's workloads, effort held constant. | The benchmark action in §4. Nothing public will close this. |
-| No verified Fable 5.1-versus-Opus 5 time-to-first-token comparison in the assessed sources. | Collect a cited comparison before using latency in routing. |
-| The 60% fewer cyber interventions claim is vendor-only. | Observe over two weeks of Fable 5.1 sessions: count model-switch notices. First-party only. |
-| Whether the agent roster's Sonnet and Opus 4.8 pins are deliberate or drift from the July policy. | Not closable from evidence. It is a decision for the user. Named in the wiki edit, not proposed as a fix here. |
-| Quota burn rate on Max with Fable 5.1 at high effort in Claude Code. | First-party only: read `/usage` after a day of normal work. Community numbers do not separate effort from model. |
 
 ## 7. Execution Appendix
 

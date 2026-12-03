@@ -221,6 +221,83 @@ def initialize_research(path: Path, sources: list[dict]) -> None:
         save(path, initial('research', digest(path.name), sources))
 
 
+RESEARCH_SECTIONS = (
+    ('Question and Scope', ('Question', 'Answer')),
+    ('Source Summary', ()),
+    ('Source Assessment', ()),
+    ('Agreement, Disagreement and Gaps', ('Agreement', 'Disagreement', 'Gaps')),
+    ('How to Absorb', ()),
+    ('Evidence Record', ()),
+    ('Execution Appendix', ()),
+)
+FENCE = re.compile(r'^ {0,3}(`{3,}|~{3,})')
+HEADING = re.compile(r'^(#{1,6})[ \t]+(.*?)[ \t#]*$')
+NUMBERING = re.compile(r'^(?:\d+[a-z]?\.?|[A-Z]\.)\s+')
+DIRECTION = re.compile(r'^\|\s*(?:\*\*)?Direction(?:\*\*)?\s*\|', re.I)
+
+
+def research_findings(text: str) -> list[str]:
+    """What a research artifact lacks against the artifact contract's sections, in contract order."""
+    headings, fence = [], None
+    for number, line in enumerate(text.splitlines()):
+        marker = FENCE.match(line)
+        if marker:
+            if fence is None:
+                fence = marker.group(1)[0]
+            elif marker.group(1)[0] == fence:
+                fence = None
+            continue
+        match = None if fence else HEADING.match(line)
+        if match:
+            title = NUMBERING.sub('', match.group(2)).strip().casefold()
+            headings.append((len(match.group(1)), title, match.group(2).strip(), number))
+    lines = text.splitlines()
+
+    def children(start: int, level: int) -> list[tuple]:
+        found = []
+        for heading in headings[start + 1:]:
+            if heading[0] <= level:
+                break
+            found.append(heading)
+        return found
+
+    findings, located = [], []
+    for name, subsections in RESEARCH_SECTIONS:
+        index = next((i for i, h in enumerate(headings) if h[0] == 2 and h[1] == name.casefold()), None)
+        if index is None:
+            findings.append(f'missing section: ## {name}')
+            continue
+        located.append((index, name))
+        nested = [h for h in children(index, 2) if h[0] == 3]
+        positions = []
+        for sub in subsections:
+            spot = next((i for i, h in enumerate(nested) if h[1] == sub.casefold()), None)
+            if spot is None:
+                findings.append(f'missing subsection: ### {sub} under ## {name}')
+            else:
+                positions.append((spot, sub))
+        for (a, first), (b, second) in zip(positions, positions[1:]):
+            if a > b:
+                findings.append(f'### {first} must come before ### {second} under ## {name}')
+        if name == 'How to Absorb':
+            items = children(index, 2)
+            for position, heading in enumerate(items):
+                if heading[0] != 4:
+                    continue
+                end = next((h[3] for h in items[position + 1:] if h[0] <= 4), None)
+                if end is None:
+                    following = [h[3] for h in headings if h[3] > heading[3] and h[0] <= 2]
+                    end = following[0] if following else len(lines)
+                if not any(DIRECTION.match(line.strip()) for line in lines[heading[3]:end]):
+                    findings.append(f'How to Absorb item "{heading[2]}" has no Direction row')
+    for (a, first), (b, second) in zip(located, located[1:]):
+        if a > b:
+            findings.append(f'## {first} must come before ## {second}')
+    if any(h[0] == 2 and h[1] == 'evidence gaps' for h in headings):
+        findings.append('## Evidence Gaps is now ### Gaps under ## Agreement, Disagreement and Gaps')
+    return findings
+
+
 def proposal_classes(profile: Path | None) -> dict:
     """Read opt-in declarations from the profile's local policy body only."""
     if profile is None:
@@ -619,7 +696,7 @@ def main() -> None:
     sub = parser.add_subparsers(dest='command', required=True)
     cap = sub.add_parser('capture')
     cap.add_argument('--input', type=Path, required=True, help='JSON identity/date/title/sources and optional template/event_url')
-    for command in ('inspect', 'plan', 'execute', 'reconcile', 'finalize', 'file-source', 'prepare-research'):
+    for command in ('inspect', 'plan', 'execute', 'reconcile', 'finalize', 'file-source', 'prepare-research', 'check-research'):
         p = sub.add_parser(command); p.add_argument('record', type=Path)
         if command in {'plan', 'reconcile', 'prepare-research'}:
             p.add_argument('--input', type=Path, required=True)
@@ -639,6 +716,11 @@ def main() -> None:
     path = within(root, args.record)
     if args.command == 'inspect':
         print(json.dumps(read_record(path), indent=2))
+    elif args.command == 'check-research':
+        findings = research_findings(path.read_text(encoding='utf-8'))
+        print(json.dumps({'findings': findings}, indent=2))
+        if findings:
+            raise SystemExit(1)
     elif args.command == 'prepare-research':
         initialize_research(path, sources_for(root, json.loads(args.input.read_text())))
     elif args.command == 'plan':

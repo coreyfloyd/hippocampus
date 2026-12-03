@@ -26,7 +26,10 @@ confirmation; no second generic approval after a caller approved the concrete ro
    or changing its decision IDs. Rows need parent decisions, stable IDs, evidence,
    named targets, concrete changes, authorization and preconditions. Reject orphan
    rows, staging-only outcomes, and generated records offered as primary evidence.
-   Custom meeting headings do not change these semantics.
+   Custom meeting headings do not change these semantics. For a research
+   artifact run the helper's `check-research`: on a plan not yet approved,
+   send the findings back to its producer; a plan approved before a finding's
+   rule existed executes as approved, with the findings reported.
 2. Show the actual target changes and uncovered confirmations. Execute only
    approved rows with satisfied preconditions. Keep others pending or declined.
    In runtime use, return the concrete plan to the authorized caller and wait
