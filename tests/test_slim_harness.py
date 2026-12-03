@@ -390,3 +390,55 @@ def test_extraction_refuses_wrong_branch_stale_or_used_evidence(tmp_path):
     with pytest.raises(ValueError, match='stale'):
         m.extract(request, tmp_path / 'journal.json')
     assert target.read_text() == body + 'Changed.\n'
+
+
+@pytest.mark.parametrize('tool', ['claude', 'codex'])
+def test_edit_extraction_revert_and_rollback_keep_file_mode(tool, tmp_path):
+    import hashlib
+    m = helper()
+    repo = tmp_path / 'repo'
+    repo.mkdir()
+    subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+    subprocess.run(['git', '-C', str(repo), 'checkout', '-qb', 'slim/fixture'], check=True)
+    target = repo / 'rules.md'
+    section = '## Deploy\nRun `deploy --dry-run` when deploying.\n'
+    original = '# Rules\nKeep this boundary.\n\n' + section
+    target.write_text(original)
+    target.chmod(0o640)
+    mode = lambda: target.stat().st_mode & 0o777
+    row = dict(path=str(target), section='Deploy', body_start_line=4,
+        body_sha256=hashlib.sha256(section.encode()).hexdigest(), sessions_loaded=10,
+        sessions_with_evidence=0, status='no evidence of use', markers=m.usage_markers(section))
+    order = [dict(tool=tool, session_id=f'fixture-{i}') for i in range(10)]
+    row['observations'] = [dict(**item, loaded=True, matched_markers=[]) for item in order]
+    report = dict(sections=[row], unresolved=[], minimum_sessions=10, window_complete=True, session_order=order)
+    policy = tmp_path / 'policy.json'
+    policy.write_text(json.dumps({'startup_budget': {'usage_sessions': 10}}))
+    request = tmp_path / 'extract.json'
+    request.write_text(json.dumps(dict(tool=tool, directory=str(repo), config=str(policy), usage=report)))
+    journal = tmp_path / 'journal.json'
+    completed = subprocess.run([sys.executable, str(SKILL / 'scripts/harness.py'),
+        'extract', str(request), str(journal)], capture_output=True, text=True)
+    assert completed.returncode == 0, completed.stderr
+    assert section not in target.read_text() and mode() == 0o640
+    m.revert(journal, 1)
+    assert target.read_text() == original and mode() == 0o640
+
+    edits = tmp_path / 'edits.json'
+    m.edit(target, '# Rules', '# Reviewed rules', edits)
+    assert mode() == 0o640
+    m.revert(edits, 1)
+    assert target.read_text() == original and mode() == 0o640
+
+    blocker = tmp_path / 'blocker.md'
+    restore = m._atomic.restore_file
+    def interrupted(path, content):
+        if path == blocker: raise OSError('interrupted write')
+        restore(path, content)
+    m._atomic.restore_file = interrupted
+    try:
+        with pytest.raises(OSError):
+            m.publish({target: (original, original.replace('# Rules', '# Interrupted')), blocker: (None, 'x')})
+    finally:
+        m._atomic.restore_file = restore
+    assert target.read_text() == original and mode() == 0o640
