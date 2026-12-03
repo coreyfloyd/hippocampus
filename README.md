@@ -65,7 +65,8 @@ task route you describe in set-up.
   own commands and can add steps, but cannot remove any.
 - `pickup` lists handoffs after a cold start, including ones from other
   worktrees of the same repository, and checks the one you choose against the
-  record.
+  record. With pickup filing on (`pickup.filing`, default off), the resumed
+  session files the open items it inherited through a durable checkpoint.
 - `wip` reports current work, blockers and pending approvals.
   `handoff-prompt` writes a prompt for deliberately handing work to another
   session or tool. `sweep` reports abandoned sessions and, when configured,
