@@ -47,7 +47,9 @@ report that and stop. `slim_checkouts` in the configuration names each repositor
    and stamps ownership on new, pending and closed-run output. An explicit
    missing profile fails and keeps pending asks. Unsupported ownership leaves
    the ask undelivered. Obtain `receipt` as a JSON object with matching
-   `owner_agent` read back from the saved ask, never a request echo. After a confirmed delivery run
+   `owner_agent` read back from the saved ask, never a request echo. With no owner configured,
+   the receipt is a nonempty JSON object or token; quote a numeric token as a JSON string. Any
+   other value is refused and the ask stays undelivered. After a confirmed delivery run
    `python3 <package>/scripts/lib/slim.py ask-delivered --ask <id> --receipt '<JSON receipt>'`. With nothing
    bound, an ask stays undelivered and the next `plan` lists it again. Report `results`,
    `waiting`, `skipped`, `deferred`, `unreachable` and `failed`. Write no handoff for this step.

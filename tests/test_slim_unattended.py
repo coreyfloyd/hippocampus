@@ -439,6 +439,28 @@ def test_an_undelivered_ask_returns_until_its_receipt(tmp_path, tool, remote):
     assert slim.plan(records)['undelivered_asks'] == []
 
 
+@pytest.mark.parametrize('receipt, kept', [
+    ('null', None), ('false', None), ('0', None), ('123', None), ('', None), ('  ', None), ('""', None), ('{}', None),
+    ('"123"', '123'), ('{"destination": "fixture-store", "id": 7}', {'destination': 'fixture-store', 'id': 7}),
+])
+def test_a_command_only_receipt_is_a_nonempty_object_or_token(tmp_path, tool, remote, receipt, kept):
+    remote.publish({'AGENTS.md': text(308)})
+    slim = Slim(tmp_path, tool, remote)
+    records = slim.records(remote.checkout / 'AGENTS.md')
+    run = slim.plan(records)
+    slim.begin(run)
+    slim.finish(run, cut_result())
+    [ask] = slim.begin(run)['asks']
+    result = slim.run('ask-delivered', '--ask', ask['id'], '--receipt', receipt)
+    if kept is None:
+        assert result.returncode == 1 and 'nonempty JSON object or token' in result.stderr
+        assert slim.plan(records)['undelivered_asks'] == [ask]
+    else:
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout)['receipt'] == kept
+        assert slim.plan(records)['undelivered_asks'] == []
+
+
 def test_a_repository_with_no_checkout_is_reported_and_waits(tmp_path, tool, remote):
     remote.publish({'AGENTS.md': text(308)})
     slim = Slim(tmp_path, tool, remote)
