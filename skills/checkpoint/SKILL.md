@@ -21,8 +21,10 @@ Use [checklist](../checklist/SKILL.md) for profiles, planning, native receipts a
 filing judgments. Do not remove worktrees, finish the session, cancel its work,
 or release its processes. Preserve its next action. Ordinary checkpoint stays carry-only.
 
-Restore retained items before choosing filing rows. Supply exactly one indexed
-filing row for every item, including those restored from earlier checkpoints.
+Restore retained items before choosing filing rows. Supply one indexed filing row
+for each item you judge, including those restored from earlier checkpoints. An item
+without a row stays carried unchanged; one invalid row refuses the whole set and
+files nothing.
 For an ask awaiting the user's answer that must be delivered now, use
 `status: "pending"` with `ask_delivery: "requested"`. This explicitly requests
 lookup and delivery; it is not a receipt. Plain pending, dropped, failed,
@@ -63,6 +65,10 @@ The report adapter publishes each pass to Scheduled. Without it, the local repor
 remains and Scheduled visibility is unproven. See the
 [scheduler contract](../../INTERFACE.md#durable-checkpoint-and-file-4h).
 Claude Code and Codex use this same command and skill; neither creates a timer.
+
+When the handoff carries more open loops than the carry limit (`carry_limit`,
+default 300), checkpoint prints one line with the carry size, own and inherited.
+Tell the user, and offer a checkpoint with `durable` to file them.
 
 Supply the handoff's judgment-bearing fields: a one-line `resume.headline`, concrete
 `resume.next_action`, a real one-line `resume.session_summary` describing the work since this session's

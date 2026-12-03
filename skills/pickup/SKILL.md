@@ -212,6 +212,34 @@ attribute the state to the binding and do not invent additional current state.
 This read makes no record writes and instructs no re-claim. List carried items;
 any transfer belongs to the user's own tools.
 
+Render any briefing line whose `source` is `carry_limit` (the inherited carry
+size is over the carry limit) or `pickup_filing` (pickup filing is on but a
+prerequisite is missing, so everything stays carried) as given.
+
+### Filing inherited items
+
+When the completed report has a non-empty `inherited_to_file` (the pickup filing
+setting, `pickup.filing`, is on), deliver the briefing first, then run a durable
+checkpoint before the user's task, in Claude Code and Codex alike. Pickup itself
+files nothing; the durable checkpoint is the only filing path.
+
+1. Judge each item in `inherited_to_file.items` under the
+   [checklist](../checklist/SKILL.md) filing rules, as for any durable checkpoint.
+   File the ones you can judge now; a long list may be filed over several pickups.
+2. Write the continuation JSON with the resumed headline and next action, and put
+   every entry of `inherited_to_file.items` in `resume.open_loops`, unchanged,
+   including each copy of an identity that appears more than once (`count` counts
+   identities). Rows index those positions; write rows only for the items you file.
+   When the user profile has no `ask.owner_agent`, write no ask-bound row (R3, or R4
+   with `destination: ask`): the pass would refuse the whole set.
+3. Run [checkpoint with `durable`](../checkpoint/SKILL.md#checkpoint-with-durable):
+   `<checkpoint.sh> --durable --user-profile <user-profile> --filing <rows.json> --report <report-path>`.
+
+An item without a row, one whose write fails or is refused, a held decision, and an
+ask not yet answered all stay carried with their original identity, once. A nonzero
+exit means some items stayed carried or a row was refused; report them from the
+pass report and continue with the user's task. Pickup has already succeeded.
+
 ### The successor rule
 
 Selecting a handoff copies its history entries, close outcomes, touched tickets,

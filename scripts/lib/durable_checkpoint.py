@@ -34,6 +34,25 @@ def settled_rows(positions, rows):
     return result, settled, skipped
 
 
+def subset(data, rows):
+    """Keep the items without a filing row out of the pass; they stay carried unchanged.
+
+    Returns the handoff holding only the rowed items, the rows re-indexed to it, and the
+    items left out. Rows the pass would refuse anyway (a bad, repeated or out-of-range
+    index) are returned unchanged, so the whole set is refused as before.
+    """
+    loops = data['resume']['open_loops']
+    indices = [row.get('index') if isinstance(row, dict) else None for row in rows] if isinstance(rows, list) else None
+    if (indices is None or any(type(i) is not int or not 0 <= i < len(loops) for i in indices)
+            or len(set(indices)) != len(indices) or len(indices) == len(loops)):
+        return data, rows, []
+    rowed = sorted(indices)
+    position = {old: new for new, old in enumerate(rowed)}
+    left = [loop for index, loop in enumerate(loops) if index not in position]
+    data = dict(data, resume=dict(data['resume'], open_loops=[loops[i] for i in rowed]))
+    return data, [dict(row, index=position[row['index']]) for row in rows], left
+
+
 def run(module, supplied, args):
     if not args.report:
         raise ValueError('durable requires --report')
@@ -72,9 +91,18 @@ def run(module, supplied, args):
         rows, report['already_settled'], skipped = settled_rows(initial.positions, rows)
         if skipped:
             report['skipped_rows'] = skipped
+        data, rows, without_row = subset(data, rows)
+        if without_row:
+            report['carried_without_row'] = [
+                {'session_id': loop.get('session_id'), 'produced_at': loop.get('produced_at'),
+                 'type': loop.get('type'), 'text': loop.get('context')} if isinstance(loop, dict) else loop
+                for loop in without_row]
         # Validate the entire set before dispatching asks. Their writer shares
         # the record lookup protocol; file_items validates the returned owner.
-        checklist.file_items(plan, data, rows, ask, execute_writes=False)
+        try:
+            checklist.file_items(plan, data, rows, ask, execute_writes=False)
+        except ValueError as error:
+            raise ValueError(f'filing set refused, nothing filed: {error}') from error
         rows = copy.deepcopy(rows)
         for row in rows:
             item = data['resume']['open_loops'][row['index']]
@@ -104,6 +132,7 @@ def run(module, supplied, args):
             if entry.get('ask_source') and entry.get('ask_status') != 'filed':
                 report['errors'].append(f"{entry['item'].get('context')}: {entry.get('error')}")
         filed['resume']['next_action'] = continuation
+        filed['resume']['open_loops'] = [*filed['resume'].get('open_loops', []), *without_row]
         module.atomic_write(path, filed)
         code, lint = module.lint_output(path)
         if code:
