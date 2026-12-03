@@ -76,25 +76,12 @@ never delete or move a file.
 
 ### Memory policy
 
-The lesson routing accepts `memory-policy` with values `native` | `promote`;
-absent means `native` (including when there is no lesson routing). Example:
+The lesson routing's `memory-policy` is `native` (the default: leave placement to the
+tool's memory system) or `promote` (move each memory with a configured home there). Before
+memory step (e), when the routing sets `promote` or adds non-rule destinations, read
+`references/memory-policy.md`.
 
-```yaml
-memory-policy: native
-```
-
-- **`native`**: leave placement to the tool's memory system; propose no memory moves. Index hygiene and handling of verification failures still run.
-- **`promote`**: propose moving each in-scope memory with a configured home to that home, then deleting the memory. Keep only facts with no other home. Use the routing table's destinations, not an instruction-versus-fact test: a knowledge destination can take facts too. With default routing, behavior instructions move to rules, skills, agent definitions, or hooks; facts without a home stay in memory.
-
-A lesson routing can replace the default table with non-rule destinations, for example:
-
-| A lesson is… | It goes to |
-|---|---|
-| User context or reference knowledge | A note in `knowledge/context/` or `knowledge/wiki/`, relative to the knowledge profile |
-
-These destinations and the policy apply in both tools; a missing memory store
-skips only the memory step. Promotion makes knowledge available beyond one tool's
-memory; native placement preserves the tool's own choices.
+### Recording form
 
 **Recording form.** Write each rule as the rule plus a one-line why with its date and source, and keep inline whatever mechanism is needed to apply it (the exact command or construct). One home per rule: other sites get a one-line pointer if discovery matters, never a second copy. A pointer to the canonical home beats a restatement.
 
@@ -104,119 +91,21 @@ Fixing an *existing* rule edits it where it already lives; placement applies to 
 
 ## Produced surfaces routing contract
 
-The lesson routing may include a **Produced surfaces** block. Each entry names
-one canonical source path and every produced surface's path and regeneration
-command. Paths resolve relative to the knowledge profile unless absolute; expand
-home/environment references and resolve symlinks before matching a source.
-A source with no entry produces no surfaces; an explicit empty list has the same
-meaning. Edit these sources without asking about outputs. Example:
+The lesson routing may include a **Produced surfaces** block naming, per source, each
+generated surface and its regeneration command. Never edit a generated surface: trace it
+to its source, edit that, then regenerate. Before editing any source, read
+`references/produced-surfaces.md` for the block format, the
+`scripts/compose_rules.py surfaces` lookup and the refresh/check commands.
 
-```yaml
-Produced surfaces:
-  rules/shared.md:
-    - path: generated/AGENTS.md
-      regeneration command: "make instructions"
-  skills/local/SKILL.md: []
-```
+## Over-limit files and duplicate rules — independent passes
 
-Use the package's existing `scripts/compose_rules.py surfaces --source <path>`
-entry point to read this mapping (optional `--profile <file>` names the knowledge profile).
-It returns JSON with canonical `sources` and `surfaces`, including each regeneration
-command. If handed a produced path, trace it to its owning source; never edit a generated surface.
-The routing block uses the indentation shown above and plain, double-quoted or
-single-quoted strings; malformed entries are errors, not declarations of no outputs.
-
-After a source edit, regenerate its listed surfaces with the declared commands,
-within the user's authorized scope. For rule targets use
-`python3 scripts/compose_rules.py refresh --config <targets.json>`, then
-`python3 scripts/compose_rules.py check --config <targets.json>`; check reports
-missing or changed target content as drift and writes nothing. Mapping lookup
-runs nothing and does not authorize unknown generators against live configuration.
-
-## Over-limit files — independent size pass
-
-During this pass, compare every covered file in context this session with its
-running-tool limit. Read `../slim-harness/references/claude.md` in Claude Code or
-`../slim-harness/references/codex.md` in Codex for units and scope. In context means
-auto-loaded rules/output style, or skills and dispatched agent definitions read
-in full. A skill only listed gets description checks only. Check no other-tool
-loaded files. The parent resolves and measures each role path the definition
-instructs its agent to read; report unresolved paths without a measurement.
-
-Use `../slim-harness/scripts/harness.py measure <manifest.json>`; the manifest
-schema is in `../slim-harness/SKILL.md` under Measurement manifest. Include Codex's
-actual root-to-session-start project chain, alongside its per-file checks and
-separate user file. Words and bytes accompany line limits. A file under or equal
-to its limit gets no row. Several exceeded limits on one file share one row.
-
-Present a separate **Over-limit files** block, outside the grounded lesson table:
-
-| File | Measured size | Limit | Action |
-|---|---|---|---|
-| <loaded source path> | <lines, words, bytes; description characters when relevant> | <unit and threshold> | run /hippocampus:slim-harness on `<file>` |
-
-A combined Codex chain over 32 KiB gets a chain row listing its members and their
-sizes even if no individual file exceeds 200 lines; ask the user which single
-member to run `/hippocampus:slim-harness` on. Size rows are **exempt** from the grounding rule:
-the measurement is their evidence. The user chooses; improve-harness **runs nothing**
-on its own. No prior-review log is kept; repeat flags until files are under limit.
-Codex listing truncation notices get the budget/largest-descriptions report from
-its reference, with no automatic trigger.
-
-In an unattended run, use the configured proposal destination; otherwise emit
-each row as a `lesson` item through the AFK delivery path below. Preserve the file,
-measurement, limit and suggested command; no conversation incident or proposed
-diff is required for this measurement-only row. Do not invoke slim-harness.
-
-With `plan` returning `auto_apply.lessons: apply`, record instead, attended or
-unattended; see Over-limit records below. With `propose`, the blocks stay as above.
-
-## Duplicate rules — independent detection pass
-
-In both Claude Code and Codex, run
-`../slim-harness/scripts/harness.py duplicates <manifest.json>` with the same
-running-session manifest used for measurement. Do not discover extra files or
-compare the other tool's loaded set. Read
-`../slim-harness/references/duplicates.md` for the deterministic threshold,
-exclusions, output schema, and limitations. Report unresolved paths explicitly.
-
-Present `duplicates` as a separate **Duplicate rules** block beside **Over-limit
-files**, outside the grounded lesson table. Each `duplicate-rule` row names both
-files and inclusive line ranges, the matching text, exact/near classification,
-and similarity. Its action is: “rule repeated in A:lines and B:lines; run
-/hippocampus:slim-harness on the file that does not own it.” Ownership requires user judgment;
-near matches are candidates, not proof that either rule can be removed.
-
-Detection edits nothing and invokes no trimming or generators. Like size rows,
-duplicate rows are exempt from conversation grounding: the spans are the evidence.
-In unattended runs, carry every row through the configured proposal destination
-or the AFK `lesson` delivery path below, retaining row type, both spans, match,
-score, and action. No proposed diff is needed; do not invoke slim-harness. With no
-matches, report no duplicate rules found in the supplied loaded set. Repeat
-findings on future runs until resolved; retain no suppression history.
-With the auto-apply setting on, record duplicate rows with the size rows below.
-
-## Over-limit records — auto-apply setting on
-
-With `plan` returning `auto_apply.lessons: apply`, do not present the two blocks,
-ask the user to run the slim review, carry the rows as `lesson` items, or slim.
-Pass both outputs to the checklist module:
-
-```bash
-python3 <checklist-module> record-over-limit --user-profile <user-profile> \
-  --measure <measure-output.json> --duplicates <duplicates-output.json>
-```
-
-Print each `recorded[].line`: one line per file or duplicate rule, kept as an
-over-limit record for a later unattended slim. A measurement replaces only what it
-measured: this tool's limits (a skill only listed, its description limits alone),
-and a duplicate rule only when this wrap loaded every file it names.
-Rows in `reported` (outside git, not tracked by git, no hosted remote, git
-unreadable, or a Codex chain) get today's blocks with their `action` and `reason`;
-they are never recorded or slimmed unattended. Report `unresolved` paths. With the
-setting off or `lesson-policy: propose`, the module refuses; use the blocks above.
-If it fails for any other reason, such as a damaged store, print its error and
-present the blocks above, so no finding is lost.
+Every pass also measures each covered file in context this session against the running
+tool's limit and runs the duplicate-rule detector on the same loaded set, using
+`../slim-harness/scripts/harness.py`. Before reporting, read
+`references/size-and-duplicates.md` for the manifest, the **Over-limit files** and
+**Duplicate rules** blocks, unattended carrying, and recording when auto-apply is on.
+Their rows are exempt from the grounding rule (the measurement or spans are the evidence),
+and improve-harness never runs slim-harness on its own.
 
 ## The one rule that makes this safe: every edit must be grounded
 
@@ -241,7 +130,7 @@ If you can't cite the moment, don't propose the edit. "This could be clearer" wi
 | Mode | Detection | Behavior |
 |---|---|---|
 | **HITL** | interactive session the user is present in | Proposal table → **wait** → apply approved edits |
-| **AFK** | the user left the session to run unattended, or it is a scheduled or pipeline run | Record proposals through the AFK delivery path below; do not apply them (mechanical memory-index hygiene is exempt) |
+| **AFK** | the user left the session to run unattended, or it is a scheduled or pipeline run | Record proposals as AFK output below; do not apply them (mechanical memory-index hygiene is exempt) |
 
 **The auto-apply setting overrides this table.** With `plan` returning
 `auto_apply.lessons: apply`, follow Auto-apply below in either mode. With it off, or
@@ -249,85 +138,17 @@ with `auto_apply.lessons: propose`, this table applies.
 
 Unattended runs carry proposals because approval needs a present user; waiting stalls the run, and self-approval defeats the gate. A subagent inherits its parent's mode.
 
-**AFK output — one proposal per placement decision.** By default, emit each as
-a `lesson` item for the checklist to carry in the handoff, not one per surface.
-Without an override, do not file tickets. Never self-approve or apply proposals.
-Include the full proposed text or diff, target file and section, and grounding
-evidence, plus the user's complete choices in `choices`. Keep the full proposal
-and choices at any length through checkpoint, compaction, pickup, and wrap.
-A memory move includes the memory file, target, proposed text,
-grounding, and deletion of the original as one proposal. A new-skill lesson carries
-its six parts and `new_skill: true`.
-
-A lesson routing's configured durable sink overrides this default: file the full
-proposal there, including tickets when explicitly configured, and report its
-receipt. This preserves user-owned proposal routing for headless runs too.
-Without a configured sink, an unattended interactive session carries `lesson`
-items in its handoff. Factory sessions and subagents never write handoffs or run
-the checklist: return the full `lesson` items to the parent or caller for durable
-retention. With no parent or sink, report the persistence blocker alongside the
-full proposals; do not claim they were saved or will reach interactive review.
-
-For carried items, the checklist's native `lessons` step presents them at the next interactive
-`/hippocampus:improve-harness` run; retain pending items until approved and applied. This
-reaches only sessions that resume the handoff, not unrelated future sessions.
+**AFK output.** Emit one proposal per placement decision, in full, never self-approved
+or applied. Before emitting, read `references/afk-output.md` for the item fields, a
+configured durable sink, factory sessions and subagents, and how carried items return.
 
 ## Auto-apply
 
-The auto-apply setting, `auto_apply` in the knowledge profile, is off by default. With
-it on, a wrap does not show the lesson table and wait; `apply-lessons` writes the lessons.
-The setting decides, not whether the user is present. Over-limit and duplicate
-rows are not lessons to apply: record them as in Over-limit records. A new-skill
-lesson is never applied: its row has `new_skill: true` and `choices`, and it comes
-back `asked`, still carried, with its ask in `new_skill_asks` (`references/new-skill.md`).
-
-The lesson routing can forbid this with the line `lesson-policy: propose`; it wins, and the
-report says lessons were carried because the knowledge profile sets it. The module reads
-only these keys, each on an unindented line outside fenced code blocks, so prose and fenced
-examples never set them; a trailing ` # comment` is allowed, and a malformed value is an
-error. `lesson-pull-requests:` followed by `- owner/name` list lines, indented or not, one per
-line directly below it, names repositories whose lessons always go through a pull request; the
-list ends at the first blank line or non-entry line, and a line in it that starts like an entry
-but cannot be read is an error.
-`lesson-pull-request-command: <command>` names the user's command that opens one
-(see `INTERFACE.md`); the package opens none itself and never merges.
-
-Run steps 1 to 4 and assess each lesson as in step 5: grounding, impact and the
-recommendation are unchanged. Add any new lesson to `session_items` in `<remaining-items>`,
-then write one row per lesson. `index` counts `resume.open_loops`, then unrecorded `session_items`:
-
-```json
-[{"index": 0, "recommend": "apply", "target": "/absolute/path/to/source", "change": "One-line change",
-  "evidence": "The moment in this conversation", "edits": [{"old": "exact text", "new": "replacement"}]},
- {"index": 1, "recommend": "skip", "reason": "Future impact is noise"}]
-```
-
-An edit with `old` replaces text that must appear exactly once; an edit without it appends
-`new`. Set `dictated: true` on a rule the user dictated: it is applied whatever its
-recommendation, so give it the apply fields. Set `always_loaded: true` when the target is
-always loaded and the module cannot know it, such as a source of a rules composition.
-The module detects user-level rules files, their imports, repository `CLAUDE.md` and `AGENTS.md`
-files and lesson-routing sources composed into either.
-
-```bash
-python3 <checklist-module> apply-lessons --user-profile <user-profile> \
-  --repository-profile <repository-profile> --handoff <remaining-items> --lessons <rows>
-```
-
-Keep its output as `<remaining-items>`; `lesson_outcomes` says what happened to each row.
-Each applied lesson is one commit, `lesson: <change>`, on the branch checked out where the
-target's source lives, holding only its own lines even in a file with other changes. A
-target outside git, an existing untracked file, or an ignored path in its repository, is written without a commit; a new file the repository would track gets its own commit. A `skip` is dropped: not carried and never
-an ask. A produced path is traced to its source, and a generated copy is never edited;
-regenerate each outcome's `surfaces` as in the routing contract. A lesson that cannot be
-written or committed is `failed` with its error and stays carried. Applying the same lesson
-twice does nothing. The persist step delivers the commits, so step 7 does not apply.
-
-A rerun or resumed lesson marked `applied: true` already holds its commit: give it no
-row, and let the checklist deliver its ask.
-
-A sweep in act mode assesses a carried lesson the same way, from its handoff, and returns the
-row to `complete`; see the sweep skill's Apply lessons and knowledge section.
+The auto-apply setting (`auto_apply` in the knowledge profile) is off by default. With
+`plan` returning `auto_apply.lessons: apply`, a wrap writes lessons with the checklist
+module's `apply-lessons` instead of showing the table and waiting, attended or not;
+`lesson-policy: propose` in the lesson routing forbids it. A new-skill lesson is never
+applied. In that case read `references/auto-apply.md` before step 5 and follow it.
 
 ## Procedure
 

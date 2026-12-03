@@ -240,7 +240,7 @@ leaves them uncommitted. It does not slim every flagged file; with the auto-appl
 unattended lessons default to `lesson` items for sessions that resume the handoff.
 The lesson routing can override this with a durable proposal sink; headless runners
 without one return full proposals to their parent or report a persistence blocker.
-The [routing contract](../skills/improve-harness/SKILL.md#memory-policy) accepts
+The [routing contract](../skills/improve-harness/references/memory-policy.md) accepts
 `memory-policy: native` (default, no placement changes) or `promote` (propose
 moving session memories to configured destinations after approval). Codex skips memory review because it
 has no comparable agent-written store; other routing still applies.
