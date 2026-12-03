@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import select
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -37,6 +38,9 @@ def atomic_write(path: Path, content: str) -> bool:
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as handle:
             handle.write(content)
+        if old is not None:
+            # mkstemp creates 0600; keep the replaced file's permissions.
+            os.chmod(temporary, stat.S_IMODE(path.stat().st_mode))
         os.replace(temporary, path)
     finally:
         if os.path.exists(temporary):
