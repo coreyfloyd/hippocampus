@@ -19,8 +19,7 @@ For a worked artifact in a source checkout, see the [public example](https://git
      with a **Confidence** line stating how much to trust the answer and what
      that rests on, and a **What would change the answer** line naming the
      evidence that would flip it. When the evidence does not support an
-     answer, say so here and point to the Evidence Gaps row that would close
-     it. The Answer is the first thing the user judges; it must be readable
+     answer, say so here and point to the Gaps row that would close it. The Answer is the first thing the user judges; it must be readable
      without opening any later section.
 2. **Source Summary** — what the sources actually say. The claims, frameworks,
    lists, and arguments themselves, in enough detail that every later section
@@ -31,10 +30,15 @@ For a worked artifact in a source checkout, see the [public example](https://git
    when it adds visibility; do not duplicate content already legible. This
    section carries content, not commentary about content.
 3. **Source Assessment** — whether those sources can be trusted: reliability,
-   method, material contradictions between them, confidence, and provenance
-   caveats. It says nothing about the user's systems.
-4. **How to Absorb** — the proposed distribution plan (shape below).
-5. **Evidence Record** — one entry per source: what it is, how it was obtained
+   method, incentives, confidence, and provenance caveats. Where the sources
+   disagree with each other belongs in the next section, not here. It says
+   nothing about the user's systems.
+4. **Agreement, Disagreement and Gaps** — three required subsections, in this
+   order: `### Agreement`, `### Disagreement`, `### Gaps` (shape below). It
+   comes before How to Absorb because every absorption item is chosen in light
+   of it.
+5. **How to Absorb** — the proposed distribution plan (shape below).
+6. **Evidence Record** — one entry per source: what it is, how it was obtained
    and verified, any retrieval fallback, and notebook IDs. Each source carries
    its own retrieval, so no fact appears twice. Record here what was searched
    for beyond the supplied sources, including searches that returned nothing (a
@@ -44,23 +48,66 @@ For a worked artifact in a source checkout, see the [public example](https://git
    indirect search" — they carry different confidence. If local policy names an
    alternate route for a blocked channel, record whether it was used and why or
    why not. A verification that *closed* a question belongs here, not in
-   Evidence Gaps.
-6. **Evidence Gaps** — what remains unanswered, why it is open, and the
-   follow-up that would close it (shape below).
+   Gaps.
 7. **Execution Appendix** — machine-actionable rows (shape below).
+
+Run the absorb helper's `check-research RECORD` before presenting the
+artifact. It reports a missing or out-of-order section or subsection and any
+How to Absorb item without a **Direction** row; fix every finding.
 
 ### Sizing rule
 
 The Answer subsection sizes to the question set: one entry per question, and
 the Confidence and What-would-change lines are single sentences or short
 bullets, never a restatement of Source Assessment. Source Summary sizes to the
-content: anything a later section relies on must be stated there. Every other section sizes to the decisions the artifact must
+content: anything a later section relies on must be stated there. Agreement,
+Disagreement and Gaps sizes to the sources' positions: every disagreement and
+every dissenting source appears, however few items it changes. Every other section sizes to the decisions the artifact must
 enable — not to source volume, and not to analysis effort expended. Write one
 assessment per claim that changes how a source is trusted, and one item per
 thing to absorb. Verification work that succeeded collapses to a line in the
 Evidence Record, not a section.
 
+## Agreement, disagreement and gaps
+
+This section compares the sources with each other. Source Summary says what each
+source says; Source Assessment says how far each can be trusted; this section
+says where they converge, where they split, and what none of them answers.
+
+- **`### Agreement`** — one bullet per finding the sources share, naming how
+  many and which sources hold it (by Evidence Record ID) and whether that
+  support is **evidence** or **opinion**. Say whether the agreeing sources are
+  independent (different methods or incentives) or repeat one another; only the
+  first raises confidence. When the sources agree on nothing material, say so
+  in one line.
+- **`### Disagreement`** — one entry per question on which sources take
+  different positions. Each entry is a level-4 heading with a short code and
+  the question (`#### X1. Must a human review the code?`), followed by a
+  `| Source | Position | Basis | Citation |` table with one row per source
+  that takes a position. **Basis** is **evidence** (the source's own run,
+  data, measurement or incident) or **opinion** (argument, demonstration
+  narration, a cited third party). Name the silent sources in one line under
+  the table, and close the entry with what would settle the question. Every
+  dissenting position appears, a single source's minority view included:
+  weight is shown by Basis and in How to Absorb, never by leaving a source
+  out. When no material disagreement exists, say so and name the closest
+  tension considered.
+- **`### Gaps`** — what no source tested, measured or answered, including
+  questions the request raised that remain unanswered. Each gap states why it
+  is open and names the follow-up that would close it, including an explicit
+  **none** with its reason: unclosable, already tracked elsewhere, or not worth
+  the cost. A gap with no stated follow-up cannot be distinguished from one
+  nobody attended to. A follow-up the user can run in a minute is worth naming
+  precisely, with the exact step. The gaps are one two-column
+  `| Gap | Follow-up |` table.
+
 ## How to Absorb
+
+Build the plan on Agreement, Disagreement and Gaps. Where the sources split on a
+question an item touches, the item chooses a side in its **Direction** field and
+says why; an Action, which changes something directly, never implements a
+contested choice without naming the side it implements. The side not taken is a
+rejected direction and stays inline in the item's **Rejected** field.
 
 Before proposing destinations, inventory the user's intended outcomes from the request and subsequent decisions. Give each an explicit disposition: already satisfied (with evidence), proposed below, deferred (with reason and the outstanding decision), or declined. Check personal application/actions, wiki knowledge, maintained documents, and declared custom classes when the objective calls for them; do not manufacture an item merely to fill a category. A request to understand or apply material is not satisfied by compilation alone. If the approved work covers only part of a broader objective, state that boundary and preserve the remaining outcome in the plan or a named follow-up artifact. Proposed application is not adoption, and a custom class follows local policy without authorizing first-person drafting.
 
@@ -107,8 +154,9 @@ Every proposed outcome, including a custom-class candidate, states in order:
 | **What exists now** | The target's current state, specific enough that the change is legible against it: what it says today, and what it does not cover. |
 | **Change** | The edit itself — what is added or modified, and what is deliberately left alone. |
 | **Why** | The value, including what is lost by skipping it. |
+| **Direction** | For each disagreement the item touches, its code, the side taken and why; for each gap it rests on, how the item proceeds without that evidence. `None applies` when it touches neither. Never omitted. |
 | **Confidence** | How much to trust this, and what that rests on. |
-| **Rejected** | Alternatives considered and declined, with the reason. Omit when there are none. |
+| **Rejected** | Alternatives considered and declined, with the reason, including each side of a disagreement the item did not take. Omit when there are none. |
 
 An Action item also names its execution route inside its **Change**: filed as a
 task for another session, or run inline on approval. Wiki Additions and Document
@@ -127,7 +175,7 @@ undefined trial is a deferral, not an option.
 ### Rejected candidates stay inline
 
 A candidate that was considered and rejected is recorded inline in its parent
-item, with the reason. It is not escalated as its own item, and no standalone
+item, with the reason. So is the side of a disagreement the item did not take. It is not escalated as its own item, and no standalone
 "confirm the drops" section exists. Approval of the plan covers the discards.
 Escalate a rejection only when it forecloses something contentious the user
 might weigh differently.
@@ -160,14 +208,6 @@ authority to propose it. Resolve its destination and page conventions from local
 policy; do not invent a taxonomy. Emit no item when nothing clears the bar — a
 considered-and-rejected note is not an item.
 
-## Evidence gaps
-
-Each gap states why it is open and names the follow-up that would close it,
-including an explicit **none** with its reason: unclosable, already tracked
-elsewhere, or not worth the cost. A gap with no stated follow-up cannot be
-distinguished from one nobody attended to. A follow-up the user can run in a
-minute is worth naming precisely, with the exact step.
-
 ## Writing rules
 
 - **Every item is answerable from the artifact.** Whatever the user is asked to
@@ -177,11 +217,12 @@ minute is worth naming precisely, with the exact step.
   malformed.
 - **Expand every abbreviation on first use.**
 - **Three or more items is a list**, never prose inside a paragraph.
-- **Absorption items and the gap list are tables.** Each item is a level-4
-  heading naming the literal target path, followed by a two-column table with
-  the header `| Field | Detail |` and one row per field. The path never sits
-  inside the table: a long path in a header cell squeezes the field column and
-  wraps badly. The gaps are one two-column gap/follow-up table.
+- **Absorption items, disagreements and the gap list are tables.** Each item is
+  a level-4 heading naming the literal target path, followed by a two-column
+  table with the header `| Field | Detail |` and one row per field. The path
+  never sits inside the table: a long path in a header cell squeezes the field
+  column and wraps badly. Disagreements and gaps use the tables defined in
+  [Agreement, disagreement and gaps](#agreement-disagreement-and-gaps).
 - **No bare URLs or long inline-code spans inside table cells.** Use a linked
   label. An unbreakable token sets a minimum column width that squeezes every
   row of the table, not just the cell containing it.

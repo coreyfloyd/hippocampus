@@ -67,6 +67,12 @@ Before synthesis, apply [source currency](../research-sources/references/source-
 
 Deliver everything inline, structured as:
 
+### Agreement, Disagreement and Gaps
+
+- **Agreement**: where sources agree, and how many
+- **Disagreement**: where sources conflict — state every position with its source, marked evidence (a reproduction, a maintainer statement, a changelog) or opinion
+- **Gaps**: what the sources don't cover and where to look next
+
 ### Diagnoses & Solutions
 
 Present multiple distinct diagnoses with solution proposals unless the sources clearly establish a single root cause. For each:
@@ -74,18 +80,13 @@ Present multiple distinct diagnoses with solution proposals unless the sources c
 - **Solution**: concrete fix or workaround
 - **Confidence**: high / medium / low, based on source quality and agreement
 - **Source**: which URL(s) support this
+- **Direction**: the side taken on any disagreement above and why, or none applies
 
 If a single fix is obvious and all sources agree, one entry is fine — don't manufacture false uncertainty.
 
 ### Source URLs
 
 List every source scraped with a one-line description of what it contributed. Preserve every URL even if it was not quoted directly.
-
-### Source Analysis
-
-- **Correlations**: where multiple sources agree, reinforcing confidence
-- **Contradictions**: where sources conflict — state both positions explicitly
-- **Gaps**: what the sources don't cover and where to look next
 
 ## Key Principles
 

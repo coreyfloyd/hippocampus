@@ -101,6 +101,11 @@ Scope: [version or date range the feedback covers]   Researched: [date]
 ## Recurring issues, ranked
 1. [Issue] — [frequency × severity note]
 
+## Agreement, disagreement and gaps
+- Agreement: [experience most reports share] — [how many, which venues]
+- Disagreement X1: [question] — [venue or poster]: [position] [lived experience/opinion] ([link](url)); [venue or poster]: [position] ([link](url))
+- Gap: [what nobody reported, such as the user's exact setup] — [follow-up, or none and why]
+
 ## Communities to watch
 - [Venue] — [why / what's there] (url)
 - [User group / Discord / forum] — (url)
@@ -114,7 +119,9 @@ Scope: [version or date range the feedback covers]   Researched: [date]
 | W1 | [thread or page] | [claim true beyond this decision] | [article] |
 ```
 
-Consolidate agreeing sources. Make conflicts explicit. **Communities to watch**
+Consolidate agreeing sources. Make conflicts explicit: Agreement, disagreement
+and gaps keeps every dissenting report, and the bottom line names the side it
+takes on each disagreement it rests on. **Communities to watch**
 always closes the body, directly before **Sources** — surfacing the right venues
 is a primary output of this skill. When the decision should be revisited (a
 release ships, a beta exits), file that as a follow-up task through

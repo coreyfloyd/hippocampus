@@ -616,6 +616,45 @@ print(json.dumps({'confirmed': saved['identity'] == request['idempotency_key'], 
         with self.assertRaises(ValueError):
             mod.set_plan(artifact, ['D1'], [self.row()], legacy_results={'unknown': result})
 
+    def research_artifact(self, absorb_item='| **Direction** | X1: the evidence side, because it measured. |'):
+        return '\n'.join([
+            '# Research', '', '## 1. Question and Scope', '### Question', 'Q.', '### Answer', 'A.',
+            '## 2. Source Summary', 'S.', '## 3. Source Assessment', 'T.',
+            '## 4. Agreement, Disagreement and Gaps', '### Agreement', '- S1, S2 agree.',
+            '### Disagreement', '#### X1. Review code?', '| Source | Position | Basis | Citation |',
+            '### Gaps', '| Gap | Follow-up |',
+            '## 5. How to Absorb', '### Actions', '#### repo/tool', '| Field | Detail |', '|---|---|', absorb_item,
+            '### Wiki Additions', 'None.',
+            '## 6. Evidence Record', 'R.', '## 7. Execution Appendix', '| ID |', ''])
+
+    def test_research_check_passes_a_conforming_artifact_and_ignores_fenced_headings(self):
+        text = self.research_artifact() + '```markdown\n## Evidence Gaps\n#### fenced item\n```\n'
+        self.assertEqual(self.module().research_findings(text), [])
+
+    def test_research_check_names_missing_misordered_and_directionless_parts(self):
+        text = self.research_artifact(absorb_item='| **Why** | Value. |')
+        text = text.replace('### Agreement', '### Agreed').replace('## 4. Agreement, Disagreement and Gaps', '## Agreement, Disagreement and Gaps')
+        moved = text.split('## Agreement, Disagreement and Gaps')
+        agreement, rest = moved[1].split('## 5. How to Absorb')
+        text = moved[0] + '## 5. How to Absorb' + rest.replace('## 6. Evidence Record', '## Agreement, Disagreement and Gaps' + agreement + '## 6. Evidence Record')
+        text += '## Evidence Gaps\n| Gap | Follow-up |\n'
+        self.assertEqual(self.module().research_findings(text), [
+            'missing subsection: ### Agreement under ## Agreement, Disagreement and Gaps',
+            'How to Absorb item "repo/tool" has no Direction row',
+            '## Agreement, Disagreement and Gaps must come before ## How to Absorb',
+            '## Evidence Gaps is now ### Gaps under ## Agreement, Disagreement and Gaps'])
+
+    def test_research_check_cli_exits_nonzero_with_findings(self):
+        good, bad = self.root / 'output/good.md', self.root / 'output/bad.md'
+        good.write_text(self.research_artifact())
+        bad.write_text('# Research\n\n## How to Absorb\n')
+        command = ['python3', str(HELPER), '--profile', str(self.profile), 'check-research']
+        passed = subprocess.run(command + [str(good)], capture_output=True, text=True)
+        self.assertEqual((passed.returncode, json.loads(passed.stdout)), (0, {'findings': []}), passed.stderr)
+        failed = subprocess.run(command + [str(bad)], capture_output=True, text=True)
+        self.assertEqual(failed.returncode, 1)
+        self.assertIn('missing section: ## Source Summary', json.loads(failed.stdout)['findings'])
+
     def enable_wiki(self):
         (self.root / 'wiki').mkdir()
         (self.root / 'wiki/hot.md').touch()

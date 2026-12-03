@@ -81,9 +81,12 @@ output/2026-08-28-example.md
 │   └── Answer           # answer first, then confidence and what would change it
 ├── Source Summary       # what the sources actually say, in enough detail to judge
 ├── Source Assessment    # whether those sources can be trusted
+├── Agreement, Disagreement and Gaps
+│   ├── Agreement        # what the sources share, and how many hold it
+│   ├── Disagreement     # each split question, every source's position, evidence or opinion
+│   └── Gaps             # what no source answered, and the follow-up that closes it
 ├── How to Absorb        # what the report exists to enable (below)
 ├── Evidence Record      # one entry per source, plus what was searched and skipped
-├── Evidence Gaps        # what remains unanswered, and the follow-up that closes it
 └── Execution Appendix   # machine-actionable rows for absorb
 ```
 
@@ -106,7 +109,8 @@ compiled knowledge base only; and **Document Updates** — context files, projec
 briefs, standing documents, repository docs. Retention/discard decisions
 use their explicit shared row kinds. Every item states what exists now,
 the change, why it matters, and how much to trust it, with options and a
-recommendation when a genuine choice exists. Nothing may be merely staged:
+recommendation when a genuine choice exists, and names the side it takes on
+any disagreement it touches. Nothing may be merely staged:
 absorb it or discard it. Adoption decisions about third-party work require
 real-world usage and sentiment evidence, not just the source itself.
 The artifact is durable enough to support review and execution, but it is

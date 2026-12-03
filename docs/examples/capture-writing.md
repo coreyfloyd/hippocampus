@@ -100,7 +100,7 @@ original note/transcript uses its own source-retention policy.
 ## Research shape
 
 Keep the existing research Question/Answer, Source Summary, Source Assessment,
-How to Absorb, Evidence Record, Evidence Gaps and Execution Appendix. Add writing
+Agreement, Disagreement and Gaps, How to Absorb, Evidence Record and Execution Appendix. Add writing
 opportunities within How to Absorb; derive execution rows from those decisions.
 The same candidate fields apply. After all routes are terminal the report is
 retained in raw/derived with compile exclusion, while primary sources remain
