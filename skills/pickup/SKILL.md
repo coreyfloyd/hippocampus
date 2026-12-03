@@ -17,7 +17,7 @@ With no arguments, it reads schema-v2 handoff files from the configured handoff 
 
 ### Dead-session pruning
 
-The default JSON report includes `prune_candidates` but never changes files. A handoff is a prune candidate when the matching transcript is missing, or when that transcript's mtime is at least 7 days old. Override the threshold with the positive integer `PICKUP_PRUNE_DAYS`. Transcript identity is derived mechanically from the stored handoff subject using Claude Code's cwd slug (`/` and `.` replaced by `-`): `~/.claude/projects/<cwd-slug>/<session_id>.jsonl`.
+The default JSON report includes `prune_candidates` but never changes files. A handoff is a prune candidate when the matching transcript is missing, or when that transcript's mtime is at least 7 days old. Override the threshold with the positive integer `PICKUP_PRUNE_DAYS`. Transcript identity is derived mechanically from the stored handoff subject using Claude Code's cwd slug (every character that is not a letter or digit replaced by `-`): `~/.claude/projects/<cwd-slug>/<session_id>.jsonl`.
 
 Each candidate carries `path`, `session_id`, `reason` (`missing_transcript` or `stale_transcript`), and `age`. To act on the suggestion:
 

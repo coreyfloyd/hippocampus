@@ -57,7 +57,7 @@ INVOKER_CODEX_ID = "00000000-0000-7000-8000-00000000c0de"
 
 
 def _slug(path):
-    return path.replace("/", "-").replace(".", "-")
+    return re.sub(r"[^A-Za-z0-9]", "-", path)
 
 
 class Sandbox(object):

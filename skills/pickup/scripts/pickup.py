@@ -56,10 +56,16 @@ def _age(value):
     return "%dd" % (seconds // 86400)
 
 
+def claude_project_dir(home, cwd):
+    """Return Claude Code's project folder for cwd: every non-alphanumeric becomes "-"."""
+    # shortcut: Claude Code shortens names past 200 characters with a hash this
+    # does not reproduce; match its rule if long working directories appear.
+    return os.path.join(home, ".claude", "projects", re.sub(r"[^A-Za-z0-9]", "-", cwd))
+
+
 def transcript_path(home, cwd, session_id):
     """Return Claude Code's transcript path for one stored handoff subject."""
-    slug = cwd.replace("/", "-").replace(".", "-")
-    return os.path.join(home, ".claude", "projects", slug, session_id + ".jsonl")
+    return os.path.join(claude_project_dir(home, cwd), session_id + ".jsonl")
 
 
 def _prune_days(value=None):
@@ -1493,8 +1499,7 @@ def directory_resume(state_dir, cwd, home, current_session,
     if isinstance(current_session, str):
         current_session = [current_session]
     exclude = set(s for s in current_session or [] if s)
-    slug = cwd.replace("/", "-").replace(".", "-")
-    transcript_dir = os.path.join(home, ".claude", "projects", slug)
+    transcript_dir = claude_project_dir(home, cwd)
     candidates, skipped = handoff_candidates(state_dir, cwd, include_skipped=True)
     try:
         dead = prune_candidates(state_dir, home, codex_home=codex_home)
