@@ -157,6 +157,22 @@ _Avoid_: settled list, drop list, blocklist
 One row of the settled-identity store: proof that one item identity is settled and how.
 _Avoid_: tombstone, drop marker
 
+**Inherited item**:
+A retained session item that an earlier session in the resumed chain produced, copied into the successor's ledger at pickup. It keeps its original identity. An item the successor produced itself is its own item.
+_Avoid_: foreign item, legacy item
+
+**Carry size**:
+The number of open loops a handoff carries, split into the writing session's own items and inherited items. Settled items are already left out, so they never count. Pickup counts the inherited items it copied, before any filing.
+_Avoid_: backlog, handoff size
+
+**Carry limit**:
+The carry size above which checkpoint, pickup and lint report it and name the durable checkpoint as the way to file the items. Configured as `carry_limit`: a positive integer, `false` for off, default 300. It reports only; it never drops, files or refuses anything.
+_Avoid_: cap, threshold
+
+**Pickup filing setting**:
+`pickup.filing` in the configuration, default off. When on, pickup reports the inherited items to file, and the agent files the ones it judges through a durable checkpoint right after the briefing. Items without a filing row, and any that fail to file, stay carried. It is independent of the sweep's mode.
+_Avoid_: filing switch, auto-file
+
 **Sweep**:
 An unattended-safe pass over the handoffs in one scope: a directory together with every worktree of its repository, or every handoff on the machine. For each abandoned session in scope it applies the filing rules to the handoff's items, removes the session's clean, merged worktrees, archives the handoff once nothing in it is left unhandled, and writes a sweep report. With the auto-apply setting on, in act mode, it applies the session's carried lessons and knowledge by a wrap's rules. A sweep never acts on a session that is still open.
 _Avoid_: cleanup, reconcile, prune (prune is pickup's move of dead handoffs into the archive)

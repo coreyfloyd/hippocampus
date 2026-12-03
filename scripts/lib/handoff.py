@@ -118,6 +118,53 @@ def read_config() -> dict:
     return data
 
 
+CARRY_LIMIT_DEFAULT = 300
+
+
+def carry_limit() -> int | None:
+    """The configured carry limit: a positive integer, `false` for off; absent or null is the default."""
+    value = read_config().get("carry_limit")
+    if value is None:
+        return CARRY_LIMIT_DEFAULT
+    if value is False:
+        return None
+    if type(value) is not int or value <= 0:
+        raise ValueError(f"hippocampus config {config_path()}: carry_limit must be a positive integer or false")
+    return value
+
+
+def pickup_filing() -> bool:
+    """Whether pickup reports inherited items to file (`pickup.filing`, default off)."""
+    section = read_config().get("pickup")
+    if section is None:
+        return False
+    value = section.get("filing", False) if isinstance(section, dict) and set(section) <= {"filing"} else None
+    if type(value) is not bool:
+        raise ValueError(f"hippocampus config {config_path()}: pickup.filing must be true or false")
+    return value
+
+
+def carry_line(loops: Any, session_id: str, limit: int | None) -> str:
+    """One line when a handoff carries more open loops than the limit; settled items are already gone."""
+    if limit is None or not isinstance(loops, list) or len(loops) <= limit:
+        return ""
+    inherited = sum(1 for loop in loops if isinstance(loop, Mapping) and isinstance(loop.get("session_id"), str)
+                    and loop["session_id"].strip() and loop["session_id"] != session_id)
+    return (f"Carry size {len(loops)} is over the carry limit {limit}: {len(loops) - inherited} own, "
+            f"{inherited} inherited. A durable checkpoint (checkpoint --durable) files them.\n")
+
+
+def checkpoint_carry_line(path: str, session_id: str) -> str:
+    """The carry line for a written handoff; a configuration error is reported, never raised."""
+    if not path or not os.path.isfile(path):
+        return ""
+    try:
+        resume = read_json(path).get("resume")
+        return carry_line(resume.get("open_loops") if isinstance(resume, dict) else None, session_id, carry_limit())
+    except (OSError, ValueError, AttributeError) as error:
+        return f"Carry limit not checked: {error}\n"
+
+
 def timer_directory() -> Path:
     return Path(os.path.expanduser(os.environ.get("HANDOFF_TIMER_DIR")
                 or os.path.join(os.path.dirname(state_dir().rstrip(os.sep)), "timed-checkpoints")))
@@ -880,9 +927,15 @@ def lint_file(path: str) -> tuple[list[str], list[str]]:
     return lint_data(read_json(path))
 
 
-def lint_output(path: str) -> tuple[int, str]:
+def lint_output(path: str, limit: int | None = None) -> tuple[int, str]:
     try:
-        problems, warnings = lint_file(path)
+        data = read_json(path)
+        problems, warnings = lint_data(data)
+        loops = data.get("resume", {}).get("open_loops") if isinstance(data, dict) and isinstance(data.get("resume"), dict) else None
+        # Lint counts the loops as written; a write already left out settled items.
+        if limit is not None and isinstance(loops, list) and len(loops) > limit:
+            warnings.append(f"open_loops carries {len(loops)} items, over the carry limit {limit}; "
+                            "a durable checkpoint (checkpoint --durable) files them")
     except FileNotFoundError:
         return 2, f"lint-handoff: no file at {path}\n"
     except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
@@ -2427,7 +2480,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             path = args.path or resolve_path(os.getcwd(), args.session_id)
             if not path:
                 raise ValueError("lint: a session id is required when no path is supplied (--session-id or CLAUDE_SESSION_ID)")
-            code, output = lint_output(path); sys.stdout.write(output); return code
+            code, output = lint_output(path, carry_limit()); sys.stdout.write(output); return code
         elif args.command == "checkpoint":
             supplied = _read_stdin_json()
             if args.durable:
@@ -2435,7 +2488,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 result = durable_checkpoint.run(sys.modules[__name__], supplied, args)
             else:
                 result = checkpoint(supplied, args.cwd, args.session_id, args.trigger)
-            sys.stdout.write(result.output)
+            sys.stdout.write(result.output + checkpoint_carry_line(result.path, args.session_id))
             if result.errors: sys.stderr.write("\n".join(result.errors) + "\n")
             return result.exit_code
         elif args.command == "is-interactive":

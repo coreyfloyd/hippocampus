@@ -10,17 +10,84 @@ import os
 from pathlib import Path
 import sys
 
-from checklist import compose, load_profile, record_read_binding
+from checklist import ask_binding, compose, load_profile, record_read_binding
+import record_write
 from record_read import verdict
-from handoff import ambient_session_id, record_pickup
+from handoff import (ambient_session_id, carry_limit, pickup_filing, record_pickup,
+                     retained_session_items, session_item_identity)
 
 
 UNBOUND = 'No record read is bound.'
 
 
-def line(report, text, provenance="validated: user profile and request preparation"):
-    report['briefing'].append({'line': text, 'provenance': provenance,
-                               'source': 'record_read'})
+def line(report, text, provenance="validated: user profile and request preparation", source='record_read'):
+    report['briefing'].append({'line': text, 'provenance': provenance, 'source': source})
+
+
+def profile_path():
+    """The user profile path, and whether it was configured explicitly."""
+    configured = os.environ.get('CHECKLIST_USER_PROFILE')
+    return (Path(configured) if configured else Path(
+        os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config'))) / 'hippocampus/checklist-profile.md'), bool(configured)
+
+
+def inherited(session_id):
+    """The successor's unsettled retained items that an earlier session produced, one copy each."""
+    items = {}
+    for item in retained_session_items(session_id):
+        identity = session_item_identity(item)
+        if identity[0] != session_id:
+            items.setdefault(identity, item)
+    return list(items.values())
+
+
+def filing_prerequisite(items):
+    """The first missing prerequisite of the durable checkpoint's filing, or None."""
+    path, configured = profile_path()
+    if not (configured or path.exists() or path.is_symlink()):
+        return f'no checklist user profile at {path}'
+    try:
+        profile = load_profile(path)
+        compose([profile])
+        writes = record_write.bindings(profile)
+        ask = ask_binding(profile)
+    except (OSError, ValueError, TypeError, AttributeError) as error:
+        return 'no valid checklist user profile: ' + ' '.join(str(error).split())
+    if not any(writes.values()):
+        return 'no record writes in the checklist user profile'
+    # Decisions and items with choices may need the user's approval, raised as an ask.
+    if any(item.get('type') == 'decision' or item.get('choices') for item in items) and not (ask or {}).get('owner_agent'):
+        return 'no ask owner (ask.owner_agent) for the inherited items that need an ask'
+    return None
+
+
+def settle_inherited(report, session_id):
+    """Report the inherited carry size over the limit and, with pickup filing on, the items to file."""
+    items = inherited(session_id)
+    try:
+        limit = carry_limit()
+    except ValueError as error:
+        line(report, 'Carry limit not checked: ' + str(error), 'validated: configuration read', 'carry_limit')
+        limit = None
+    if limit is not None and len(items) > limit:
+        sessions = len({item['session_id'] for item in items})
+        line(report, f"Inherited carry size {len(items)} from {sessions} earlier session{'s' if sessions != 1 else ''} "
+             f"is over the carry limit {limit}. A durable checkpoint (checkpoint --durable) files them.",
+             'validated: successor ledger and settled-identity store', 'carry_limit')
+    try:
+        enabled = pickup_filing()
+    except ValueError as error:
+        line(report, f'Pickup filing unavailable: {error}; every inherited item stays carried.',
+             'validated: configuration read', 'pickup_filing')
+        return
+    if not enabled:
+        return
+    missing = filing_prerequisite(items) if items else None
+    if missing:
+        line(report, f'Pickup filing unavailable: {missing}; every inherited item stays carried.',
+             'validated: user profile read', 'pickup_filing')
+        return
+    report['inherited_to_file'] = {'count': len(items), 'items': items}
 
 
 def prepare(report, no_commitments=False):
@@ -33,9 +100,7 @@ def prepare(report, no_commitments=False):
                           if row.get('source') != 'record_read' and row['line'] != UNBOUND]
     if no_commitments:
         line(report, 'Commitments from record: skipped (--no-commitments)')
-    configured = os.environ.get('CHECKLIST_USER_PROFILE')
-    path = Path(configured) if configured else Path(
-        os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config'))) / 'hippocampus/checklist-profile.md'
+    path, configured = profile_path()
     try:
         # Only an absent default is configured-nothing. An explicit path that
         # cannot be read, including an unavailable link, is still configured.
@@ -125,10 +190,12 @@ def main():
     parser.add_argument('--complete', action='store_true', help='finish even if neither skill returned output')
     args = parser.parse_args()
     report = json.load(sys.stdin)
+    session_id = None
     if not (args.complete or args.ticket_status is not None or args.commitments is not None):
         if report.get('source') == 'handoff' and 'error' not in report:
             try:
-                closed = record_pickup(report['handoff_path'], report['handoff'], ambient_session_id())
+                session_id = ambient_session_id()
+                closed = record_pickup(report['handoff_path'], report['handoff'], session_id)
                 if closed:
                     # Carried items closed for a terminal disposition are reported, never silent.
                     report['terminal_closed'] = closed
@@ -137,6 +204,8 @@ def main():
                 print(json.dumps(report, ensure_ascii=False, indent=2))
                 return 1
     report = prepare(report, args.no_commitments)
+    if session_id:
+        settle_inherited(report, session_id)
     if args.complete or args.ticket_status is not None or args.commitments is not None:
         complete(report, {'ticket_status': args.ticket_status, 'commitments': args.commitments})
     print(json.dumps(report, ensure_ascii=False, indent=2))

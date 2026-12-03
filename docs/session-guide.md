@@ -602,6 +602,9 @@ configuration JSON object             # shared settings, not a profile
 ├── harness_enforcement_reference: string # optional slim-harness reference; absolute or ~/ path
 ├── slim_checkouts: object            # unattended slim: repository (owner/name) to its checkout on this machine
 ├── prune_days: positive integer      # stale-transcript prune age, default 7; PICKUP_PRUNE_DAYS overrides
+├── pickup: object                    # pickup filing setting
+│   └── filing: boolean               # report inherited items to file at pickup, default false
+├── carry_limit: positive integer or false # carry size reported above it, default 300; false is off
 ├── cycle_sessions: object            # consumer session-name to home-relative directory mapping
 └── unattended: object                # optional unattended-mode integration
     ├── state_module                  # Python file providing state_path and read_state

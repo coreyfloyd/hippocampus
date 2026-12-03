@@ -212,6 +212,31 @@ attribute the state to the binding and do not invent additional current state.
 This read makes no record writes and instructs no re-claim. List carried items;
 any transfer belongs to the user's own tools.
 
+Render any briefing line whose `source` is `carry_limit` (the inherited carry
+size is over the carry limit) or `pickup_filing` (pickup filing is on but a
+prerequisite is missing, so everything stays carried) as given.
+
+### Filing inherited items
+
+When the completed report has a non-empty `inherited_to_file` (the pickup filing
+setting, `pickup.filing`, is on), deliver the briefing first, then run a durable
+checkpoint before the user's task, in Claude Code and Codex alike. Pickup itself
+files nothing; the durable checkpoint is the only filing path.
+
+1. Judge each item in `inherited_to_file.items` under the
+   [checklist](../checklist/SKILL.md) filing rules, as for any durable checkpoint.
+   File the ones you can judge now; a long list may be filed over several pickups.
+2. Write the continuation JSON with the resumed headline and next action, and put
+   the items you file first in `resume.open_loops`, unchanged, in the order you write
+   their rows. Rows index those positions.
+3. Run [checkpoint with `durable`](../checkpoint/SKILL.md#checkpoint-with-durable):
+   `<checkpoint.sh> --durable --user-profile <user-profile> --filing <rows.json> --report <report-path>`.
+
+An item without a row, one whose write fails or is refused, a held decision, and an
+ask not yet answered all stay carried with their original identity, once. A nonzero
+exit means some items stayed carried or a row was refused; report them from the
+pass report and continue with the user's task. Pickup has already succeeded.
+
 ### The successor rule
 
 Selecting a handoff copies its history entries, close outcomes, touched tickets,
