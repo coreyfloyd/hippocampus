@@ -573,6 +573,41 @@ def test_a_later_wrap_passes_after_pull_request_delivery(tmp_path, tool):
     assert report['saved_line'].startswith('All saved and pushed:')
 
 
+def test_a_failed_pull_request_command_leaves_no_delivered_mark(tmp_path, tool):
+    checkout, remote, _ = clone_pair(tmp_path)
+    refuse_main(remote)
+    failing = tmp_path / 'fail-request.sh'
+    failing.write_text('#!/bin/sh\ncat > /dev/null\necho "could not open the request" >&2\nexit 1\n')
+    failing.chmod(0o755)
+    wrap = Wrap(tmp_path, tool, routing=f'lesson-pull-request-command: {failing}\n')
+    # Fixed dates make the re-applied commit share the local commit's SHA, so the lesson branch
+    # holds the local commit itself and only the delivered mark may clear it.
+    wrap.env.update(GIT_AUTHOR_DATE='2026-11-05T12:00:00Z', GIT_COMMITTER_DATE='2026-11-05T12:00:00Z')
+    wrap.plan()
+    applied = wrap.apply([lesson()], [row(0, checkout / 'rules.md')])
+    [failed] = wrap.deliver(applied)['lesson_outcomes']
+    assert failed['delivery'] == 'committed, not pushed'
+    assert 'no pull request was opened' in failed['error']
+    pushed = git(remote, 'rev-parse', failed['lesson_branch'])
+    assert pushed == failed['commit']
+    assert git(checkout, 'for-each-ref', 'refs/hippocampus/delivered/') == ''
+
+    # A later session in the same checkout still sees the lesson commit as not pushed.
+    log, routing = pull_request_command(tmp_path)
+    later = Wrap(tmp_path, tool, routing=routing, session='later-session')
+    later.plan()
+    data = later.deliver(later.apply([lesson('Later.')], [row(0, checkout / 'other.md', 'Later rule.\n')]))
+    report, check, _ = later.finish(later.file(data))
+    assert check.returncode == 1
+    assert 'Not saved:' in report['saved_line'] and 'changes were not pushed' in report['saved_line']
+
+    # A retry in the first session reuses the pushed commit, opens the request, then marks it.
+    [retried] = wrap.deliver(applied)['lesson_outcomes']
+    assert retried['delivery'] == 'pull request' and retried['commit'] == pushed
+    assert git(remote, 'rev-parse', retried['lesson_branch']) == pushed
+    assert git(checkout, 'rev-parse', f"refs/hippocampus/delivered/{retried['local_commit']}") == pushed
+
+
 def test_refused_push_with_no_pull_request_command_is_reported_not_saved(tmp_path, tool):
     checkout, remote, _ = clone_pair(tmp_path)
     hook = remote / 'hooks/update'

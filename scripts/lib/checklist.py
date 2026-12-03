@@ -920,8 +920,10 @@ def saved_state(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
         # the local branch; its delivered mark says it is not waiting for a push.
         marks = module._run_git(checkout, "for-each-ref", "--format=%(refname)", lessons.DELIVERED_REFS)
         delivered = {ref.rsplit("/", 1)[-1] for ref in (marks or "").splitlines()}
-        # Merge commits stay in the query: only the marked commits themselves are left out.
-        unpublished = module._run_git(checkout, "rev-list", "HEAD", "--not", "--remotes")
+        # Merge commits stay in the query: only the marked commits themselves are left out. A lesson
+        # branch does not count as pushed: a commit there may have no pull request, so only a mark clears it.
+        unpublished = module._run_git(checkout, "rev-list", "HEAD", "--not",
+                                      f"--exclude=*/{lessons.LESSON_BRANCHES}*", "--remotes")
         if unpublished and delivered:
             unpublished = "\n".join(line for line in unpublished.splitlines() if line not in delivered)
         reasons = []

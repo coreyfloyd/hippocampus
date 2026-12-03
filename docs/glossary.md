@@ -204,7 +204,7 @@ A knowledge item that states something about the user: a preference, habit, or c
 _Avoid_: personal fact, user memory
 
 **Delivered mark**:
-A ref under `refs/hippocampus/delivered/` in a checkout, named by a local lesson commit and pointing at the commit that carried that lesson to the remote on a lesson branch. The saved line leaves a marked commit, and only that commit, out of the commits it counts as not pushed, in this wrap and every later one, so a pull request's local commit does not fail a later wrap in that checkout, before or after the request merges. The package writes it at delivery and never removes it.
+A ref under `refs/hippocampus/delivered/` in a checkout, named by a local lesson commit and pointing at the commit that carried that lesson to the remote on a lesson branch. The saved line leaves a marked commit, and only that commit, out of the commits it counts as not pushed, in this wrap and every later one, so a pull request's local commit does not fail a later wrap in that checkout, before or after the request merges. The package writes it only after the pull request opens, and never removes it; until then the commit counts as not pushed, even when a lesson branch holds it.
 _Avoid_: delivery note, pushed tag
 
 **Over-limit record**:

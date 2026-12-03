@@ -132,8 +132,8 @@ A wrap then no longer shows the lesson table and waits, attended or unattended:
   brings in its commits and pushes once more. A repository that refuses a direct push gets
   the wrap's lessons for that checkout on one lesson branch, one commit each, with a pull
   request opened by the lesson routing's `lesson-pull-request-command`, which you set up to
-  merge through the repository's checks. The local commit stays on your branch with a
-  delivered mark, so a later wrap in that checkout does not count it as unpushed, before or
+  merge through the repository's checks. Once the pull request opens, the local commit stays
+  on your branch with a delivered mark, so a later wrap in that checkout does not count it as unpushed, before or
   after the request merges. With no such command the lesson is `committed, not pushed`.
   With persist unbound nothing is pushed.
 - The report lists each applied lesson with its target, change and commit, each dropped
