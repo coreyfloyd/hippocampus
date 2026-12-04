@@ -35,6 +35,7 @@ Run with: uv run --with pytest pytest tests/test_pickup.py -q
 """
 import copy
 import json
+import re
 import os
 import subprocess
 import sys
@@ -736,7 +737,7 @@ def test_prune_candidates_classifies_live_missing_and_stale_transcripts(tmp_path
         _write_handoff(state / (session_id + ".json"), _handoff(
             str(cwd), str(cwd), "main", session_id, "Resume", written_at,
             session_id=session_id))
-    transcript_dir = home / ".claude" / "projects" / str(cwd).replace("/", "-").replace(".", "-")
+    transcript_dir = home / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
     transcript_dir.mkdir(parents=True)
     live = transcript_dir / "live.jsonl"
     stale = transcript_dir / "stale.jsonl"
@@ -756,6 +757,27 @@ def test_prune_candidates_classifies_live_missing_and_stale_transcripts(tmp_path
     assert all(set(row) == {"path", "session_id", "reason", "age"}
                for row in candidates)
     assert str(transcript_dir).endswith("project-with-dot")
+
+
+def test_prune_keeps_live_handoff_whose_directory_has_underscore_and_space(tmp_path):
+    # Claude Code names the project folder by replacing every character that
+    # is not a letter or digit with "-", so "_" and " " map to "-" too.
+    state = tmp_path / "state"
+    home = tmp_path / "home"
+    cwd = tmp_path / "my_project dir"
+    cwd.mkdir()
+    _write_handoff(state / "live.json", _handoff(
+        str(cwd), str(cwd), "main", "live", "Resume", "2026-09-01T00:00:00Z",
+        session_id="live"))
+    folder = "".join(c if c.isascii() and c.isalnum() else "-" for c in str(cwd))
+    transcript = home / ".claude" / "projects" / folder / "live.jsonl"
+    transcript.parent.mkdir(parents=True)
+    transcript.write_text("{}\n")
+    now = datetime(2026, 9, 10, tzinfo=timezone.utc)
+    os.utime(transcript, (now.timestamp(), now.timestamp()))
+
+    assert rw.prune_candidates(str(state), str(home), prune_days=7, now=now) == []
+    assert "_" not in folder and " " not in folder
 
 
 def test_pickup_prune_archives_candidates_without_deleting_them(tmp_path):
@@ -845,7 +867,7 @@ def test_pickup_wrapper_rejects_unknown_and_conflicting_lens_options(args, optio
 def test_pickup_wrapper_no_other_session_is_one_json_object(tmp_path):
     current = tmp_path / "repo"
     current.mkdir()
-    slug = str(current).replace("/", "-").replace(".", "-")
+    slug = re.sub(r"[^A-Za-z0-9]", "-", str(current))
     transcript_dir = tmp_path / "home" / ".claude" / "projects" / slug
     transcript_dir.mkdir(parents=True)
     (transcript_dir / "current.jsonl").write_text("{}\\n")
@@ -867,7 +889,7 @@ def test_pickup_wrapper_explicit_session_bypasses_handoff_listing(tmp_path):
     _write_handoff(state / "current.json", _handoff(
         str(current), str(current), "main", "Do not list", "Use requested transcript",
         "2026-09-06T00:00:00Z"))
-    slug = str(current).replace("/", "-").replace(".", "-")
+    slug = re.sub(r"[^A-Za-z0-9]", "-", str(current))
     transcript_dir = tmp_path / "home" / ".claude" / "projects" / slug
     transcript_dir.mkdir(parents=True)
     (transcript_dir / "requested.jsonl").write_text(open(FIXTURE).read())
@@ -892,7 +914,7 @@ def test_pickup_wrapper_empty_explicit_session_fails_closed(tmp_path):
     """
     current = tmp_path / "repo"
     current.mkdir()
-    slug = str(current).replace("/", "-").replace(".", "-")
+    slug = re.sub(r"[^A-Za-z0-9]", "-", str(current))
     transcript_dir = tmp_path / "home" / ".claude" / "projects" / slug
     transcript_dir.mkdir(parents=True)
     (transcript_dir / "fallback.jsonl").write_text(open(FIXTURE).read())

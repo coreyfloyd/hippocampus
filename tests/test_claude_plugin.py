@@ -380,7 +380,7 @@ def test_resume_lists_this_directory_newest_first_and_marks_siblings(tmp_path, h
 def test_resume_without_a_handoff_falls_back_to_the_tools_session_history(tmp_path, home):
     env = clean_env(home)
     repo = new_repo(tmp_path / "work")
-    project = home / ".claude" / "projects" / str(repo).replace("/", "-").replace(".", "-")
+    project = home / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(repo))
     project.mkdir(parents=True)
     shutil.copy(TRANSCRIPT_FIXTURE, project / "earlier-session.jsonl")
     result = subprocess.run(["bash", os.path.join(ROOT, "scripts", "pickup.sh"), "--no-commitments"],
