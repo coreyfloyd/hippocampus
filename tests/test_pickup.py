@@ -727,6 +727,12 @@ def test_two_sessions_in_one_directory_are_listed_newest_first(tmp_path):
     assert [row["group"] for row in candidates] == ["this_directory", "this_directory"]
 
 
+def _without_open_items(handoff):
+    handoff["resume"]["open_loops"] = []
+    handoff["uncommitted_files"] = []
+    return handoff
+
+
 def test_prune_candidates_classifies_live_missing_and_stale_transcripts(tmp_path):
     state = tmp_path / "state"
     home = tmp_path / "home"
@@ -734,9 +740,9 @@ def test_prune_candidates_classifies_live_missing_and_stale_transcripts(tmp_path
     cwd.mkdir()
     written_at = "2026-09-01T00:00:00Z"
     for session_id in ("live", "missing", "stale"):
-        _write_handoff(state / (session_id + ".json"), _handoff(
+        _write_handoff(state / (session_id + ".json"), _without_open_items(_handoff(
             str(cwd), str(cwd), "main", session_id, "Resume", written_at,
-            session_id=session_id))
+            session_id=session_id)))
     transcript_dir = home / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
     transcript_dir.mkdir(parents=True)
     live = transcript_dir / "live.jsonl"
@@ -786,9 +792,9 @@ def test_pickup_prune_archives_candidates_without_deleting_them(tmp_path):
     current = tmp_path / "repo"
     current.mkdir()
     source = state / "dead.json"
-    _write_handoff(source, _handoff(
+    _write_handoff(source, _without_open_items(_handoff(
         str(current), str(current), "main", "Dead", "Archive", "2026-09-01T00:00:00Z",
-        session_id="dead-session"))
+        session_id="dead-session")))
     env = dict(os.environ)
     env.update({"HOME": str(home), "HANDOFF_STATE_DIR": str(state)})
 
@@ -809,6 +815,47 @@ def test_pickup_prune_archives_candidates_without_deleting_them(tmp_path):
     assert report["moved"][0]["age"] != "unknown"
     assert not source.exists()
     assert (state / "archive" / "dead.json").is_file()
+
+
+def test_pickup_prune_leaves_handoffs_with_open_items_for_the_sweep(tmp_path):
+    state = tmp_path / "state"
+    home = tmp_path / "home"
+    current = tmp_path / "repo"
+    current.mkdir()
+    written_at = "2026-09-01T00:00:00Z"
+    loops = _handoff(str(current), str(current), "main", "Loops", "Resume", written_at,
+                     session_id="loops")
+    files = _without_open_items(_handoff(str(current), str(current), "main", "Files",
+                                         "Resume", written_at, session_id="files"))
+    files["uncommitted_files"] = [str(current / "notes.md")]
+    stale_loops = _handoff(str(current), str(current), "main", "Stale", "Resume",
+                           written_at, session_id="stale-loops")
+    done = _without_open_items(_handoff(str(current), str(current), "main", "Done",
+                                        "Resume", written_at, session_id="done"))
+    for name, handoff in (("loops", loops), ("files", files),
+                          ("stale-loops", stale_loops), ("done", done)):
+        _write_handoff(state / (name + ".json"), handoff)
+    transcript = (home / ".claude" / "projects"
+                  / re.sub(r"[^A-Za-z0-9]", "-", str(current)) / "stale-loops.jsonl")
+    transcript.parent.mkdir(parents=True)
+    transcript.write_text("{}\n")
+    old = datetime(2026, 9, 1, tzinfo=timezone.utc).timestamp()
+    os.utime(transcript, (old, old))
+    env = dict(os.environ)
+    env.update({"HOME": str(home), "HANDOFF_STATE_DIR": str(state)})
+
+    result = subprocess.run(
+        ["bash", os.path.join(ROOT, "scripts", "pickup.sh"), "--prune"],
+        cwd=current, capture_output=True, text=True, env=env)
+
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    assert [row["session_id"] for row in report["moved"]] == ["done"]
+    assert [row["session_id"] for row in report["prune_candidates"]] == ["done"]
+    for name in ("loops", "files", "stale-loops"):
+        assert (state / (name + ".json")).is_file()
+    assert not (state / "done.json").exists()
+    assert (state / "archive" / "done.json").is_file()
 
 
 def test_handoff_briefing_is_handoff_sourced_and_git_cross_checked(tmp_path, monkeypatch):
