@@ -225,7 +225,7 @@ the remote's commits and pushes again, once. A repository that refuses a direct 
 or that the lesson routing's `lesson-pull-requests` names, gets the wrap's lessons for that
 checkout on one lesson branch cut from the remote, one commit each, and the lesson routing's
 `lesson-pull-request-command` opens one pull request that merges through the repository's
-checks; the local commit keeps a delivered mark so later wraps do not count it as unpushed.
+checks; once it opens, the local commit keeps a delivered mark so later wraps do not count it as unpushed.
 A lesson still not pushed is `committed, not pushed` with its error. With
 persist unbound nothing is pushed, and the existing `Not pushed:` rule applies.
 

@@ -26,6 +26,7 @@ STATUSES = ("applied", "dropped", "failed", "asked")
 NOT_PUSHED = "committed, not pushed"
 PULL_REQUEST = "pull request"
 DELIVERED_REFS = "refs/hippocampus/delivered/"
+LESSON_BRANCHES = "lesson/"
 IN_PROGRESS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")
 GENERATED_MARK = b"<!-- hippocampus-rules: generated"
 INSTRUCTION_FILES = ("CLAUDE.md", "AGENTS.md")
@@ -727,7 +728,7 @@ def _lesson_branch(session_id: str) -> str:
     name = re.sub(r"-+", "-", re.sub(r"[^A-Za-z0-9_-]", "-", session_id)).strip("-")[:40]
     if not name:
         raise LessonError(f"session id {session_id!r} names no lesson branch")
-    return f"lesson/{name}-{hashlib.sha256(session_id.encode()).hexdigest()[:8]}"
+    return f"{LESSON_BRANCHES}{name}-{hashlib.sha256(session_id.encode()).hexdigest()[:8]}"
 
 
 def _mark_delivered(checkout: Path, local_commit: str, delivered: str) -> None:
@@ -782,8 +783,6 @@ def _pull_requests(checkout: Path, remote: str, session_id: str, rows: Sequence[
         finally:
             _git(checkout, "worktree", "remove", "--force", worktree)
     delivered = [(row, update) for row, update in zip(rows, updates) if "lesson_commit" in update]
-    for row, update in delivered:
-        _mark_delivered(checkout, row["commit"], update["lesson_commit"])
     if not delivered:
         return updates
     paths = [update.pop("lesson_path") for _, update in delivered]
@@ -805,6 +804,8 @@ def _pull_requests(checkout: Path, remote: str, session_id: str, rows: Sequence[
             update.update(delivery=NOT_PUSHED, error=f"pushed {lesson_branch}, but no pull request was opened: {error}")
         return updates
     for row, update in delivered:
+        # Marked only now: a commit on a branch with no pull request stays "not pushed" for later wraps.
+        _mark_delivered(checkout, row["commit"], update["lesson_commit"])
         update.update(commit=update.pop("lesson_commit"), local_commit=row["commit"],
                       pull_request=reference, delivery=PULL_REQUEST, error=None)
     return updates
