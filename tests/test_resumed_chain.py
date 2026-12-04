@@ -245,7 +245,7 @@ def test_pickup_copies_whole_project_references(tmp_path, tool):
 
 
 @pytest.mark.parametrize('tool', ['claude', 'codex'])
-@pytest.mark.parametrize('writer', ['checkpoint', 'write', 'pickup', 'same-session-pickup', 'file', 'record'])
+@pytest.mark.parametrize('writer', ['checkpoint', 'pickup', 'same-session-pickup', 'file', 'record'])
 def test_every_writer_retains_wrap_facts_after_compaction(tmp_path, tool, writer):
     # Build input independently of the writer under test's ledger.
     source = checkpoint(tmp_path, 'A', {**facts(), 'touched_projects': ['example/project']})
@@ -256,28 +256,12 @@ def test_every_writer_retains_wrap_facts_after_compaction(tmp_path, tool, writer
         pickup(tmp_path, session, tmp_path / 'A.json', tool)
     elif writer == 'checkpoint':
         checkpoint(tmp_path, session, source['resume'])
-    elif writer == 'write':
-        result = command(tmp_path, session, 'scripts/lib/handoff.py', 'write',
-                         tmp_path / 'A.json', payload=source, tool=tool)
-        assert result.returncode == 0, result.stderr
     else:
         filing = tmp_path / 'filing.json'
         filing.write_text('[]')
         result = command(tmp_path, session, 'scripts/lib/checklist.py', writer,
                          '--handoff', tmp_path / 'A.json', '--filing', filing, tool=tool)
         assert result.returncode == 0, result.stderr
-    if writer == 'write':
-        omitted = json.loads(json.dumps(source))
-        for field in ('touched_tickets', 'touched_projects', 'close_outcomes'):
-            omitted['resume'].pop(field)
-        omitted['resume']['session_history'] = [dict(source['resume']['session_history'][0],
-                                                     summary='Continued through a direct write.')]
-        result = command(tmp_path, session, 'scripts/lib/handoff.py', 'write',
-                         tmp_path / 'A.json', payload=omitted, tool=tool)
-        assert result.returncode == 0, result.stderr
-        written = json.loads((tmp_path / 'A.json').read_text())
-        assert written['resume']['touched_projects'] == ['example/project']
-        assert source['resume']['session_history'][0] in written['resume']['session_history']
     compacted = checkpoint(tmp_path, session, {'session_summary': 'Continued the implementation.'})
     for field in ('touched_projects', 'touched_tickets', 'close_outcomes'):
         assert compacted['resume'][field] == source['resume'][field]

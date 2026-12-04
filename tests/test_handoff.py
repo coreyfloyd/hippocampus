@@ -104,50 +104,9 @@ def test_resolve_cli_accepts_the_plain_bash_session_environment(tmp_path):
     assert result.stdout.strip().endswith("-ambient-session.json")
 
 
-def test_write_cli_refuses_a_subject_less_handoff(tmp_path):
-    """#1411: the low-level `write` primitive must fail loud on a payload missing
-    the subject/git blocks, not silently emit a handoff pickup cannot read."""
-    target = tmp_path / "bad.json"
-    incomplete = json.dumps(
-        {"schema_version": 2, "headline": "x", "next_action": "y", "open_loops": []}
-    )
-    result = subprocess.run(
-        [sys.executable, MODULE, "write", str(target)],
-        input=incomplete, text=True, capture_output=True,
-    )
-    assert result.returncode == 2, result.stdout
-    assert "refused" in result.stderr.lower()
-    assert "checkpoint" in result.stderr.lower()
-    assert not target.exists()
-
-
-def test_cycle_request_handoff_path_routes_tasks_and_requires_identity(tmp_path, monkeypatch):
-    handoff = load_module()
-    home = tmp_path / "home"
-    state = tmp_path / "state"
-    monkeypatch.setenv("HANDOFF_STATE_DIR", str(state))
-    config = tmp_path / "hippocampus-config.json"
-    config.write_text(json.dumps({"cycle_sessions": {"tasks": "work/tasks"}}))
-    monkeypatch.setenv("HIPPOCAMPUS_CONFIG", str(config))
-
-    assert handoff.cycle_request_handoff_path("tasks", "session-one", str(home)) == (
-        handoff.resolve_subject_path(str(home / "work" / "tasks"), "session-one")
-    )
-    assert handoff.cycle_request_handoff_path("obsidian", "session-one", str(home)) == ""
-    with pytest.raises(ValueError, match="CLAUDE_CODE_SESSION_ID"):
-        handoff.cycle_request_handoff_path("tasks", "", str(home))
-
-
-def test_cycle_request_handoff_path_is_empty_with_no_cycle_sessions_configured(tmp_path, monkeypatch):
-    """No personal session name is built into the module (#1709)."""
-    handoff = load_module()
-    monkeypatch.setenv("HANDOFF_STATE_DIR", str(tmp_path / "state"))
-    assert handoff.cycle_request_handoff_path("tasks", "session-one", str(tmp_path / "home")) == ""
-
-
 def test_config_get_prints_a_string_a_list_and_nothing_for_an_absent_key(tmp_path, monkeypatch):
     config = tmp_path / "hippocampus-config.json"
-    config.write_text(json.dumps({"example_string": "someone", "checklist_surfaces": ["~/a", "~/b"]}))
+    config.write_text(json.dumps({"example_string": "someone", "example_list": ["~/a", "~/b"]}))
     env = dict(os.environ, HIPPOCAMPUS_CONFIG=str(config))
 
     def get(key):
@@ -155,7 +114,7 @@ def test_config_get_prints_a_string_a_list_and_nothing_for_an_absent_key(tmp_pat
                               capture_output=True, env=env)
 
     assert get("example_string").stdout == "someone\n"
-    assert get("checklist_surfaces").stdout == "~/a\n~/b\n"
+    assert get("example_list").stdout == "~/a\n~/b\n"
     absent = get("missing_key")
     assert absent.returncode == 0 and absent.stdout == ""
     config.write_text(json.dumps({"example_string": ""}))
@@ -214,91 +173,6 @@ def test_config_get_refuses_unreadable_configuration(tmp_path, contents):
         env=dict(os.environ, HIPPOCAMPUS_CONFIG=str(config), HOME=str(tmp_path / "home")),
     )
     assert result.returncode == 2 and result.stdout == "" and result.stderr
-
-
-def test_automated_cycle_handoff_requires_one_fresh_session_for_the_subject(tmp_path, monkeypatch):
-    handoff = load_module()
-    state = tmp_path / "state"
-    subject = tmp_path / "work" / "tasks"
-    subject.mkdir(parents=True)
-    monkeypatch.setenv("HANDOFF_STATE_DIR", str(state))
-    now = handoff.datetime(2026, 9, 8, 4, 0, tzinfo=handoff.timezone.utc)
-
-    first = handoff.resolve_subject_path(str(subject), "session-one")
-    handoff.atomic_write(first, handoff.overlay_checkpoint(
-        valid_payload(), str(subject), "session-one", "checkpoint",
-    ))
-    os.utime(first, (now.timestamp(), now.timestamp()))
-
-    assert handoff.automated_cycle_handoff_path(
-        str(subject), 6, now=now,
-    ) == first
-
-    second = handoff.resolve_subject_path(str(subject), "session-two")
-    handoff.atomic_write(second, handoff.overlay_checkpoint(
-        valid_payload(), str(subject), "session-two", "checkpoint",
-    ))
-    os.utime(second, (now.timestamp(), now.timestamp()))
-    with pytest.raises(ValueError, match="ambiguous"):
-        handoff.automated_cycle_handoff_path(str(subject), 6, now=now)
-
-    os.utime(second, ((now.timestamp() - 7 * 3600),) * 2)
-    assert handoff.automated_cycle_handoff_path(
-        str(subject), 6, now=now,
-    ) == first
-
-
-def test_cycle_request_write_and_validate_round_trip(tmp_path):
-    handoff = load_module()
-    target = tmp_path / "requests" / "tasks.json"
-    requested_at = handoff.datetime(2026, 9, 7, 12, 0, tzinfo=handoff.timezone.utc)
-
-    record = handoff.write_cycle_request(
-        str(target), "tasks", "handoff written", 4, "/tmp/handoff.json",
-        requested_at=requested_at, requested_by_pid=123,
-    )
-
-    assert json.loads(target.read_text()) == record
-    assert record == {
-        "session": "tasks",
-        "requested_at": "2026-09-07T12:00:00+00:00",
-        "requested_by_pid": 123,
-        "reason": "handoff written",
-        "handoff_path": "/tmp/handoff.json",
-        "handoff_age_min": 4,
-    }
-    assert handoff.validate_cycle_request(
-        str(target), 900, ["tasks"], now=requested_at,
-    ) == ("tasks", "/tmp/handoff.json")
-
-    target.write_text(json.dumps(record | {"handoff_path": 7}))
-    with pytest.raises(ValueError, match="malformed 'handoff_path'"):
-        handoff.validate_cycle_request(str(target), 900, ["tasks"], now=requested_at)
-
-
-def test_dispatch_cycle_request_owns_handoff_argument_routing(tmp_path, monkeypatch):
-    handoff = load_module()
-    request = tmp_path / "tasks.json"
-    request.write_text(json.dumps({
-        "session": "tasks",
-        "handoff_path": "/tmp/session-handoff.json",
-    }))
-    calls = tmp_path / "calls"
-    cycler = tmp_path / "cycle-stub.sh"
-    cycler.write_text(
-        "#!/bin/bash\n"
-        "printf '%s\\n' \"$*\" >\"$CYCLE_CALLS\"\n"
-        "exit 7\n"
-    )
-    cycler.chmod(0o755)
-    monkeypatch.setenv("CYCLE_CALLS", str(calls))
-
-    assert handoff.dispatch_cycle_request(str(request), str(cycler)) == 7
-    assert calls.read_text() == "tasks --state-file /tmp/session-handoff.json\n"
-
-    request.write_text(json.dumps({"session": "tasks"}))
-    assert handoff.dispatch_cycle_request(str(request), str(cycler)) == 7
-    assert calls.read_text() == "tasks --automated-handoff\n"
 
 
 def test_repository_root_uses_linked_worktree_common_dir(tmp_path):
@@ -381,29 +255,6 @@ def test_two_sessions_in_one_cwd_write_distinct_files(tmp_path, monkeypatch):
     assert json.loads(open(second.path).read())["subject"]["session_id"] == "session-two"
 
 
-def test_migrate_legacy_handoffs_renames_valid_and_leaves_idless(tmp_path, monkeypatch):
-    handoff = load_module()
-    state = tmp_path / "state"
-    state.mkdir()
-    monkeypatch.setenv("HANDOFF_STATE_DIR", str(state))
-    valid = handoff.overlay_checkpoint(valid_payload(), str(tmp_path / "subject"),
-                                       "session-one", "checkpoint")
-    legacy = state / "legacy-cwd-hash.json"
-    idless = state / "idless.json"
-    legacy.write_text(json.dumps(valid))
-    idless.write_text(json.dumps({"schema_version": 1, "resume": {"open_loops": []}}))
-
-    result = handoff.migrate_legacy_handoffs()
-
-    expected = handoff.resolve_subject_path(str(tmp_path / "subject"), "session-one")
-    assert result["moved"] == [{"from": str(legacy), "to": expected}]
-    assert result["left"] == [{"path": str(idless), "reason": "missing_valid_session_id"}]
-    assert not legacy.exists()
-    assert os.path.isfile(expected)
-    assert idless.exists()
-    assert handoff.migrate_legacy_handoffs()["moved"] == []
-
-
 def test_count_groups_sibling_handoffs_by_repository(tmp_path, monkeypatch):
     handoff = load_module()
     state = tmp_path / "state"
@@ -454,17 +305,6 @@ def test_cli_is_stdlib_only_when_common_third_party_names_are_poisoned(tmp_path)
     assert result.stdout.strip() == "handoff"
 
 
-def test_every_cli_subcommand_is_registered():
-    result = subprocess.run([sys.executable, MODULE, "--help"], text=True, capture_output=True)
-    assert result.returncode == 0
-    for command in (
-        "resolve", "repository-root", "lint", "write", "count", "checkpoint",
-        "ledger-record", "guard-decide", "is-interactive", "cycle-request-path",
-        "cycle-request-write", "cycle-request-validate", "cycle-request-dispatch",
-    ):
-        assert command in result.stdout
-
-
 def test_each_cli_subcommand_executes(tmp_path):
     """Exercise the executable seam, not only the imported functions."""
     def invoke(*args, stdin="", env=None):
@@ -480,11 +320,10 @@ def test_each_cli_subcommand_executes(tmp_path):
     assert resolved.returncode == 0
     path = resolved.stdout.strip()
     assert invoke("repository-root", str(repo)).stdout.strip() == str(repo.resolve())
-    assert invoke("write", path, stdin=json.dumps({"schema_version": 1, "written_at": "2026-11-01T12:00:00Z", "resume": {"headline": "v1", "open_loops": []}, "spawned_processes": []})).returncode == 0
-    assert invoke("lint", path).returncode == 0
     assert invoke("count", str(repo), env={"HANDOFF_STATE_DIR": str(state)}).returncode == 0
     assert invoke("checkpoint", "--cwd", str(repo), "--session-id", "session",
                   stdin=json.dumps(valid_payload()), env={"HANDOFF_STATE_DIR": str(state)}).returncode == 0
+    assert invoke("lint", path).returncode == 0
     assert invoke("ledger-record", stdin="{}", env={"HANDOFF_LEDGER_DIR": str(tmp_path / "ledger")}).returncode == 0
     assert invoke("guard-decide", "--path", path, "--ledger", str(tmp_path / "absent.jsonl"), stdin="{}").returncode == 0
     assert invoke("is-interactive", json.dumps({"agent_id": ""}), env={"CLAUDE_CODE_ENTRYPOINT": "cli"}).returncode == 0

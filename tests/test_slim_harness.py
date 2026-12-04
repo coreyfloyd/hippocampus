@@ -70,10 +70,10 @@ def test_config_get_preserves_other_list_values(count, tmp_path):
     example = json.loads((ROOT / 'docs/examples/config.json').read_text())
     values = [example['harness_enforcement_reference']] * count
     config = tmp_path / 'config.json'
-    config.write_text(json.dumps({'checklist_surfaces': values}))
+    config.write_text(json.dumps({'example_list': values}))
     result = subprocess.run(
         [sys.executable, str(ROOT / 'scripts/lib/handoff.py'), 'config-get',
-         'checklist_surfaces'],
+         'example_list'],
         env=dict(os.environ, HIPPOCAMPUS_CONFIG=str(config)), capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert result.stdout == '\n'.join(values) + '\n'

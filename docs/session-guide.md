@@ -597,15 +597,12 @@ All keys are optional; absence means an empty configuration.
 configuration JSON object             # shared settings, not a profile
 ├── handoff_dir: string               # handoff storage (~ expands)
 ├── checklist_state_dir: string       # unattended-wrap marker directory
-├── checklist_surfaces: string[]      # standing surface-detector candidates
-├── checklist_suite_baselines_dir: string # per-repository suite baseline directory
 ├── harness_enforcement_reference: string # optional slim-harness reference; absolute or ~/ path
 ├── slim_checkouts: object            # unattended slim: repository (owner/name) to its checkout on this machine
 ├── prune_days: positive integer      # stale-transcript prune age, default 7; PICKUP_PRUNE_DAYS overrides
 ├── pickup: object                    # pickup filing setting
 │   └── filing: boolean               # report inherited items to file at pickup, default false
 ├── carry_limit: positive integer or false # carry size reported above it, default 300; false is off
-├── cycle_sessions: object            # consumer session-name to home-relative directory mapping
 └── unattended: object                # optional unattended-mode integration
     ├── state_module                  # Python file providing state_path and read_state
     ├── completion_command            # regex identifying the slate completion command
@@ -618,8 +615,8 @@ user’s home directory. Ordinary relative paths are configuration errors, never
 resolved against the working directory. Without that key, slim-harness reports “no enforcement reference configured” and
 inspects hooks directly; the review continues. `config-get` validates
 that input's string key; it is not a full validator for the object-valued
-`cycle_sessions` and `unattended` integrations. Their consumers validate those
-settings when used. See [the full settings table](../INTERFACE.md#2-configuration).
+`unattended` integration. Its consumer validates that
+setting when used. See [the full settings table](../INTERFACE.md#2-configuration).
 
 ### Profile file
 
