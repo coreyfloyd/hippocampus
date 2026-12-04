@@ -2131,7 +2131,11 @@ def ledger_record(payload: Mapping[str, Any]) -> None:
             prior = previous.get("head", "")
             previous_remote_heads = [item for item in previous.get("remote_heads", []) if isinstance(item, str)]
             record: dict[str, Any] = {"repo_root": root, "head": head, "remote_heads": remote_heads, "ts": utc_now()}
-            if isinstance(command, str) and success and prior and head != prior:
+            # HEAD also moves when another session commits in a shared checkout, or when
+            # this session changes linked worktree: only a commit-making command owns it.
+            if (isinstance(command, str) and success and prior and head != prior
+                    and re.search(r"(?:^|[;&|(]\s*|\s)git\s+(?:-[cC]\s+\S+\s+|-\S+\s+)*"
+                                  r"(?:commit|merge|cherry-pick|rebase|revert|am|pull)\b", command)):
                 ownership = _run_git(candidate, "rev-list", f"{prior}..{head}", "--not", *previous_remote_heads)
                 if ownership is None:
                     print(f"handoff: could not determine ownership for {root}", file=sys.stderr)

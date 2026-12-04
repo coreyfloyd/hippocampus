@@ -710,6 +710,59 @@ def test_git_failure_during_ownership_record_keeps_owned_list_unchanged(tmp_path
     assert "could not determine ownership" in capsys.readouterr().err
 
 
+def _ledger_rows(ledger_dir, session="session"):
+    return [json.loads(line) for line in (ledger_dir / f"session-touched-paths.{session}.jsonl").read_text().splitlines()]
+
+
+def test_head_moved_by_another_session_is_not_owned(tmp_path, monkeypatch):
+    """A commit another session made in a shared checkout is not this session's work."""
+    module = load_module()
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    _configure_repo(repo)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "initial", "--allow-empty"], check=True)
+    monkeypatch.setenv("HANDOFF_LEDGER_DIR", str(tmp_path / "ledger"))
+    payload = {"session_id": "session", "cwd": str(repo), "tool_input": {"command": "ls"}, "tool_response": {"exit_code": 0}}
+    module.ledger_record(payload)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "another session", "--allow-empty"], check=True)
+    module.ledger_record(payload)
+    assert all("commit" not in row for row in _ledger_rows(tmp_path / "ledger"))
+
+
+def test_moving_between_linked_worktrees_is_not_owned(tmp_path, monkeypatch):
+    module = load_module()
+    main = tmp_path / "main"
+    linked = tmp_path / "linked"
+    subprocess.run(["git", "init", "-q", str(main)], check=True)
+    _configure_repo(main)
+    subprocess.run(["git", "-C", str(main), "commit", "-qm", "initial", "--allow-empty"], check=True)
+    subprocess.run(["git", "-C", str(main), "worktree", "add", "-qb", "linked", str(linked)], check=True)
+    subprocess.run(["git", "-C", str(linked), "commit", "-qm", "linked work", "--allow-empty"], check=True)
+    monkeypatch.setenv("HANDOFF_LEDGER_DIR", str(tmp_path / "ledger"))
+    for checkout in (main, linked, main):
+        module.ledger_record({"session_id": "session", "cwd": str(checkout), "tool_input": {"command": "git status"},
+                              "tool_response": {"exit_code": 0}})
+    assert all("commit" not in row for row in _ledger_rows(tmp_path / "ledger"))
+
+
+@pytest.mark.parametrize("command", ["git -C {repo} -c user.name=t commit -qm work",
+                                     "cd {repo} && git merge --no-ff topic", "git cherry-pick abc", "git rebase main"])
+def test_commit_creating_command_is_owned(tmp_path, monkeypatch, command):
+    module = load_module()
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    _configure_repo(repo)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "initial", "--allow-empty"], check=True)
+    monkeypatch.setenv("HANDOFF_LEDGER_DIR", str(tmp_path / "ledger"))
+    payload = {"session_id": "session", "cwd": str(repo), "tool_input": {"command": command.format(repo=repo)},
+               "tool_response": {"exit_code": 0}}
+    module.ledger_record(payload)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "work", "--allow-empty"], check=True)
+    module.ledger_record(payload)
+    head = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+    assert _ledger_rows(tmp_path / "ledger")[-1]["commit"] == head
+
+
 def test_checkpoint_carries_only_owned_dirty_paths_without_git_mutation(tmp_path, monkeypatch):
     module = load_module()
     repo = tmp_path / "repo"
