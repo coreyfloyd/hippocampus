@@ -63,8 +63,7 @@ def test_every_hook_adapter_fails_open_on_an_empty_payload(tmp_path):
 
 
 SCRIPT_NAME = re.compile(r"(?<![\w.-])([\w./<>-]+\.(?:sh|py|mjs))\b")
-# Names that are not scripts the package should ship: a project marker file the
-# surface detector looks for.
+# Names that are not scripts the package should ship: a project marker file.
 NOT_SCRIPTS = {"setup.py"}
 
 
@@ -75,6 +74,8 @@ def test_no_shipped_file_names_a_script_the_package_does_not_ship():
     for path in shipped_files():
         if os.path.relpath(path, ROOT).startswith(("tests" + os.sep, "docs/examples/", "docs/implementation/", "docs/reviews/")):
             continue  # tests name the stubs they build, and recorded sessions name what they ran
+        if path.endswith(".tsv"):
+            continue  # recorded inventories name files as they were when recorded
         text = read_text(path)
         if text is None:
             continue

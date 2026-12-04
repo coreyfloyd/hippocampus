@@ -149,13 +149,10 @@ an empty configuration.
 |---|---|---|
 | `handoff_dir` | string | Where handoffs are stored. `~` is expanded. |
 | `checklist_state_dir` | string | Where the checklist keeps its marker. |
-| `checklist_surfaces` | list of strings | Standing surfaces the surface detector reports in addition to the session's own repository. |
-| `checklist_suite_baselines_dir` | string | Directory of per-repository suite baseline files the surface detector reports. |
 | `harness_enforcement_reference` | string | Optional slim-harness enforcement reference; require an absolute path or a `~/` path (expand `~` to the current user’s home). Ordinary relative paths are configuration errors, never relative to the working directory. If absent, report “no enforcement reference configured” and inspect hooks directly. |
 | `pickup` | object | Only `filing`: `true` or `false`, default `false`. The pickup filing setting: when true, pickup reports `inherited_to_file` (section 3, Pickup filing). Independent of `sweep.mode`. |
 | `carry_limit` | positive integer or `false` | The carry limit: checkpoint, pickup and lint report a carry size above it. `false` turns the report off; absent or null means 300. |
 | `prune_days` | positive integer | Age in days at which a handoff becomes a `stale_transcript` prune candidate. Shared by Claude and Codex; `PICKUP_PRUNE_DAYS` overrides it. Default: 7. |
-| `cycle_sessions` | object | Maps a session name to a directory under the home directory, for a consumer that cycles sessions (section 8). |
 | `unattended` | object | Optional unattended mode, section 6. |
 | `slim_checkouts` | object | Maps a repository (`owner/name`) to its checkout on this machine, for the unattended slim. The step reads the checkout's remote and matches the lesson routing's produced surfaces through it, and never changes it. |
 
@@ -179,11 +176,11 @@ also exits 2 with a reason on stderr and no stdout.
 | Scalar without a default | `"prune_days"` | `absent` | `""` | 0 |
 | Optional scalar null | `"prune_days"` | `null` | `""` | 0 |
 | Other key, string | `["handoff_dir", "example_key"]` | `"~/example"` | `"~/example\n"` | 0 |
-| Other key, absent | `["handoff_dir", "example_key", "checklist_surfaces", "slim_checkouts"]` | `absent` | `""` | 0 |
-| Other key, null | `["handoff_dir", "example_key", "checklist_surfaces", "slim_checkouts"]` | `null` | `""` | 0 |
-| Other key, list | `["checklist_surfaces", "example_key"]` | `["first", "second"]` | `"first\nsecond\n"` | 0 |
+| Other key, absent | `["handoff_dir", "example_key", "example_list", "slim_checkouts"]` | `absent` | `""` | 0 |
+| Other key, null | `["handoff_dir", "example_key", "example_list", "slim_checkouts"]` | `null` | `""` | 0 |
+| Other key, list | `["example_list", "example_key"]` | `["first", "second"]` | `"first\nsecond\n"` | 0 |
 | Other key, empty list | `"example_key"` | `[]` | `"\n"` | 0 |
-| Object | `["cycle_sessions", "unattended", "slim_checkouts", "example_key"]` | `{}` | `""` | 2 |
+| Object | `["unattended", "slim_checkouts", "example_key"]` | `{}` | `""` | 2 |
 | Mistyped string | `"example_key"` | `1` | `""` | 2 |
 | Empty string | `"example_key"` | `""` | `""` | 2 |
 | Blank string | `"example_key"` | `"   "` | `""` | 2 |
@@ -262,7 +259,6 @@ returned, so a broken hook never blocks a session.
 | `resolve [cwd] [--subject] [--session-id ID]` | Print the handoff path for a directory and session. |
 | `repository-root [cwd]`, `count [cwd]` | The shared repository root, and how many handoffs exist for it. |
 | `checkpoint [--cwd D] [--session-id ID] [--trigger T]` | Read continuation JSON on stdin, append a dated history entry from `resume.history_entry` (the authored one-line `resume.session_summary` at checkpoints), retain earlier ledger entries, compose subject and git, write atomically, lint, and print the resume paste block. A wrap stores the complete chain's `resume.session_summary` separately. Writes even when the lint fails and reports the failure. `T` is `checkpoint`, `wrap`, or `manual`; the pre-compaction hook uses `pre-compact`. |
-| `write PATH` | Low-level atomic write. Refuses a payload that fails the lint. |
 | `lint [PATH] [--session-id ID]` | Validate a handoff. `scripts/lint-handoff.sh` is a thin adapter over this command. |
 | `ledger-ticket --ticket T --session-id ID` | Record a ticket the session read, changed, or closed. |
 | `ledger-file PATH --cwd D --session-id ID` | Record a file a shell-driven edit changed. |
@@ -270,7 +266,6 @@ returned, so a broken hook never blocks a session.
 | `settle-identity --receipts FILE` | Record settlement receipts, one JSON object per line: `identity` (`session_id`, `produced_at`, `type`, a session-item type, and `text`, the item's `context`; or a catch-up `receipt_identity` with type `untyped_loop` or `empty_loop`), `disposition` (`captured`, `dropped`, `filed`, `applied`, `recorded` or `done`; only `dropped` for `untyped_loop` and `empty_loop`), a one-line `reason`, `destination` (a string or `null`), `settled_at` (with timezone) and `settled_by` (a session id); no other fields. Validates every row, then appends the valid rows whose identity has no receipt yet under an exclusive lock, in one write that is synced to disk and starts on a new line even after a torn last row, so a retry adds nothing twice. Prints `{"written": N, "skipped": N, "invalid": [{"line": L, "error": E}]}`; exit 1 when any row is invalid, which is never written. |
 | `is-interactive [JSON]` | Exit 0 for an interactive session, 1 for a headless entry point or a subagent (`agent_id` in the payload). |
 | `state-dir`, `config-get KEY` | Where handoffs are stored, and one configured value. |
-| `migrate` | Rename handoffs keyed by directory alone to their per-session path. Idempotent. |
 | `keep-warm on&#124;off [--cwd D] [--session-id ID]` | Explicit activation/cancellation. Off by default; only while waiting for a specific result/reply that will message this session, expected within about two hours. Repeated on never renews the activation. |
 | `timer-cancel --session-id ID` | Supported locked cancellation, including orphan/invalid old Codex pending records; retain a receipt and return native CronDelete instructions for Claude jobs. |
 | `keep-warm-wake --session-id ID --activation A --wake N` | Consume the matching due wake once. Empty/unknown/expired wakes switch off with no handoff; productive wakes authorize a checkpoint and at most the second fixed wake. |
@@ -278,7 +273,6 @@ returned, so a broken hook never blocks a session.
 | `keep-warm-job-deleted --session-id ID (--job-id J or --record HASH)` | Acknowledge successful native deletion; forget only the matching job id or exact malformed-record snapshot. |
 | `keep-warm-wait PATH` | Internal Codex worker; schedule and worker locks serialize cancellation, replacement and delivery. |
 | `post-compact`, `pre-compact`, `context-guard`, `ledger-record`, `guard-decide` | Hook decisions, section 5. |
-| `cycle-request-*`, `automated-cycle-handoff` | Support for a consumer that cycles sessions, section 8. |
 
 `scripts/lib/handoff.sh` is a sourceable shell library over the same commands:
 `handoff_checkpoint`, `resolve_handoff_path`, `handoff_repository_root`, and the rest.
@@ -767,13 +761,6 @@ tool-specific home directory.
 | `vault-compile` | `/hippocampus:vault-compile` | See the vault-compile skill. |
 | `wiki-audit` | `/hippocampus:wiki-audit` | See the wiki-audit skill. |
 | `wiki-compile` | `/hippocampus:wiki-compile` | See the wiki-compile skill. |
-
-## 8. For consumers that cycle sessions
-
-Session cycling is not part of the package. A consumer that cycles sessions reaches the
-engine through commands and the configuration, never by import: `cycle_sessions` in the
-configuration, and `cycle-request-path`, `cycle-request-write`, `cycle-request-validate`,
-`cycle-request-dispatch`, and `automated-cycle-handoff` on the handoff engine.
 
 ## 9. Checking for personal references
 

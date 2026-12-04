@@ -418,16 +418,6 @@ def tool_use_blocks(r):
     return [p for p in c if isinstance(p, dict) and p.get("type") == "tool_use"]
 
 
-def tool_result_text(block):
-    c = block.get("content")
-    if isinstance(c, str):
-        return c
-    if isinstance(c, list):
-        return " ".join(p.get("text", "") for p in c
-                         if isinstance(p, dict) and p.get("type") == "text")
-    return ""
-
-
 def substantive(rows):
     return any(text(r).strip() for r in rows
                if r.get("type") == "assistant" and real(r))

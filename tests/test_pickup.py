@@ -50,7 +50,6 @@ import pickup as rw  # noqa: E402
 
 FIXTURE = os.path.join(HERE, "fixtures", "pickup-session.jsonl")
 ROOT = os.path.dirname(HERE)
-HANDOFF_LIB = os.path.join(ROOT, "scripts", "lib", "handoff.sh")
 HANDOFF_LINT = os.path.join(ROOT, "scripts", "lint-handoff.sh")
 
 
@@ -636,18 +635,14 @@ def test_main_reports_usage_error_on_missing_flag_value_instead_of_crashing():
 # ================================================================== handoff-first resume (#1024)
 
 def _write_handoff(path, payload):
-    """Use T1's real atomic writer, then lint the real v2 fixture.
+    """Write the v2 fixture, then lint it with the real linter.
 
-    Candidate discovery must consume the same files that hooks and skills
-    write, rather than a hand-invented near-schema dictionary.
+    Candidate discovery must consume files the linter accepts, rather than a
+    hand-invented near-schema dictionary.
     """
-    encoded = json.dumps(payload)
-    writer = subprocess.run(
-        ["bash", "-c", '. "$1"; printf %s "$2" | handoff_atomic_write "$3"',
-         "bash", HANDOFF_LIB, encoded, str(path)],
-        capture_output=True, text=True,
-    )
-    assert writer.returncode == 0, writer.stderr
+    os.makedirs(os.path.dirname(str(path)) or ".", exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle)
     lint = subprocess.run(["bash", HANDOFF_LINT, str(path)],
                           capture_output=True, text=True)
     assert lint.returncode == 0, lint.stdout + lint.stderr

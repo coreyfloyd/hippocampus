@@ -585,165 +585,11 @@ def resolve_subject_path(cwd: str, session_id: str) -> str:
     return resolve_path(cwd, session_id, use_override=False)
 
 
-def cycle_request_handoff_path(session: str, session_id: str, home: str) -> str:
-    """Return the session-specific handoff path used by cycle requests."""
-    if not isinstance(session_id, str) or not session_id.strip():
-        raise ValueError(
-            "cycle request: a session id is required "
-            "(--session-id or CLAUDE_SESSION_ID/CLAUDE_CODE_SESSION_ID/CODEX_THREAD_ID)"
-        )
-    sessions = read_config().get("cycle_sessions")
-    subject = sessions.get(session) if isinstance(sessions, dict) else None
-    if not isinstance(subject, str) or not subject.strip():
-        return ""
-    return resolve_subject_path(os.path.join(home, subject), session_id)
-
-
-def automated_cycle_handoff_path(cwd: str, max_age_hours: int,
-                                 now: datetime | None = None) -> str:
-    """Select one fresh session handoff for an unattended cycle, or fail closed."""
-    if max_age_hours <= 0:
-        raise ValueError("automated cycle: max handoff age must be positive")
-    subject = canonical_subject(cwd)
-    timestamp = (now or datetime.now(timezone.utc)).timestamp()
-    cutoff = timestamp - max_age_hours * 3600
-    candidates: list[str] = []
-    for path in Path(state_dir()).glob("*.json"):
-        try:
-            data = read_json(str(path))
-            handoff_subject = data.get("subject", {}) if isinstance(data, dict) else {}
-            if (handoff_subject.get("working_directory") != subject
-                    or not isinstance(handoff_subject.get("session_id"), str)
-                    or not handoff_subject["session_id"].strip()
-                    or path.stat().st_mtime < cutoff):
-                continue
-        except (OSError, ValueError, TypeError, json.JSONDecodeError):
-            continue
-        candidates.append(str(path))
-    if len(candidates) != 1:
-        condition = "no fresh handoff" if not candidates else "ambiguous fresh handoffs"
-        raise ValueError(
-            f"automated cycle: {condition} for {subject} "
-            f"(found {len(candidates)}); pass --state-file to select one"
-        )
-    return candidates[0]
-
-
-def write_cycle_request(path: str, session: str, reason: str,
-                        handoff_age_min: int | None, handoff_path: str,
-                        requested_at: datetime | None = None,
-                        requested_by_pid: int | None = None) -> dict[str, Any]:
-    """Write the durable cycle request atomically and return its record."""
-    stamp = requested_at or datetime.now().astimezone()
-    record: dict[str, Any] = {
-        "session": session,
-        "requested_at": stamp.isoformat(),
-        "requested_by_pid": os.getppid() if requested_by_pid is None else requested_by_pid,
-        "reason": reason or "operator-requested cycle",
-        "handoff_path": handoff_path,
-    }
-    if handoff_age_min is not None:
-        record["handoff_age_min"] = handoff_age_min
-    atomic_write(path, record)
-    return record
-
-
-def validate_cycle_request(path: str, ttl_sec: int, allowed: Sequence[str],
-                           now: datetime | None = None) -> tuple[str, str]:
-    """Validate a queued cycle request and return its plain dispatch fields."""
-    try:
-        record = read_json(path)
-    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
-        raise ValueError(f"unparseable JSON ({exc.__class__.__name__})") from exc
-    if not isinstance(record, dict):
-        raise ValueError("not a JSON object")
-    session = record.get("session")
-    if not isinstance(session, str) or re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", session) is None:
-        raise ValueError("missing or malformed 'session'")
-    if session not in allowed:
-        raise ValueError(f"session {session!r} not in allowlist {list(allowed)!r}")
-    handoff_path = record.get("handoff_path", "")
-    if not isinstance(handoff_path, str):
-        raise ValueError("malformed 'handoff_path'")
-    raw_timestamp = record.get("requested_at")
-    if not isinstance(raw_timestamp, str):
-        raise ValueError("missing 'requested_at'")
-    try:
-        requested_at = datetime.fromisoformat(raw_timestamp)
-    except ValueError as exc:
-        raise ValueError(f"unparseable 'requested_at': {raw_timestamp!r}") from exc
-    if requested_at.tzinfo is None:
-        requested_at = requested_at.astimezone()
-    current = now or datetime.now().astimezone()
-    age = (current - requested_at).total_seconds()
-    if age > ttl_sec:
-        raise ValueError(f"stale: {int(age)}s old (ttl {ttl_sec}s)")
-    if age < -60:
-        raise ValueError(
-            f"timestamp {int(-age)}s in the future (clock skew or hand-edited)"
-        )
-    return session, handoff_path
-
-
-def dispatch_cycle_request(path: str, cycle_bin: str) -> int:
-    """Invoke the cycler with routing fields read directly from its request."""
-    record = read_json(path)
-    if not isinstance(record, dict):
-        raise ValueError("not a JSON object")
-    session = record.get("session")
-    if not isinstance(session, str) or re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", session) is None:
-        raise ValueError("missing or malformed 'session'")
-    handoff_path = record.get("handoff_path", "")
-    if not isinstance(handoff_path, str):
-        raise ValueError("malformed 'handoff_path'")
-    command = [cycle_bin, session]
-    if handoff_path:
-        command.extend(["--state-file", handoff_path])
-    else:
-        command.append("--automated-handoff")
-    return subprocess.run(command).returncode
-
-
-def migrate_legacy_handoffs() -> dict[str, list[dict[str, str]]]:
-    """Rename cwd-keyed v2 handoffs to their per-session path, idempotently."""
-    result: dict[str, list[dict[str, str]]] = {"moved": [], "left": []}
-    directory = state_dir()
-    try:
-        names = sorted(os.listdir(directory))
-    except FileNotFoundError:
-        return result
-    for name in names:
-        if not name.endswith(".json"):
-            continue
-        old_path = os.path.join(directory, name)
-        try:
-            data = read_json(old_path)
-        except (OSError, ValueError, TypeError, json.JSONDecodeError):
-            result["left"].append({"path": old_path, "reason": "invalid_json"})
-            continue
-        subject = data.get("subject") if isinstance(data, dict) else None
-        session_id = subject.get("session_id") if isinstance(subject, dict) else None
-        cwd = subject.get("working_directory") if isinstance(subject, dict) else None
-        if (not isinstance(session_id, str) or not session_id.strip()
-                or not isinstance(cwd, str) or not cwd):
-            result["left"].append({"path": old_path, "reason": "missing_valid_session_id"})
-            continue
-        new_path = resolve_subject_path(cwd, session_id)
-        if old_path == new_path:
-            continue
-        if os.path.exists(new_path):
-            result["left"].append({"path": old_path, "reason": "target_exists"})
-            continue
-        os.rename(old_path, new_path)
-        result["moved"].append({"from": old_path, "to": new_path})
-    return result
-
-
 def atomic_write(path: str, data: Any, before_replace: Callable[[], None] | None = None,
                  *, replace: bool = True) -> None:
     """Publish complete JSON atomically; replace=False preserves any existing file."""
     if not path:
-        raise ValueError("handoff_atomic_write: empty path")
+        raise ValueError("atomic_write: empty path")
     encoded = json.dumps(data, separators=(",", ":")) if not isinstance(data, str) else _validate_raw_json(data)
     directory = os.path.dirname(path) or "."
     os.makedirs(directory, exist_ok=True)
@@ -2305,7 +2151,7 @@ def context_guard(payload: Mapping[str, Any]) -> None:
     window_note = "checkpoint threshold 50%" if codex else "warn 50%, auto-compaction 75%"
     restart = "Then start a fresh session when at a clean boundary." if codex else "Then /clear when at a clean boundary."
     if path:
-        print(f"CONTEXT USAGE: {percentage}% of context window ({window_note}). First save durable progress to your record (the checklist's record step). Then checkpoint: source {HANDOFF_SH} and pipe your continuation JSON (resume.headline/next_action/open_loops[], spawned_processes, session_items[]) to handoff_checkpoint — it resolves the subject, composes subject/git, and lints (do NOT use handoff_atomic_write directly — it refuses a subject-less payload). {SESSION_ITEMS_ASK} {restart}")
+        print(f"CONTEXT USAGE: {percentage}% of context window ({window_note}). First save durable progress to your record (the checklist's record step). Then checkpoint: source {HANDOFF_SH} and pipe your continuation JSON (resume.headline/next_action/open_loops[], spawned_processes, session_items[]) to handoff_checkpoint — it resolves the subject, composes subject/git, and lints. {SESSION_ITEMS_ASK} {restart}")
     else:
         print(f"CONTEXT USAGE: {percentage}% of context window ({window_note}). Save durable progress to your record NOW, because the record is what outlives this context. {restart}")
 
@@ -2358,7 +2204,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         if command == "resolve":
             item.add_argument("--subject", action="store_true")
             item.add_argument("--session-id", default=ambient_session_id())
-    sub.add_parser("write").add_argument("path")
     lint = sub.add_parser("lint"); lint.add_argument("path", nargs="?")
     lint.add_argument("--session-id", default=ambient_session_id())
     check = sub.add_parser("checkpoint"); check.add_argument("--cwd", default=os.getcwd())
@@ -2387,23 +2232,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         item.add_argument("--session-id", default=ambient_session_id())
         item.add_argument("--cwd", default=os.getcwd())
     guard = sub.add_parser("guard-decide"); guard.add_argument("--path", default=os.environ.get("HANDOFF_GUARD_OVERRIDE_PATH", "")); guard.add_argument("--ledger", default=os.environ.get("HANDOFF_GUARD_OVERRIDE_LEDGER", ""))
-    cycle_path = sub.add_parser("cycle-request-path")
-    cycle_path.add_argument("session")
-    cycle_path.add_argument("--session-id", default=ambient_session_id())
-    cycle_path.add_argument("--home", default=os.path.expanduser("~"))
-    automated_cycle = sub.add_parser("automated-cycle-handoff")
-    automated_cycle.add_argument("cwd")
-    automated_cycle.add_argument("--max-age-hours", type=int, required=True)
-    cycle_write = sub.add_parser("cycle-request-write")
-    cycle_write.add_argument("path"); cycle_write.add_argument("session")
-    cycle_write.add_argument("--reason", default="")
-    cycle_write.add_argument("--handoff-age-min", default="")
-    cycle_write.add_argument("--handoff-path", default="")
-    cycle_validate = sub.add_parser("cycle-request-validate")
-    cycle_validate.add_argument("path"); cycle_validate.add_argument("--ttl-sec", type=int, required=True)
-    cycle_validate.add_argument("--allowed", required=True)
-    cycle_dispatch = sub.add_parser("cycle-request-dispatch")
-    cycle_dispatch.add_argument("path"); cycle_dispatch.add_argument("cycle_bin")
     sub.add_parser("post-compact")
     sub.add_parser("context-guard")
     sub.add_parser("pre-compact")
@@ -2428,7 +2256,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     sub.add_parser("keep-warm-wait").add_argument("path")
     settle = sub.add_parser("settle-identity", help="Record settlement receipts in the machine's settled-identity store")
     settle.add_argument("--receipts", required=True)
-    sub.add_parser("migrate")
     sub.add_parser("state-dir", help="Print where handoffs are stored")
     config_get = sub.add_parser("config-get", help="Print one configured value; a list prints one item per line")
     config_get.add_argument("key")
@@ -2448,39 +2275,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             if not root: return 1
             print(root)
         elif args.command == "count": print(count_for_repository(args.cwd))
-        elif args.command == "write":
-            raw = sys.stdin.read()
-            try:
-                parsed = json.loads(raw)
-            except ValueError as exc:
-                sys.stderr.write("handoff write refused — invalid JSON: %s\n" % exc)
-                return 2
-            problems, _ = lint_data(parsed)
-            if problems:
-                sys.stderr.write(
-                    "handoff write refused — not a complete schema-v2 handoff "
-                    "(missing subject/git or malformed):\n  "
-                    + "\n  ".join(problems)
-                    + "\nUse `handoff.py checkpoint` (the handoff_checkpoint shell helper, "
-                    "or checkpoint's checkpoint.sh), which composes subject/git and lints.\n"
-                )
-                return 2
-            session_id = parsed.get("subject", {}).get("session_id", "")
-            parsed["resume"].update(retain_session_facts(parsed["resume"], session_id, record=False))
-            loops = parsed["resume"].get("open_loops", [])
-            stored = settled_identities()
-            receipts, closed = closing_receipts(loops if isinstance(loops, list) else [], session_id, stored)
-            store = stored | {receipt_key(receipt["identity"]) for receipt in receipts}
-            if isinstance(loops, list):
-                merged = merge_session_items(list(loops), session_id, store=store)
-                if merged or "open_loops" in parsed["resume"]:
-                    parsed["resume"]["open_loops"] = merged
-            atomic_write(args.path, parsed)
-            if receipts:
-                write_settlement_receipts(receipts)
-            retain_session_facts(parsed["resume"], session_id)
-            retain_session_items(parsed["resume"].get("open_loops", []), session_id, store=store)
-            sys.stdout.write(terminal_line(closed))
         elif args.command == "lint":
             path = args.path or resolve_path(os.getcwd(), args.session_id)
             if not path:
@@ -2510,22 +2304,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "ledger-file": record_file(args.cwd, args.session_id, args.path)
         elif args.command == "ledger-artifact":
             record_artifact(args.cwd, args.session_id, args.location, args.disposition, args.status)
-        elif args.command == "cycle-request-path":
-            print(cycle_request_handoff_path(args.session, args.session_id, args.home))
-        elif args.command == "automated-cycle-handoff":
-            print(automated_cycle_handoff_path(args.cwd, args.max_age_hours))
-        elif args.command == "cycle-request-write":
-            age = int(args.handoff_age_min) if args.handoff_age_min else None
-            write_cycle_request(
-                args.path, args.session, args.reason, age, args.handoff_path
-            )
-        elif args.command == "cycle-request-validate":
-            session, _ = validate_cycle_request(
-                args.path, args.ttl_sec, args.allowed.split()
-            )
-            print(session)
-        elif args.command == "cycle-request-dispatch":
-            return dispatch_cycle_request(args.path, args.cycle_bin)
         elif args.command == "guard-decide":
             payload = _read_stdin_json()
             if not is_interactive(payload) or payload.get("stop_hook_active"):
@@ -2583,13 +2361,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             code, summary = settle_identity_file(args.receipts)
             print(json.dumps(summary, ensure_ascii=False))
             return code
-        elif args.command == "migrate":
-            result = migrate_legacy_handoffs()
-            for row in result["moved"]:
-                print(f"migrate-handoffs: moved {row['from']} -> {row['to']}")
-            for row in result["left"]:
-                print(f"migrate-handoffs: left {row['path']} ({row['reason']})")
-            print(f"migrate-handoffs: {len(result['moved'])} moved, {len(result['left'])} left")
     except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
         print(f"handoff: {exc}", file=sys.stderr)
         if args.command in {"context-guard", "pre-compact", "post-compact"}:
