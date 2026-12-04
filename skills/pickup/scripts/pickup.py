@@ -78,7 +78,11 @@ def _prune_days(value=None):
 
 
 def prune_candidates(state_dir, home, prune_days=None, now=None, codex_home=None):
-    """List handoffs whose transcript is absent or older than the threshold."""
+    """List handoffs whose transcript is absent or older than the threshold.
+
+    A handoff with open loops or uncommitted files is never a candidate: the
+    sweep is the only path that files open items, and it reads the live store.
+    """
     now = now or _utc_now()
     threshold = _prune_days(prune_days) * 86400
     codex_home = codex_home or os.environ.get("CODEX_HOME") or os.path.join(home, ".codex")
@@ -94,6 +98,8 @@ def prune_candidates(state_dir, home, prune_days=None, now=None, codex_home=None
         path = os.path.join(state_dir, name)
         handoff = _load_handoff(path)
         if handoff is None:
+            continue
+        if handoff["resume"].get("open_loops") or handoff.get("uncommitted_files"):
             continue
         subject = handoff["subject"]
         session_id = subject.get("session_id")

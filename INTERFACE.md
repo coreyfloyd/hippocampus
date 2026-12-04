@@ -415,7 +415,9 @@ Prune discovery checks Claude's `~/.claude/projects/<cwd-slug>/<session-id>.json
 `${CODEX_HOME:-~/.codex}/sessions/` and `archived_sessions/`. Codex rollouts match the
 session's thread id, including window files; age is measured from the newest matching
 file's modification time. A missing transcript is a `missing_transcript` candidate;
-a transcript at least `prune_days` old is a `stale_transcript` candidate. Listing
+a transcript at least `prune_days` old is a `stale_transcript` candidate. A handoff
+with any `open_loops` or `uncommitted_files` is never a candidate; the sweep files
+its open items. Listing
 reports candidates without moving them; only `--prune` archives them. An unavailable
 Codex store returns `session_store_unavailable` before archiving.
 

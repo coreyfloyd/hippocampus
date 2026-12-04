@@ -1236,12 +1236,12 @@ def test_redact_commands_fixtures_keep_only_placeholder_command_fields(fixture):
 # Pruning uses the same real captured sources as reconstruction. Handoffs
 # are contract inputs; no transcript records are invented for these cases.
 def _put_prune_handoff(sb, guid):
-    from test_pickup import _handoff, _write_handoff
+    from test_pickup import _handoff, _without_open_items, _write_handoff
 
     path = sb.state / (guid + ".json")
-    _write_handoff(path, _handoff(
+    _write_handoff(path, _without_open_items(_handoff(
         str(sb.cwd), str(sb.cwd), "main", "Resume captured session", "Continue",
-        "2026-09-06T00:00:00Z", session_id=guid))
+        "2026-09-06T00:00:00Z", session_id=guid)))
     return path
 
 
