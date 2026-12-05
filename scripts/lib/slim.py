@@ -1048,7 +1048,9 @@ def _ask_text(outcome: Mapping[str, Any]) -> str:
         parts.append(f"Still over a limit: {report['left']}")
     if outcome.get("surfaces"):
         parts.append(_section("Generated surfaces to regenerate after a merge:", [
-            f"- {row['path']}: {row['regeneration command']}" for row in outcome["surfaces"]]))
+            f"- {row['path']}: " + (row.get("regeneration command")
+                                    or f"regenerated automatically by {row['automatic regeneration']}")
+            for row in outcome["surfaces"]]))
     if branches:
         parts.append("To undo or stop it: close the pull request without merging, or delete the branch. "
                      "The package never merges it. Turning the auto-apply setting off stops later slims.")

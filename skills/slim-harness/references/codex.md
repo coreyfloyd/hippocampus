@@ -82,3 +82,8 @@ report unavailable prompt/style coverage. Inspect Codex enforcement entries.
 The Anthropic sources above motivate this shared review policy; they describe
 Claude behavior, not evidence of Codex defaults. Use current Codex prompt text
 to support a Codex default-behavior finding.
+
+## Slim principles
+
+The slim principles in SKILL.md apply unchanged. A Codex extraction target such as
+a nested AGENTS.md must still sit inside the target's own directory.

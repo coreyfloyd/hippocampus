@@ -71,3 +71,8 @@ file; the user-presence and edit-approval requirements still apply.
 
 Read the available Claude Code system prompt and active output style for the
 default-behavior test; inspect the Claude Code enforcement entries.
+
+## Slim principles
+
+The slim principles in SKILL.md apply unchanged. A Claude Code extraction target such as
+a `.claude/rules/` file must still sit inside the target's own directory.

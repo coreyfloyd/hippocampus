@@ -92,9 +92,10 @@ Fixing an *existing* rule edits it where it already lives; placement applies to 
 ## Produced surfaces routing contract
 
 The lesson routing may include a **Produced surfaces** block naming, per source, each
-generated surface and its regeneration command. Never edit a generated surface: trace it
-to its source, edit that, then regenerate. Before editing any source, read
-`references/produced-surfaces.md` for the block format, the
+generated surface and its regeneration command or automatic regeneration step. Never edit
+a generated surface: trace it to its source, edit that, then regenerate. A path no entry
+lists produces nothing, and an automatic step is named, not asked about. Before editing a
+listed source, read `references/produced-surfaces.md` for the block format, the
 `scripts/compose_rules.py surfaces` lookup and the refresh/check commands.
 
 ## Over-limit files and duplicate rules — independent passes

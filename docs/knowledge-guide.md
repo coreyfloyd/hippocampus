@@ -336,7 +336,8 @@ python3 scripts/compose_rules.py surfaces --source /path/to/rules.md
 nothing. `surfaces` reads the **Produced surfaces** mapping in the knowledge
 profile's `## Lesson routing` section (`--profile`, then
 `${XDG_CONFIG_HOME:-~/.config}/hippocampus/profile.md`). Its JSON result names
-canonical sources and produced paths with regeneration commands; querying a
+canonical sources and produced paths with regeneration commands or automatic
+regeneration steps; querying a
 produced path traces back to its source. An absent mapping or explicit `[]`
 produces no surfaces. Mapping lookup never runs commands. After editing a source,
 regenerate its listed surfaces and check for drift; edit the source rather than

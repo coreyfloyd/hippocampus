@@ -38,23 +38,25 @@ user presence; no schedule is installed.
 5. Read the lesson routing: the `## Lesson routing` section of the knowledge profile,
    `hippocampus/profile.md` under `$XDG_CONFIG_HOME` (default `~/.config`).
    From its **Produced surfaces** block, find the resolved source's entry and
-   each produced surface path with its regeneration command. A source with
-   no entry produces no surfaces; an explicit empty list means the same. Do not
-   ask about outputs in either case. Use the package's
+   each produced surface path with its regeneration command or automatic
+   regeneration. A source with no entry or an empty list produces nothing; do not
+   ask about outputs then, nor for automatic regeneration: name that step in the
+   review and run nothing. Use the package's
    `scripts/compose_rules.py surfaces --source <path>` (optional `--profile <file>`)
    for the canonical mapping; malformed entries are errors.
    If handed a generated surface, trace it to its owning source through that mapping
    or ask the user; never edit a generated surface. Review the source only, never
    each generated copy separately. Every finding names its source file and lines.
-6. Establish each surface's applicable limits from its tool reference. Predict or
-   render in isolation the content each surface would contain after the source edit
+6. Establish each surface's applicable limits from its tool reference, automatic
+   ones included. Predict or render in isolation the content each surface would contain after the source edit
    (including aggregation with other sources), then measure that content. Do not
    pretend that measuring another tool's installed files establishes its loaded set.
    Apply only a change set whose preview keeps every produced surface within its
    own limits. If the generator cannot be safely previewed, ask how to verify its output and
    hold edits requiring that evidence. Name the regeneration step; do not run an
    unknown regeneration command against live configuration without authorization.
-   After a source edit, regenerate the listed surfaces within the authorized scope.
+   After a source edit, regenerate the surfaces with a regeneration command within
+   the authorized scope; an automatic one regenerates by its declared step.
    For rule targets run `python3 scripts/compose_rules.py refresh --config <targets.json>`,
    then `python3 scripts/compose_rules.py check --config <targets.json>`; drift is an
    error, and check writes nothing.
@@ -171,8 +173,15 @@ Preserve existing uncommitted edits. Do not use a whole-file restore, git checko
 reset, or stash. This skill **never commits** or pushes; leave persistence to the
 checklist or user. With no findings, change nothing, including no review marker.
 
+Three principles: add no pointer from the target into another repository or
+package; keep headings other files cite by name; keep extracted material inside
+the target's own directory, such as its `references/` folder.
+
 For replacements, use `scripts/harness.py edit <request.json> <journal.json>`.
-The request has `path`, `before`, `after`, and `mode` (`interactive` or `unattended`).
+The request has `path`, `before`, `after`, `mode` (`interactive` or `unattended`),
+and for an extraction `destination` (the new subfile; a relative path resolves from
+the target's directory). `edit` checks the principles:
+a breaking change is not applied, exits 1 and returns `findings` for the user.
 The helper resolves symlinks, rejects ambiguous matches, and journals its own lines.
 Include context around deletions/insertions so both before and after are nonempty.
 Keep requests and the journal in session-local temporary storage, never in the
@@ -181,7 +190,8 @@ review is finished. For a new subfile record its creation separately; delete it 
 rejection only if it is still exactly the content you created, otherwise ask.
 
 Show a per-change summary, **not the full diff**: number, source file, what changed,
-why, and before/after sizes against all applicable limits, plus regeneration steps.
+why, before/after sizes against all applicable limits, regeneration steps, and
+"principles checked" for each change `edit` applied.
 The user can open the diff in their editor. Ask which numbers to reject; rejection
 of change N uses `scripts/harness.py revert <journal.json> N`, by its **own lines only**.
 If later edits changed those lines or make the match ambiguous, stop and ask for

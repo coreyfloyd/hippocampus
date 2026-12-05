@@ -11,6 +11,7 @@ import hashlib
 from difflib import SequenceMatcher
 import unicodedata
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -711,19 +712,99 @@ def dirty_repositories(paths):
     return sorted(repos)
 
 
-def edit(path,before,after,journal,mode='interactive'):
+PRINCIPLES=('no new pointer into another repository or package','headings other files cite are kept',
+            'extracted material stays inside the target directory')
+POINTER=re.compile(r'`([^`\s]+)`|\]\(([^)\s]+)\)')
+HEADING=re.compile(r'^#{1,6}[ \t]+(.+?)[ \t#]*$',re.M)
+
+
+def home(source):
+    """The target's repository, or its own directory outside git."""
+    root=subprocess.run(['git','-C',str(source.parent),'rev-parse','--show-toplevel'],capture_output=True,text=True)
+    return Path(root.stdout.strip()).resolve() if root.returncode==0 else source.parent
+
+
+def local(raw,base):
+    """A path as written, made absolute from base without following symlinks."""
+    return Path(os.path.abspath(base/Path(raw).expanduser()))
+
+
+def pointers(text,base):
+    """Local paths named in backticks or link targets; placeholders and URLs are skipped."""
+    found=set()
+    for match in POINTER.finditer(text):
+        raw=(match[1] or match[2]).split('#')[0]
+        if '/' not in raw or '://' in raw or any(c in raw for c in '<>${}*'):continue
+        found.add(local(raw,base))
+    return found
+
+
+PACKAGE=('package.json','pyproject.toml','Cargo.toml','go.mod','.claude-plugin','.codex-plugin')
+
+
+def owner(path):
+    """The repository or package holding path, or None for a plain location such as a scratch folder or a config file."""
+    folder=next((p for p in (path,*path.parents) if p.is_dir()),None)
+    if folder is None:return None
+    root=subprocess.run(['git','-C',str(folder),'rev-parse','--show-toplevel'],capture_output=True,text=True)
+    if root.returncode==0:return Path(root.stdout.strip()).resolve()
+    return next((p for p in (folder,*folder.parents) if any((p/name).exists() for name in PACKAGE)),None)
+
+
+def citing_files(source,root):
+    """Other text files of the target's repository (or directory, outside git) that may cite its headings."""
+    listed=subprocess.run(['git','-C',str(root),'ls-files','-z'],capture_output=True,text=True)
+    paths=[root/name for name in listed.stdout.split('\0') if name] if listed.returncode==0 else list(root.iterdir())
+    for path in paths:
+        try:
+            if path.resolve()==source or not path.is_file() or path.stat().st_size>1_000_000:continue
+            yield path,path.read_text(encoding='utf-8')
+        except (OSError,UnicodeDecodeError):continue
+
+
+def cited(heading,text):
+    """Whether text cites a heading by name: its anchor, a § reference, or the name quoted."""
+    slug=re.sub(r'[^\w\- ]','',heading.lower()).replace(' ','-')
+    return bool(re.search('#'+re.escape(slug)+r'(?![\w-])',text)) or any(
+        form.format(heading) in text for form in ('§{}','§ {}','"{}"','“{}”','`{}`'))
+
+
+def principle_findings(source,current,updated,destination=None):
+    """Changes that break a slim principle; each is a finding for the user, never applied."""
+    findings=[];root=home(source)
+    for path in sorted(pointers(updated,source.parent)-pointers(current,source.parent)):
+        other=None if path.is_relative_to(root) else owner(path)
+        if other not in (None,root):
+            findings.append(dict(principle=PRINCIPLES[0],detail=f'new pointer to {path}, inside {other}'))
+    removed=sorted({m[1] for m in HEADING.finditer(current)}-{m[1] for m in HEADING.finditer(updated)})
+    if removed:
+        for path,text in citing_files(source,root):
+            for heading in removed:
+                if cited(heading,text):
+                    findings.append(dict(principle=PRINCIPLES[1],detail=f'{path} cites removed heading "{heading}"'))
+    if destination is not None:
+        moved=(source.parent/Path(destination).expanduser()).resolve()
+        if not moved.is_relative_to(source.parent):
+            findings.append(dict(principle=PRINCIPLES[2],detail=f'{moved} is outside {source.parent}'))
+    return findings
+
+
+def edit(path,before,after,journal,mode='interactive',destination=None):
     if mode!='interactive':
         return dict(changed=False,needs_user=True,message='slim-harness needs the user present; edited nothing')
     source=Path(path).expanduser().resolve(strict=True);current=source.read_bytes().decode('utf-8')
     if before==after:return dict(changed=False,source=str(source),dirty_repositories=[])
     updated=replacement(current,before,after)
+    findings=principle_findings(source,current,updated,destination)
+    if findings:return dict(changed=False,source=str(source),findings=findings,dirty_repositories=[])
     journal=Path(journal).resolve()
     if journal==source:raise ValueError('journal overlaps source')
     old=journal.read_bytes().decode('utf-8') if journal.exists() else None
     records=json.loads(old) if old is not None else []
     record=dict(number=len(records)+1,source=str(source),before=before,after=after,reverted=False)
     publish({journal:(old,json.dumps(records+[record],indent=2)+'\n'),source:(current,updated)})
-    return dict(changed=True,source=str(source),number=record['number'],dirty_repositories=dirty_repositories([source]))
+    return dict(changed=True,source=str(source),number=record['number'],principles_checked=list(PRINCIPLES),
+                dirty_repositories=dirty_repositories([source]))
 
 
 def revert(journal,number):
@@ -768,7 +849,7 @@ def main():
         elif args.operation=='asks':result=pending_asks(args.journal)
         elif args.operation=='ask-delivered':result=ask_delivered(args.journal,args.number,json.loads(args.receipt.read_text()))
         else:result=revert(args.journal,args.number)
-        print(json.dumps(result,indent=2));return 0
+        print(json.dumps(result,indent=2));return 1 if result.get('findings') else 0
     except (OSError,ValueError,KeyError,StopIteration) as error:
         print(str(error),file=sys.stderr);return 2
 

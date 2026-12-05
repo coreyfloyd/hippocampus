@@ -442,3 +442,20 @@ def test_edit_extraction_revert_and_rollback_keep_file_mode(tool, tmp_path):
     finally:
         m._atomic.restore_file = restore
     assert target.read_text() == original and mode() == 0o640
+
+
+def test_edit_reports_principle_breaks_instead_of_applying(tmp_path):
+    m=helper();skill=tmp_path/'skill';skill.mkdir();target=skill/'SKILL.md'
+    original='# Skill\n\n## Cited part\n\nKeep this.\n';target.write_text(original)
+    (skill/'other.md').write_text('See §Cited part.\n');journal=tmp_path/'changes.json'
+    package=tmp_path/'package';package.mkdir();(package/'pyproject.toml').write_text('')
+    outside=m.edit(target,'Keep this.','Read `../package/notes.md`.',journal)
+    renamed=m.edit(target,'## Cited part','## Renamed part',journal)
+    moved=m.edit(target,'Keep this.','Read `references/x.md`.',journal,destination='../x.md')
+    for result,principle in ((outside,0),(renamed,1),(moved,2)):
+        assert result['changed'] is False and result['findings'][0]['principle']==m.PRINCIPLES[principle]
+    assert target.read_text()==original and not journal.exists()
+    plain=m.edit(target,'Keep this.','Keep this; log to `/dev/null` or `'+str(tmp_path/'plain/notes.md')+'`.',journal)
+    assert plain['changed'] and not plain.get('findings')
+    applied=m.edit(target,'Keep this; log','Read `references/x.md`; log',journal,destination='references/x.md')
+    assert applied['changed'] and applied['principles_checked']==list(m.PRINCIPLES)

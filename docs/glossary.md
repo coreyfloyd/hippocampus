@@ -109,8 +109,14 @@ _Avoid_: configuration (shared settings are separate from checklist profiles)
 The existing `~/.config/hippocampus/profile.md` file that configures the knowledge root and knowledge workflows. Its format and free-form policy body are preserved. It is the one owner of policy: the auto-apply setting and the lesson routing. Checklist bindings stay in the checklist profile; runtime settings stay in the configuration.
 
 **Lesson routing**:
-The `## Lesson routing` section of the knowledge profile: where lessons go (it replaces the default routing table when present), memory policy, produced surfaces with their regeneration commands, `lesson-policy`, lesson pull-request repositories and command, and proposal destinations. Set-up moves a retired standalone routing file into it only with the user's approval.
+The `## Lesson routing` section of the knowledge profile: where lessons go (it replaces the default routing table when present), memory policy, produced surfaces with their regeneration commands or automatic regeneration, `lesson-policy`, lesson pull-request repositories and command, and proposal destinations. Set-up moves a retired standalone routing file into it only with the user's approval.
 _Avoid_: routing file
+
+**Automatic regeneration**:
+An optional declaration on a produced surface in the lesson routing, naming the step that already regenerates it (a hook, a sync job). slim-harness and improve-harness name that step in the review instead of asking about the surface or running a regeneration command; the surface's limits are still checked.
+
+**Slim principles**:
+The three rules `harness.py edit` checks before applying a slim change: no new pointer from the target into another repository or package, headings other files cite by name are kept, and extracted material stays inside the target's own directory. A change that breaks one is returned as a finding for the user and never applied.
 
 **Knowledge root**:
 The configured root containing retained sources in `raw/`, research artifacts in `output/`, operating records in `docs/`, and a compiled `wiki/`.
