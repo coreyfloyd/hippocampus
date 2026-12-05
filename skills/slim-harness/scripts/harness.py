@@ -11,6 +11,7 @@ import hashlib
 from difflib import SequenceMatcher
 import unicodedata
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -723,15 +724,31 @@ def home(source):
     return Path(root.stdout.strip()).resolve() if root.returncode==0 else source.parent
 
 
+def local(raw,base):
+    """A path as written, made absolute from base without following symlinks."""
+    return Path(os.path.abspath(base/Path(raw).expanduser()))
+
+
 def pointers(text,base):
-    """Resolved local paths named in backticks or link targets; placeholders and URLs are skipped."""
+    """Local paths named in backticks or link targets; placeholders and URLs are skipped."""
     found=set()
     for match in POINTER.finditer(text):
         raw=(match[1] or match[2]).split('#')[0]
         if '/' not in raw or '://' in raw or any(c in raw for c in '<>${}*'):continue
-        path=Path(raw).expanduser()
-        found.add((path if path.is_absolute() else base/path).resolve())
+        found.add(local(raw,base))
     return found
+
+
+PACKAGE=('package.json','pyproject.toml','Cargo.toml','go.mod','.claude-plugin','.codex-plugin')
+
+
+def owner(path):
+    """The repository or package holding path, or None for a plain location such as /tmp or a config file."""
+    folder=next((p for p in (path,*path.parents) if p.is_dir()),None)
+    if folder is None:return None
+    root=subprocess.run(['git','-C',str(folder),'rev-parse','--show-toplevel'],capture_output=True,text=True)
+    if root.returncode==0:return Path(root.stdout.strip()).resolve()
+    return next((p for p in (folder,*folder.parents) if any((p/name).exists() for name in PACKAGE)),None)
 
 
 def citing_files(source,root):
@@ -756,8 +773,9 @@ def principle_findings(source,current,updated,destination=None):
     """Changes that break a slim principle; each is a finding for the user, never applied."""
     findings=[];root=home(source)
     for path in sorted(pointers(updated,source.parent)-pointers(current,source.parent)):
-        if not path.is_relative_to(root):
-            findings.append(dict(principle=PRINCIPLES[0],detail=f'new pointer to {path}, outside {root}'))
+        other=None if path.is_relative_to(root) else owner(path)
+        if other not in (None,root):
+            findings.append(dict(principle=PRINCIPLES[0],detail=f'new pointer to {path}, inside {other}'))
     removed=sorted({m[1] for m in HEADING.finditer(current)}-{m[1] for m in HEADING.finditer(updated)})
     if removed:
         for path,text in citing_files(source,root):
@@ -765,7 +783,7 @@ def principle_findings(source,current,updated,destination=None):
                 if cited(heading,text):
                     findings.append(dict(principle=PRINCIPLES[1],detail=f'{path} cites removed heading "{heading}"'))
     if destination is not None:
-        moved=Path(destination).expanduser().resolve()
+        moved=(source.parent/Path(destination).expanduser()).resolve()
         if not moved.is_relative_to(source.parent):
             findings.append(dict(principle=PRINCIPLES[2],detail=f'{moved} is outside {source.parent}'))
     return findings

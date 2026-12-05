@@ -74,8 +74,5 @@ default-behavior test; inspect the Claude Code enforcement entries.
 
 ## Slim principles
 
-The three slim principles (no new pointer into another repository or package,
-cited headings kept, extracted material inside the target's directory) and
-`harness.py edit`'s checks of them are the same in both tools. A Claude Code
-destination for extracted material, such as a `.claude/rules/` file, must still
-sit inside the target's own directory; otherwise report it as a finding.
+The slim principles in SKILL.md apply unchanged. A Claude Code extraction target such as
+a `.claude/rules/` file must still sit inside the target's own directory.

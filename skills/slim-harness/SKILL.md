@@ -47,15 +47,16 @@ user presence; no schedule is installed.
    If handed a generated surface, trace it to its owning source through that mapping
    or ask the user; never edit a generated surface. Review the source only, never
    each generated copy separately. Every finding names its source file and lines.
-6. For each surface with a regeneration command, establish its limits from its
-   tool reference. Predict or render in isolation the content each surface would contain after the source edit
+6. Establish each surface's applicable limits from its tool reference, automatic
+   ones included. Predict or render in isolation the content each surface would contain after the source edit
    (including aggregation with other sources), then measure that content. Do not
    pretend that measuring another tool's installed files establishes its loaded set.
    Apply only a change set whose preview keeps every produced surface within its
    own limits. If the generator cannot be safely previewed, ask how to verify its output and
    hold edits requiring that evidence. Name the regeneration step; do not run an
    unknown regeneration command against live configuration without authorization.
-   After a source edit, regenerate the listed surfaces within the authorized scope.
+   After a source edit, regenerate the surfaces with a regeneration command within
+   the authorized scope; an automatic one regenerates by its declared step.
    For rule targets run `python3 scripts/compose_rules.py refresh --config <targets.json>`,
    then `python3 scripts/compose_rules.py check --config <targets.json>`; drift is an
    error, and check writes nothing.
@@ -178,7 +179,8 @@ the target's own directory, such as its `references/` folder.
 
 For replacements, use `scripts/harness.py edit <request.json> <journal.json>`.
 The request has `path`, `before`, `after`, `mode` (`interactive` or `unattended`),
-and for an extraction `destination` (the new subfile). `edit` checks the principles:
+and for an extraction `destination` (the new subfile; a relative path resolves from
+the target's directory). `edit` checks the principles:
 a breaking change is not applied, exits 1 and returns `findings` for the user.
 The helper resolves symlinks, rejects ambiguous matches, and journals its own lines.
 Include context around deletions/insertions so both before and after are nonempty.
