@@ -181,6 +181,14 @@ Produced surfaces:
         self.assertTrue(all(row["regeneration command"] for row in mapping["surfaces"]))
         self.assertFalse(self.codex.exists())  # Lookup never runs the declared command.
 
+    def test_automatic_regeneration_is_read_and_exclusive_with_a_command(self):
+        entry = "Produced surfaces:\n  rules.md:\n    - path: targets/codex.md\n      automatic regeneration: \"sync job\"\n"
+        result = self.surfaces(self.base / "rules.md", self.profile(entry))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["surfaces"][0]["automatic regeneration"], "sync job")
+        both = self.surfaces(self.base / "rules.md", self.profile(entry + '      regeneration command: "make"\n'))
+        self.assertEqual(both.returncode, 1, both.stdout)
+
     def test_profile_discovery_and_path_aliases(self):
         profile = self.profile('Produced surfaces:\n  "$RULE_SOURCE":\n    - path: "../targets/codex.md"\n'
                                '      regeneration command: "compose rules"\n', self.base / "hippocampus" / "profile.md")

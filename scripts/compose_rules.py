@@ -299,6 +299,9 @@ def resolved_routing_path(value: str, directory: pathlib.Path) -> pathlib.Path:
 
 
 SURFACE_SOURCE = re.compile(r"  (.+):(?: *(\[\]))? *")
+# `automatic regeneration` names the step that already regenerates a surface; nothing is asked or run.
+REGENERATION_KEYS = ("regeneration command", "automatic regeneration")
+REGENERATION = tuple(f"      {key}:" for key in REGENERATION_KEYS)
 
 
 def parse_surfaces(lines: list[str], directory: pathlib.Path, label: str) -> dict[pathlib.Path, list[dict[str, str]]]:
@@ -337,16 +340,17 @@ def parse_surfaces(lines: list[str], directory: pathlib.Path, label: str) -> dic
         elif line.startswith("    - path:") and source is not None and not empty:
             surface = {"path": str(resolved_routing_path(routing_scalar(line[11:]), directory))}
             mapping[source].append(surface)
-        elif line.startswith("      regeneration command:") and surface is not None:
-            if "regeneration command" in surface:
-                fail("routing: duplicate regeneration command")
-            surface["regeneration command"] = routing_scalar(line.split(":", 1)[1])
+        elif line.startswith(REGENERATION) and surface is not None:
+            if any(key in surface for key in REGENERATION_KEYS):
+                fail("routing: a produced surface takes one regeneration command or automatic regeneration")
+            key, value = line.strip().split(":", 1)
+            surface[key] = routing_scalar(value)
         else:
             fail(f"routing {label}: invalid Produced surfaces entry: {line.strip()}")
     for source, surfaces in mapping.items():
         for surface in surfaces:
-            if "regeneration command" not in surface:
-                fail(f"routing: missing regeneration command for {source}: {surface['path']}")
+            if not any(key in surface for key in REGENERATION_KEYS):
+                fail(f"routing: missing regeneration command or automatic regeneration for {source}: {surface['path']}")
     return mapping
 
 

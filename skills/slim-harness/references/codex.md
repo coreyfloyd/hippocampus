@@ -82,3 +82,11 @@ report unavailable prompt/style coverage. Inspect Codex enforcement entries.
 The Anthropic sources above motivate this shared review policy; they describe
 Claude behavior, not evidence of Codex defaults. Use current Codex prompt text
 to support a Codex default-behavior finding.
+
+## Slim principles
+
+The three slim principles (no new pointer into another repository or package,
+cited headings kept, extracted material inside the target's directory) and
+`harness.py edit`'s checks of them are the same in both tools. A Codex
+destination for extracted material, such as a nested AGENTS.md, must still sit
+inside the target's own directory; otherwise report it as a finding.
