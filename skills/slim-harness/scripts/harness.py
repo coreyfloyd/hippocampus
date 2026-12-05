@@ -743,7 +743,7 @@ PACKAGE=('package.json','pyproject.toml','Cargo.toml','go.mod','.claude-plugin',
 
 
 def owner(path):
-    """The repository or package holding path, or None for a plain location such as /tmp or a config file."""
+    """The repository or package holding path, or None for a plain location such as a scratch folder or a config file."""
     folder=next((p for p in (path,*path.parents) if p.is_dir()),None)
     if folder is None:return None
     root=subprocess.run(['git','-C',str(folder),'rev-parse','--show-toplevel'],capture_output=True,text=True)
