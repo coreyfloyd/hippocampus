@@ -1,33 +1,41 @@
-# Release candidate: 0.16.7
+# Release candidate: 0.16.8
 
 ## Scope
 
-Package the one change merged since 0.16.6: settling inherited items when a session resumes, with a carry-limit warning as backstop ([hippocampus#303](https://github.com/coreyfloyd/hippocampus/issues/303), from the investigation of [hippocampus#302](https://github.com/coreyfloyd/hippocampus/issues/302), through [PR340](https://github.com/coreyfloyd/hippocampus/pull/340)). This preparation changes package version metadata, this release record and one README sentence.
+Package the nine changes merged since 0.16.7: a research report format that compares its sources and lays out direction forks ([hippocampus#346](https://github.com/coreyfloyd/hippocampus/issues/346) through [PR347](https://github.com/coreyfloyd/hippocampus/pull/347), [hippocampus#348](https://github.com/coreyfloyd/hippocampus/issues/348) through [PR349](https://github.com/coreyfloyd/hippocampus/pull/349)), a slimmer improve-harness skill ([hippocampus#309](https://github.com/coreyfloyd/hippocampus/issues/309) through [PR345](https://github.com/coreyfloyd/hippocampus/pull/345)), and six fixes to session and slim mechanics ([hippocampus#350](https://github.com/coreyfloyd/hippocampus/issues/350) through [PR352](https://github.com/coreyfloyd/hippocampus/pull/352), [hippocampus#351](https://github.com/coreyfloyd/hippocampus/issues/351) through [PR353](https://github.com/coreyfloyd/hippocampus/pull/353), [hippocampus#354](https://github.com/coreyfloyd/hippocampus/issues/354) through [PR355](https://github.com/coreyfloyd/hippocampus/pull/355), [hippocampus#163](https://github.com/coreyfloyd/hippocampus/issues/163) through [PR356](https://github.com/coreyfloyd/hippocampus/pull/356), [hippocampus#357](https://github.com/coreyfloyd/hippocampus/issues/357) through [PR358](https://github.com/coreyfloyd/hippocampus/pull/358), [hippocampus#359](https://github.com/coreyfloyd/hippocampus/issues/359) through [PR360](https://github.com/coreyfloyd/hippocampus/pull/360)). This preparation changes package version metadata, this release record and two README sentences.
 
 This is a patch release. It does not announce the Public launch milestone.
 
 ## Included
 
-- A new setting, `pickup.filing`, default off and independent of the sweep's mode. When it is on, pickup still leaves out inherited items that are settled or recorded, and reports the rest in `inherited_to_file` with their count. The pickup skill, in Claude Code and Codex, then runs the existing durable checkpoint right after the briefing, with filing rows for the items the agent judges.
-- `checkpoint --durable` files only items that have a filing row and names the rest in `carried_without_row`. An item without a row, or one that fails to file, stays carried once, unchanged, so a large backlog drains over several pickups and nothing is dropped. With filing on but a missing prerequisite (no valid checklist user profile, no record writes, or no ask owner for ask-bound rows), pickup prints one line naming it and carries everything.
-- A carry-limit warning (`carry_limit`, default 300, `false` for off). Checkpoint prints the carry size, own and inherited, when a written handoff carries more open loops than the limit; pickup adds a briefing line with the inherited count and the number of earlier sessions; lint reports one warning and still exits 0. Settled items do not count. The warning reports only; it never drops, files or refuses anything.
+- Research reports gain an Agreement, Disagreement and Gaps section before How to Absorb: where the sources agree, each question they split on with every source's position marked evidence or opinion, and what no source answered. The old Evidence Gaps section becomes its Gaps part. Every absorption item names the side it takes in a Direction row; the side not taken stays inline as a rejected direction.
+- When a disagreement changes which absorption items are worth doing, How to Absorb opens with Direction forks: each path's stance, its sources, the items it brings and drops, and a recommended path. Choosing a path approves its items and discards the others.
+- A wiki addition on a question where the reader holds a side carries that stance; `wiki-compile` records it in an optional `## Position` section, attributed to the reader and dated, beside the other side's sources.
+- The absorb helper gains `check-research`, which lists missing or out-of-order sections, items without a Direction row, and misplaced or incomplete forks. Absorb sends findings on an unapproved plan back to its producer; a plan approved before a rule existed runs as approved, with the findings reported.
+- The improve-harness skill moves five situational sections (memory policy, produced surfaces, size and duplicate passes, auto-apply, unattended output) into reference files, bringing its body under the 20,000-byte limit. Behaviour is unchanged.
+- The shared atomic writer keeps the replaced file's mode, so slim edits, extraction, revert and publish rollback no longer turn a `0644` instruction file into `0600`.
+- `slim ask-delivered` accepts only a nonempty JSON object or token string as a command-only receipt; `null`, `false`, numbers, empty text and `{}` are refused and the ask stays undelivered.
+- Pickup names Claude Code project folders the way Claude Code does (every character that is not a letter or digit becomes `-`), so `pickup --prune` no longer archives a live handoff from a working directory containing `_` or a space.
+- `pickup --prune` never archives a handoff that still holds open loops or uncommitted files; it stays in the live store for the sweep.
+- `deliver-lessons` writes the delivered mark only after the pull-request command prints its reference, so a failed command no longer leaves a lesson reported as saved and pushed.
+- The ledger hook credits a HEAD move to a session only when that session's command made a commit, so a shared checkout or a move between linked worktrees no longer blocks another session's stop with `HANDOFF STALE`.
 
 ## Migration
 
-None. Nothing about filing changes until a deployment turns `pickup.filing` on in its own configuration; with it off, pickup writes the same ledger rows and handoff as 0.16.6. The only new output without it is the carry-limit line, printed when a handoff carries more than 300 unsettled items.
+None required. Research reports written before this release lack the new section and Direction rows; `check-research` lists what they lack, and absorb still runs a plan approved before the rule existed. Wiki pages gain `## Position` only when an approved row carries a stance.
 
 ## Compatibility and operational boundaries
 
-Claude Code and Codex use the same code and pickup instructions. Handoff, ledger and profile formats are unchanged; the configuration gains two optional keys, `pickup` and `carry_limit`. There is no second filing path: pickup filing uses the durable checkpoint's record writes, ask binding and settlement. A failing filing pass never blocks pickup or a stop: pickup has already exited 0, and the durable checkpoint writes its handoff and exits 1 with the unfiled items kept.
+Claude Code and Codex use the same skills, helper and hooks. Handoff, ledger and profile formats are unchanged. The research artifact contract adds one required section and one per-item row; the wiki contract adds one optional section. Prune now keeps more handoffs than before (those with open items); nothing it kept before is archived now.
 
 ## Verification and publication state
 
-The change passed CI on Ubuntu and macOS at its exact head before merge. The runbook checks were run against the preparation commit in an isolated home; results are in the release-session evidence.
+Each change passed CI on its pull request before merge. The runbook checks were run against the preparation commit in an isolated home; results are in the release-session evidence.
 
 Not yet signed, tagged or published. The release operation records the exact commit, the immutable unsigned asset digests and the maintainer's SIGN before publication.
 
 ## Release-note draft
 
-Hippocampus 0.16.7 lets a resumed session settle the open items it inherited. Turn on `pickup.filing` and pickup lists the inherited items still unsettled; the agent files the ones it judges through a durable checkpoint right after the briefing, and the rest stay carried for a later pickup, so a long resumed chain stops growing without losing anything. Filing is off by default, and with it off pickup behaves as in 0.16.6.
+Hippocampus 0.16.8 makes research reports compare their sources. A new Agreement, Disagreement and Gaps section, before How to Absorb, shows where sources agree, where they split and on what basis, and what none of them answered. Each proposed outcome names the side it takes. When a disagreement changes which outcomes are worth doing, the report lays out each direction with its outcomes and a recommendation, and the side you choose is recorded, attributed to you, in the wiki page it updates. `absorb`'s helper gains `check-research` to list what a report lacks.
 
-Checkpoint, pickup and lint also report a handoff that carries more open loops than the carry limit (`carry_limit`, default 300). Claude Code and Codex share this behaviour. This patch changes no handoff, ledger or profile format and does not announce the Public launch.
+This patch also fixes session and slim mechanics: pickup prune no longer archives live handoffs or handoffs with open items, lesson delivery no longer reports a lesson pushed before its pull request opens, the ledger no longer credits another session's commit, the atomic writer keeps file modes, and slim refuses empty receipts. Claude Code and Codex share these changes. This patch changes no handoff, ledger or profile format and does not announce the Public launch.
