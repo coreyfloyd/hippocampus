@@ -129,7 +129,7 @@ any wikilink-aware client works.
 already have with `research-sources`. Both start by settling the **question**:
 what you want to understand or decide, the scope, and the evidence needed. Both
 produce an **answer** in a research report, with citations, a source
-assessment and open gaps.
+assessment, where the sources agree and disagree, and open gaps.
 
 All research skills assess source dates, applicable versions and supersession
 before synthesis. They retain useful older evidence, identify claims replaced
@@ -141,7 +141,9 @@ sources you selected and cites them. That keeps the synthesis tied to what your
 sources say rather than to a model's training data. Citations still need
 checking, and the report says how far to trust each claim.
 
-The report ends in proposed outcomes. Review them, then run `absorb` for the
+The report ends in proposed outcomes, each naming the side of a disagreement
+it takes; when a disagreement changes which outcomes are worth doing, the
+report lays out each direction with a recommendation. Review them, then run `absorb` for the
 approved **action**: update people and documents, file follow-up work, and
 compile selected evidence into the wiki through `wiki-compile`. You can
 decline any single proposal. Once every approved route is done or declined,
