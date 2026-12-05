@@ -129,7 +129,7 @@ and bound record produce those inputs, rather than the package.
 The outlines follow the engines where wording elsewhere is narrower or broader:
 
 - `INTERFACE.md` section 2 describes `config-get` as printing one value, while
-  listing object-valued `cycle_sessions` and `unattended` settings. The command
+  listing the object-valued `unattended` setting. The command
   handles strings, lists of strings, and positive integer `prune_days`; an object
   goes through `config_string` and is refused. The example uses a string setting.
 - The glossary's Profile entry describes configuration as one value naming
