@@ -274,14 +274,32 @@ def apply(handoff: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], module:
     return result
 
 
+
 # The files the knowledge step refreshes after the knowledge root changed: the session cache
 # (absent from a released wiki-disabled profile) and the operation log.
 REFRESH_FILES = ("hot_file", "operation_log_file")
 
 
+def _counts(relative: Path) -> bool:
+    """A change worth a refresh: not in a hidden folder or file, and not an editor's temporary file.
+    Generated files (indexes, catalogs) are written only with the change that caused them, so they
+    never decide a refresh alone and need no exclusion."""
+    name = relative.name
+    return (not any(part.startswith(".") for part in relative.parts)
+            and not name.endswith("~") and not name.startswith("~$"))
+
+
+def _mtime(path: Path) -> int | None:
+    try:
+        return int(path.stat().st_mtime)
+    except OSError:
+        return None
+
+
 def _git_changes(root: Path, since: int, module: Any) -> dict[Path, int]:
     """Files under a Git knowledge root this session changed: commits since it started, and
-    uncommitted files written since then."""
+    uncommitted files written since then. A committed file that still exists is timed by its
+    file time, so committing a change after the refresh is not a new change."""
     top = module._run_git(str(root), "rev-parse", "--show-toplevel")
     if top is None:
         return {}
@@ -296,28 +314,40 @@ def _git_changes(root: Path, since: int, module: Any) -> dict[Path, int]:
             stamp = int(line.split()[1])
         elif line.strip():
             path = top_path / line
-            changes[path] = max(changes.get(path, 0), stamp)
+            # A deleted file has no file time; its commit's time stands in.
+            changes[path] = max(changes.get(path, 0), _mtime(path) or stamp)
     dirty = module._dirty_paths(str(top_path))
     if dirty is None:
         raise ValueError(f"knowledge-refresh: cannot read the Git status of {root}")
     for candidate, _ in dirty:
         # shortcut: an uncommitted deletion has no time, so only a commit or the ledger counts it.
-        if os.path.isfile(candidate) and int(os.path.getmtime(candidate)) >= since:
-            path = Path(candidate)
-            changes[path] = max(changes.get(path, 0), int(os.path.getmtime(candidate)))
+        stamp_now = _mtime(Path(candidate))
+        if stamp_now is not None:
+            changes[Path(candidate)] = max(changes.get(Path(candidate), 0), stamp_now)
     return changes
 
 
-def _walk_changes(root: Path, since: int) -> dict[Path, int]:
-    """Files under a knowledge root outside Git written since the session started.
-    shortcut: any writer counts, including another session or a sync tool; hidden folders are skipped."""
+def _walk_changes(root: Path) -> dict[Path, int]:
+    """Every file under a knowledge root outside Git with its file time, hidden folders pruned.
+    shortcut: any writer counts, including another session or a sync tool."""
     changes: dict[Path, int] = {}
-    for folder, names, files in os.walk(root):
-        names[:] = [name for name in names if not name.startswith(".")]
-        for name in files:
-            path = Path(folder) / name
-            if not name.startswith(".") and int(path.stat().st_mtime) >= since:
-                changes[path] = int(path.stat().st_mtime)
+    folders = [root]
+    while folders:
+        try:
+            entries = list(os.scandir(folders.pop()))
+        except OSError:
+            continue
+        for entry in entries:
+            if entry.name.startswith("."):
+                continue
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    folders.append(Path(entry.path))
+                elif entry.is_file():
+                    changes[Path(entry.path)] = int(entry.stat().st_mtime)
+            except OSError:
+                # Deleted mid-walk, or a broken link: nothing to time.
+                continue
     return changes
 
 
@@ -325,12 +355,15 @@ def refresh_state(module: Any, session_id: str, profile: Path) -> dict[str, Any]
     """Whether the checklist's knowledge step must rewrite the session cache and append an
     operation log entry: `needed` when the knowledge root changed this session after the last
     write of either file, `done` when both were written after the latest change (a compile
-    did it), `none` with no change, `not configured` with no knowledge profile.
+    did it), `none` with no change or nothing to refresh, `not configured` with no knowledge
+    profile. Only an interactive session refreshes; a sweep or scheduled session is refused.
 
     Changes are the files this session's ledger records under the root, plus the root's Git
     commits and uncommitted files since the session's first ledger row, or, outside Git, the
     files written since then. The two refreshed files themselves never count as a change.
     """
+    if not module.is_interactive({}):
+        raise ValueError("knowledge-refresh: only an interactive session refreshes the session cache and operation log")
     if not session_id:
         raise ValueError("knowledge-refresh requires a session id")
     if not profile.is_file():
@@ -351,20 +384,23 @@ def refresh_state(module: Any, session_id: str, profile: Path) -> dict[str, Any]
                 raise ValueError(f"knowledge-refresh: the profile's {key} ({values[key]}) is outside the knowledge root")
             targets[key] = path
     changes = (_git_changes(root, since, module) if module._run_git(str(root), "rev-parse", "--show-toplevel")
-               else _walk_changes(root, since))
+               else _walk_changes(root))
     for row in rows:
         if row.get("kind") == "file" and row.get("path") and row.get("ts"):
             path = Path(row["path"])
             stamp = int(datetime.fromisoformat(row["ts"].replace("Z", "+00:00")).timestamp())
             changes[path] = max(changes.get(path, 0), stamp)
     changes = {path: stamp for path, stamp in changes.items()
-               if root in path.parents and path not in targets.values()}
+               if stamp >= since and root in path.parents and path not in targets.values()
+               and _counts(path.relative_to(root))}
     result: dict[str, Any] = {"knowledge_root": str(root),
                               "files": {key: str(path.relative_to(root)) for key, path in targets.items()},
                               "changed": sorted(str(path.relative_to(root)) for path in changes)}
+    if not targets:
+        return {"refresh": "none", "reason": "the knowledge profile names no session cache or operation log", **result}
     if not changes:
         return {"refresh": "none", **result}
     latest = max(changes.values())
     # Whole seconds: a compile writes its articles and the two files within moments of each other.
-    stale = [key for key, path in targets.items() if not path.is_file() or int(path.stat().st_mtime) < latest]
+    stale = [key for key, path in targets.items() if (_mtime(path) or 0) < latest]
     return {"refresh": "needed" if stale else "done", "stale": stale, **result}

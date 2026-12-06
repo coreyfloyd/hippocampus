@@ -1,4 +1,5 @@
 """The checklist's knowledge step refreshes the session cache and operation log after a knowledge-root change."""
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -141,3 +142,64 @@ def test_files_the_session_recorded_count_even_when_deleted(tmp_path, tool):
     assert recorded.returncode == 0, recorded.stderr
     path.unlink()
     assert refresh(wrap)['changed'] == ['wiki/scratch.md']
+
+
+def test_a_commit_after_the_refresh_is_not_a_new_change(tmp_path, tool):
+    wrap = KnowledgeWrap(tmp_path, tool)
+    git_root(wrap)
+    wrap.plan()
+    wrap.write('wiki/edited.md')
+    follow(wrap, refresh(wrap))
+    later = wrap.root / 'docs/log.md'
+    stamp = later.stat().st_mtime + 5
+    os.utime(wrap.root / 'wiki/hot.md', (stamp, stamp))
+    os.utime(later, (stamp, stamp))
+    git(wrap.root, 'add', '.')
+    subprocess.run(['git', 'commit', '-qm', 'persist'], cwd=wrap.root, check=True,
+                   env={**os.environ, 'GIT_COMMITTER_DATE': f'@{int(stamp) + 60}', 'GIT_AUTHOR_DATE': f'@{int(stamp) + 60}'})
+    assert refresh(wrap)['refresh'] == 'done'
+
+
+def test_hidden_and_temporary_files_do_not_count_in_a_git_root(tmp_path, tool):
+    wrap = KnowledgeWrap(tmp_path, tool)
+    wrap.write('.app-state/workspace.json', '{}')
+    git_root(wrap)
+    wrap.plan()
+    wrap.write('.app-state/workspace.json', '{"open": 1}')
+    wrap.write('wiki/draft.md~')
+    wrap.write('output/~$report.docx')
+    assert refresh(wrap)['refresh'] == 'none'
+
+
+def test_temporary_files_and_broken_links_outside_git(tmp_path, tool):
+    wrap = KnowledgeWrap(tmp_path, tool)
+    wrap.plan()
+    wrap.write('wiki/draft.md~')
+    (wrap.root / 'wiki/gone.md').symlink_to(wrap.root / 'wiki/missing.md')
+    assert refresh(wrap)['refresh'] == 'none'
+
+
+def test_a_ledgered_file_deleted_outside_git_counts(tmp_path, tool):
+    wrap = KnowledgeWrap(tmp_path, tool)
+    wrap.plan()
+    # A tool's file row, as the session ledger keeps it; the file is gone by the wrap.
+    ledger = next((tmp_path / 'ledger').glob('session-touched-paths.*.jsonl'))
+    row = {'kind': 'file', 'path': str(wrap.root / 'wiki/removed.md'), 'session_id': wrap.session,
+           'ts': datetime.now(timezone.utc).isoformat()}
+    with ledger.open('a') as handle:
+        handle.write(json.dumps(row) + '\n')
+    state = refresh(wrap)
+    assert state['refresh'] == 'needed' and state['changed'] == ['wiki/removed.md']
+
+
+def test_a_sweep_or_scheduled_session_never_refreshes(tmp_path, tool):
+    wrap = KnowledgeWrap(tmp_path, tool)
+    wrap.plan()
+    wrap.write('wiki/hand-edit.md')
+    wrap.env['CLAUDE_CODE_ENTRYPOINT'] = 'sdk-cli'
+    if tool == 'codex':
+        transcript = tmp_path / f'codex/sessions/{wrap.session}.jsonl'
+        transcript.write_text(json.dumps({'type': 'session_meta', 'payload': {'id': wrap.session, 'source': 'exec'}}) + '\n')
+    result = refresh(wrap, expect=1)
+    assert result.stdout == ''
+    assert (wrap.root / 'wiki/hot.md').stat().st_mtime == 1_000_000_000
