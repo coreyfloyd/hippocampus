@@ -79,6 +79,25 @@ installation. Repeating the install command updates the runtime and owned links.
 `--codex-home PATH` selects another home; `--codex PATH` selects the binary used
 for verification. Restart the Codex session after installing.
 
+### Rules guard
+
+Set-up, not the installer, registers the rules guard (`hooks/rules-guard.sh`): a
+PreToolUse hook that refuses an edit to a rules file the composer generated and
+names its source. It joins the rules plan for each installed tool, with the exact
+resulting file in the preview, and is written only on approval:
+
+```text
+~/.claude/settings.json       # PreToolUse on Edit|Write|MultiEdit|NotebookEdit
+${CODEX_HOME:-~/.codex}/
+├── hooks.json                # PreToolUse on apply_patch
+└── config.toml               # its trust hash
+```
+
+Re-running set-up finds it and proposes nothing. A plan row's `rules_guard: off`
+leaves it out. It points at `~/.local/share/hippocampus/current` when that exists,
+otherwise at the package set-up ran from. Uninstalling either tool leaves it in place;
+remove its entry by hand. A removed guard exits 0 and blocks nothing.
+
 ## Install from a checkout
 
 Start in a clean checkout's root. To obtain one:

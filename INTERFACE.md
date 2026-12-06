@@ -468,6 +468,13 @@ entry point in `sdk-cli`, `sdk-py`, `sdk-ts`, `sdk`, `mcp`, or `headless`
 tool call, it denies a subagent or headless session the checklist and the checkpoint
 writers, using `checklist.py actor-guard`.
 
+`hooks/rules-guard.sh` is the rules guard. Registered before file edits (Claude Code
+`Edit|Write|MultiEdit|NotebookEdit`, Codex `apply_patch`), it denies an edit to a file whose
+first line is the composer's ownership header and names the sources from that header or the
+file's import lines, using `scripts/lib/rules_guard.py`. A file with only a composed block, a
+source, or any other file passes. Set-up registers it (`rules_setup.py`, mutation kind
+`rules guard`, plus `rules guard trust` for Codex's hook trust); the plugin does not.
+
 Checkpoint writes, fresh sessions, context guards, pre-compaction and restore
 never arm or renew timers. Explicit keep-warm allows at most two wakes, at about
 55 and 110 minutes from activation. The first empty wake switches off and writes

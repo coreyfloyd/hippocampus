@@ -232,6 +232,10 @@ _Avoid_: stuck file, blocked file
 **Always-loaded rules file**:
 A user-level rules file, a file it imports, a repository's instruction file (`CLAUDE.md` or `AGENTS.md`), or a source composed into one of them. An applied lesson for one also raises an ask.
 
+**Rules guard**:
+A PreToolUse hook, in Claude Code and Codex, that refuses a file edit to a composer-owned rules file (one whose first line is the composer's ownership header) and names the source to edit instead. A file holding only a composed block is the user's and is not guarded. Set-up registers it for each installed tool on approval of its rules plan.
+_Avoid_: rules lock, edit blocker
+
 **Abandoned session**:
 An interactive session idle for longer than the configured threshold that no open-session check reports as open. Only an abandoned session's handoff is swept.
 _Avoid_: dead session, stale session

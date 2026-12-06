@@ -500,6 +500,16 @@ def has_ownership_header(content: bytes) -> bool:
     return ownership_header([pathlib.Path(source) for source in sources], generated=True).rstrip(b"\n") == header
 
 
+def owned_sources(content: bytes) -> list[str] | None:
+    """The sources a composer-owned file names in its header or import lines; None for any other file."""
+    if not has_ownership_header(content):
+        return None
+    lines = content.splitlines()
+    if lines[0] == CLAUDE_OWNERSHIP_HEADER:
+        return [line[1:].decode("utf-8", "replace") for line in lines[1:] if line.startswith(b"@")]
+    return json.loads(lines[0][len(GENERATED_HEADER_PREFIX):-len(OWNERSHIP_HEADER_SUFFIX)].decode("ascii"))
+
+
 def block_markers(path: pathlib.Path) -> tuple[bytes, bytes]:
     digest = hashlib.sha256(os.fsencode(str(path))).hexdigest().encode()
     return (

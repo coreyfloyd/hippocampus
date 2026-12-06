@@ -15,9 +15,13 @@ import importlib.util
 import json
 import os
 import pathlib
+import shlex
 import shutil
 import sys
 import tempfile
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from lib import codex_trust as trust  # noqa: E402
 
 
 TOOLS = {
@@ -43,6 +47,10 @@ REPOSITORY_DISCOVERY = {
              "working directory, so AGENTS.md is both its entry and the shared source.",
 }
 CLAUDE_IMPORT = "@AGENTS.md"
+# The rules guard: a PreToolUse hook on each tool's file edits (hooks/rules-guard.sh).
+GUARD = "hooks/rules-guard.sh"
+GUARD_HOOKS = {"claude-code": ("settings.json", "Edit|Write|MultiEdit|NotebookEdit"), "codex": ("hooks.json", "apply_patch")}
+SETTINGS_KINDS = ("memory setting", "rules guard", "rules guard trust")
 # An import of the sibling AGENTS.md anywhere in a line, outside code spans.
 IMPORT_TOKEN = re.compile(r"(?<!\S)@(?:\./)?AGENTS\.md(?!\S)")
 
@@ -148,6 +156,67 @@ def composer_owned(path):
     )
 
 
+def guard_group(tool):
+    # The release pointer survives upgrades; a checkout runs its own copy.
+    current = pathlib.Path.home() / ".local/share/hippocampus/current"
+    package = current if (current / GUARD).is_file() else pathlib.Path(__file__).absolute().parent.parent
+    command = "bash " + shlex.quote(str(package / GUARD))
+    return {"matcher": GUARD_HOOKS[tool][1], "hooks": [{"type": "command", "command": command, "timeout": 10}]}
+
+
+def has_guard(value):
+    groups = nested(value, "hooks", "PreToolUse")
+    return isinstance(groups, list) and any(
+        GUARD in str(handler.get("command")) for group in groups if isinstance(group, dict)
+        for handler in group.get("hooks", []) if isinstance(handler, dict))
+
+
+def guard_mutations(tool, home):
+    """The rules guard registration for one tool, or nothing when it is already there."""
+    hooks_file = home / GUARD_HOOKS[tool][0]
+    if has_guard(json_file(hooks_file)):
+        return []
+    group = guard_group(tool)
+    mutations = [{"kind": "rules guard", "file": str(hooks_file), "current": "absent",
+                  "proposed": "add the rules guard before file edits", "entry": {"PreToolUse": [group]}}]
+    if tool == "codex":
+        # Codex skips a new hook until its hash is trusted; the approved plan is that review.
+        installed_hooks = trust.merge_hooks({"PreToolUse": [group]}, copy.deepcopy(json_file(hooks_file)))
+        mutations.append({"kind": "rules guard trust", "file": str(home / "config.toml"), "current": "absent",
+                          "proposed": "trust the rules guard",
+                          "trust": trust.managed_state({"PreToolUse": [group]}, installed_hooks, hooks_file)})
+    return mutations
+
+
+def render_settings(path, mutations, scratch):
+    """The bytes of one settings file after every listed change to it, rendered in scratch."""
+    if path.exists():
+        scratch.write_bytes(path.read_bytes())
+    for mutation in mutations:
+        if mutation["kind"] == "rules guard":
+            value = trust.merge_hooks(mutation["entry"], json_file(scratch))
+            dump_json(scratch, value)
+        elif mutation["kind"] == "rules guard trust":
+            text = scratch.read_text(encoding="utf-8") if scratch.exists() else ""
+            scratch.write_text(trust.update_config_text(text, mutation["trust"]), encoding="utf-8")
+        elif path.suffix == ".json":
+            data = json_file(scratch)
+            set_nested(data, tuple(mutation["setting"].split(".")), mutation["proposed"])
+            dump_json(scratch, data)
+        else:
+            section, key = mutation["setting"].rsplit(".", 1)
+            replace_toml_value(scratch, section, key, mutation["proposed"])
+    return scratch.read_bytes()
+
+
+def settings_changes(mutation_list):
+    changes = {}
+    for mutation in mutation_list:
+        if mutation["kind"] in SETTINGS_KINDS:
+            changes.setdefault(pathlib.Path(mutation["file"]), []).append(mutation)
+    return changes
+
+
 def installed(tool, home):
     binary = home / "bin" / TOOLS[tool]["binary"]
     return (binary.is_file() and os.access(binary, os.X_OK)) or bool(shutil.which(TOOLS[tool]["binary"]))
@@ -222,6 +291,7 @@ def approval_payload(plan_value):
             "rules_target": row["rules_target"],
             "memory": row["memory"],
             "memory_mutations": row["memory_mutations"],
+            "rules_guard": row["rules_guard"],
         } for row in plan_value["tools"]],
         "mutation_list": plan_value["mutation_list"],
         "file_states": plan_value.get("file_states", {}),
@@ -262,6 +332,9 @@ def plan(rows, preset, development_root=None, overrides=None, profile=None):
         memory = choice.get("memory", "native" if preset == "standard" else "off")
         if memory not in {"native", "off"}:
             raise ValueError(f"{tool} memory must be native or off")
+        rules_guard = choice.get("rules_guard", "on")
+        if rules_guard not in {"on", "off"}:
+            raise ValueError(f"{tool} rules_guard must be on or off")
         state = row["memory"]["state"]
         mutations = row["off_mutations"] if memory == "off" and state == "on" else []
         flagged = memory == "off" and state == "customized"
@@ -269,9 +342,19 @@ def plan(rows, preset, development_root=None, overrides=None, profile=None):
         if development_root:
             delivery = {"file": str(pathlib.Path(development_root) / TOOLS[tool]["target"]),
                         "discovery": DEVELOPMENT_DISCOVERY[tool]}
-        proposed = {"tool": tool, "rules_target": rules_target, "memory": memory, "memory_mutations": mutations, "memory_change_count": len(row["off_mutations"]), "flagged": flagged, "development_delivery": delivery}
+        proposed = {"tool": tool, "rules_target": rules_target, "memory": memory, "memory_mutations": mutations, "memory_change_count": len(row["off_mutations"]), "flagged": flagged, "development_delivery": delivery, "rules_guard": rules_guard}
         result["tools"].append(proposed)
         result["mutation_list"].extend({"kind": "memory setting", **mutation} for mutation in mutations)
+        if rules_guard == "on":
+            result["mutation_list"].extend(guard_mutations(tool, pathlib.Path(row["home"])))
+    # Show each settings file whole, after every listed change to it.
+    with tempfile.TemporaryDirectory(prefix="hippocampus-rules-preview-") as temporary:
+        for index, (path, mutations) in enumerate(settings_changes(result["mutation_list"]).items()):
+            if any(m["kind"] != "memory setting" for m in mutations):
+                contents = render_settings(path, mutations, pathlib.Path(temporary) / (str(index) + path.suffix))
+                for mutation in mutations:
+                    if mutation["kind"] != "memory setting":
+                        mutation["desired_contents"] = contents.decode("utf-8")
     if profile:
         profile = pathlib.Path(profile)
         current = None
@@ -304,7 +387,7 @@ def plan(rows, preset, development_root=None, overrides=None, profile=None):
                 "desired_contents": item.desired.decode("utf-8"),
             })
         for mutation in result["mutation_list"]:
-            if mutation["kind"] == "memory setting":
+            if mutation["kind"] in SETTINGS_KINDS:
                 parent = pathlib.Path(mutation["file"]).parent
                 while not parent.exists():
                     directories.add(parent)
@@ -523,7 +606,8 @@ def apply(plan_value, profile, knowledge_root=None, approved=False, approval_fin
     homes = plan_value.get("homes")
     if not homes:
         raise ValueError("apply requires a profile-backed plan")
-    overrides = {row["tool"]: {"rules_target": row["rules_target"], "memory": row["memory"]} for row in plan_value["tools"]}
+    overrides = {row["tool"]: {"rules_target": row["rules_target"], "memory": row["memory"], "rules_guard": row["rules_guard"]}
+                 for row in plan_value["tools"]}
     fresh = plan(inspect_tools(homes), plan_value["preset"], plan_value["development_root"], overrides, profile)
     if plan_fingerprint(fresh) != approval_fingerprint:
         raise ValueError("approved mutation list changed; rerun plan and approve the new fingerprint")
@@ -534,27 +618,13 @@ def apply(plan_value, profile, knowledge_root=None, approved=False, approval_fin
                         for m in fresh["mutation_list"] if m["kind"] == "rule target"}
     if actual_targets != approved_targets:
         raise ValueError("approved mutation list changed; rerun plan and approve the new fingerprint")
-    extra_files = {}
-    for mutation in fresh["mutation_list"]:
-        if mutation["kind"] == "memory setting":
-            extra_files.setdefault(pathlib.Path(mutation["file"]), []).append(mutation)
     # Render and validate every settings/profile update before touching targets.
     with tempfile.TemporaryDirectory(prefix="hippocampus-rules-settings-") as temporary:
-        for index, (path, mutations) in enumerate(extra_files.items()):
-            scratch = pathlib.Path(temporary) / (str(index) + path.suffix)
-            if path.exists():
-                scratch.write_bytes(path.read_bytes())
-            for mutation in mutations:
-                if path.suffix == ".json":
-                    data = json_file(scratch)
-                    set_nested(data, tuple(mutation["setting"].split(".")), mutation["proposed"])
-                    dump_json(scratch, data)
-                else:
-                    section, key = mutation["setting"].rsplit(".", 1)
-                    replace_toml_value(scratch, section, key, mutation["proposed"])
+        for index, (path, mutations) in enumerate(settings_changes(fresh["mutation_list"]).items()):
+            desired = render_settings(path, mutations, pathlib.Path(temporary) / (str(index) + path.suffix))
             target = composer.Target("codex", "settings", path, [])
             original, mode = composer.preflight_target(target, allow_missing_parents=True)
-            writes.append(composer.PlannedWrite(target, original, mode, scratch.read_bytes(), "settings"))
+            writes.append(composer.PlannedWrite(target, original, mode, desired, "settings"))
         if any(m["kind"] == "profile" for m in fresh["mutation_list"]):
             candidate = pathlib.Path(temporary) / "profile.md"
             candidate.write_text(replace_rules_section(profile, fresh), encoding="utf-8")
