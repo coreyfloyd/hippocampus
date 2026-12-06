@@ -486,6 +486,7 @@ intent saved before deletion. Retention removes the ability to restore deleted
 handoffs; it never deletes reports or changes record destinations.
 
 
-## One-time catch-up before periodic filing
+## Catch-up
 
-Use the separate [catch-up pass](filing-catchup.md) before enabling periodic filing.
+To drain an old backlog of carried items, use the separate
+[catch-up pass](filing-catchup.md); enabling periodic filing does not require it.

@@ -55,11 +55,15 @@ Explicit periodic enablement uses:
 
 ```bash
 python3 scripts/lib/durable_checkpoint.py --session-id <running-session> \
-  --cwd <subject> --required-node <node> --catchup-report <node-report.json> \
-  --adapter '<configured-scheduler-adapter-command>'
+  --cwd <subject> --adapter '<configured-scheduler-adapter-command>'
 ```
 
-Each catch-up report lists under `already_settled` the identities that have a receipt in
+Enablement needs no catch-up report: the request goes straight to the scheduler
+adapter, whose own checks decide. Enablement is never an install, test or
+checkpoint side effect.
+
+The optional [catch-up pass](docs/filing-catchup.md) drains an old backlog of carried
+items; it is not a prerequisite. Each catch-up report lists under `already_settled` the identities that have a receipt in
 the settled-identity store, read from `HANDOFF_LEDGER_DIR`, else from the parent of the
 catch-up's `--store`, settled by the carry step's rule (`handoff.settlement_key`) and
 re-read before each write; it never files or counts them as unfiled. A line the carry step
@@ -85,18 +89,10 @@ item may be dropped with a reason, which writes a `dropped` settlement receipt t
 must then hold; any other type is filed, never dropped. A commitment files only as a comment
 on its ticket anchor, under no other rule or binding; without one it stays pending with its reason.
 
-Repeat required-node and catchup-report for all participating nodes. Enablement
-refuses missing nodes, different cutoffs, inventory errors, non-run reports or
-remaining old items. A refusal is one error naming every blocking required node and
-its condition, and any report from a node outside the required set; a node with a
-ready report is not named. Supply current per-node recount reports; an older successful
-report is not evidence of a current recount. Enablement is never an install,
-test or checkpoint side effect.
-
 The scheduler adapter receives `operation: ensure_job`, `kind: durable_checkpoint`,
 `job_key: FILE-4H:<session>`, `target_session`, `working_directory`,
-`interval_seconds: 14400`, `checkpoint_option: durable`, `report_surface: Scheduled`
-and catch-up reports. It idempotently registers one job per session and returns
+`interval_seconds: 14400`, `checkpoint_option: durable` and `report_surface: Scheduled`.
+It idempotently registers one job per session and returns
 `status: saved` with a receipt naming the exact `job_key` and Scheduled
 `destination`. It dispatches to the existing running interactive session, which
 runs the skill with durable selected at every checkpoint and every four hours.
@@ -105,7 +101,7 @@ if it were that session. The scheduler owns dispatch, failure visibility and job
 lifetime. The package installs no launchd job or background timer.
 
 A configured external adapter and real running session must separately prove
-Scheduled visibility, four-hour dispatch, catch-up readiness and continued session
+Scheduled visibility, four-hour dispatch and continued session
 operation before live enablement. Fixtures do not establish these live proofs.
 Keep the previous filing path until the real durable checkpoint proof passes.
 

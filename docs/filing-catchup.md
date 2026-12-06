@@ -1,6 +1,7 @@
-# One-time catch-up before periodic filing
+# Catch-up: drain an old filing backlog
 
-A catch-up pass is separate from a sweep: it files carried items even when their
+A catch-up pass is an optional tool for filing an old backlog of carried items;
+enabling periodic durable filing does not require it. It is separate from a sweep: it files carried items even when their
 sessions are open, without archiving handoffs, changing ledgers, removing
 worktrees, or enabling a scheduled job. Both tools use the same Python command.
 Run it locally on each node against that node's explicitly supplied handoff
@@ -210,9 +211,8 @@ malformed handoffs, conflicting copies that cannot be ordered, unbound destinati
 block readiness. Newer items remain for periodic filing. The report is saved before effects and after each result. Source
 handoffs and dated history remain untouched, including on failure.
 
-The coordinator must retain a successful report for **every expected node**, with
-one fixed cutoff, before enabling 4-hourly filing. This command enables nothing.
-Real cross-node recount, delivery of real approval asks, and job enablement are
-separate coordinated acceptance proofs. Until those proofs pass, keep the old
-filing path. Roll back the package change by reverting its commit; external writes
+`ready_for_durable_filing` reports that this node's backlog before the cutoff is
+drained; enablement does not read it. This command enables nothing. Real cross-node
+recount and delivery of real approval asks are separate coordinated acceptance
+proofs. Until those proofs pass, keep the old filing path. Roll back the package change by reverting its commit; external writes
 and delivered asks retain their receipts and are not automatically reversed.

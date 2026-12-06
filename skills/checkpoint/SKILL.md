@@ -154,17 +154,15 @@ state; restore reads that handoff without scheduling anything.
 
 Only when the user explicitly asks to enable periodic durable filing for a running
 session, run `<durable_checkpoint.py>`: `../../scripts/lib/durable_checkpoint.py` relative to this
-skill's real installed directory. Supply one `--required-node` and that node's current
-catch-up `run` report for every required node:
+skill's real installed directory:
 
 ```bash
 python3 <durable_checkpoint.py> --session-id <running-session> --cwd <subject> \
-  --required-node <node> --catchup-report <node-report.json> \
   --adapter '<configured-scheduler-adapter-command>'
 ```
 
-Report the adapter's receipt (`job_key` and destination), or the refusal as printed:
-it names each node whose report blocks enablement and why. Produce missing or unready
-reports with the [catch-up pass](../../docs/filing-catchup.md) first. Never enable as
-a side effect of a checkpoint, wrap or catch-up. Claude Code and Codex use the same
+Report the adapter's receipt (`job_key` and destination), or its refusal as printed.
+No catch-up report is needed; the [catch-up pass](../../docs/filing-catchup.md) is an
+optional tool for draining an old backlog. Never enable as a side effect of a
+checkpoint, wrap or catch-up. Claude Code and Codex use the same
 command; the [contract](../../INTERFACE.md#durable-checkpoint-and-file-4h) is in INTERFACE.md.
