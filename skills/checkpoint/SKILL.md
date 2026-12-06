@@ -162,6 +162,9 @@ python3 <durable_checkpoint.py> --session-id <running-session> --cwd <subject> \
 ```
 
 Report the adapter's receipt (`job_key` and destination), or its refusal as printed.
+The scheduler then sends a pass only when `handoff.py durable-due` says one is due: once
+the session has been quiet for 50 minutes, or 4 hours after its last pass while it is still
+active, and never when nothing happened since the last pass.
 No catch-up report is needed; the [catch-up pass](../../docs/filing-catchup.md) is an
 optional tool for draining an old backlog. Never enable as a side effect of a
 checkpoint, wrap or catch-up. Claude Code and Codex use the same
