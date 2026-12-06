@@ -76,7 +76,9 @@ Periodic durable filing is off until you turn it on for each running session. As
 scheduler adapter and reports the receipt or the adapter's refusal. To drain an old
 backlog of carried items, you can run the [catch-up pass](filing-catchup.md) on each
 node at any time; enablement does not require it. Periodic filing is on for that session once enablement returns a receipt
-with its `job_key` and destination.
+with its `job_key` and destination. Passes are timed to the prompt cache: one after 50
+quiet minutes, and one every 4 hours only while you keep working, never when nothing
+changed since the last pass ([when a pass is due](../INTERFACE.md#when-a-scheduled-pass-is-due)).
 
 ### Finish a task with a profile bound
 

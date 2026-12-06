@@ -95,15 +95,41 @@ The scheduler adapter receives `operation: ensure_job`, `kind: durable_checkpoin
 It idempotently registers one job per session and returns
 `status: saved` with a receipt naming the exact `job_key` and Scheduled
 `destination`. It dispatches to the existing running interactive session, which
-runs the skill with durable selected at every checkpoint and every four hours.
+runs the skill with durable selected, only when `durable-due` answers that a pass is due.
 It serializes passes per session; a scheduler worker never writes a handoff as
 if it were that session. The scheduler owns dispatch, failure visibility and job
 lifetime. The package installs no launchd job or background timer.
 
 A configured external adapter and real running session must separately prove
-Scheduled visibility, four-hour dispatch and continued session
+Scheduled visibility, dispatch on the `durable-due` answer and continued session
 operation before live enablement. Fixtures do not establish these live proofs.
 Keep the previous filing path until the real durable checkpoint proof passes.
+
+#### When a scheduled pass is due
+
+The scheduler checks each enrolled session on its own tick (every five minutes keeps an
+idle pass inside a one-hour prompt cache) by running, from the install path:
+
+```bash
+python3 scripts/lib/handoff.py durable-due --session-id ID --harness claude|codex \
+  --enrolled TIME [--last-pass TIME] [--idle-minutes 50] [--active-hours 4]
+```
+
+It prints `{"due": "idle"|"active"|null, "excluded": "unattended"|null, "last_activity_at": TIME|null}`
+and the scheduler sends a pass only when `due` is not null. Times are ISO times with a
+timezone. Activity is the newest entry in the session's transcript outside pass and timer
+turns: a turn whose prompt starts with `Scheduled durable checkpoint` (also inside one
+`<hc …>` relay wrapper), `Keep-warm wake:` or `Timed checkpoint:` lasts until the next
+other prompt. So the scheduler's prompt must start with `Scheduled durable checkpoint`.
+A pass is due only with activity after the later of `--enrolled` and `--last-pass`:
+`idle` once the session has been quiet for `--idle-minutes`; `active` once
+`--active-hours` have passed since then while the session was active within
+`--idle-minutes`. Neither reads a cold cache, and a session with nothing new gets no pass.
+An unattended session answers `excluded: "unattended"` and is never enrolled. A transcript
+that cannot be found or read prints `due: null` with an `error` and exits 1: report it,
+never send. A malformed time exits 2. Claude Code and Codex transcripts are both read; the
+command is the same. In durable mode the pre-compaction save is unchanged: it writes the
+handoff and files nothing; scheduled passes do the filing.
 
 Paths below are relative to the repository root. An adapter locates the package by the
 directory it installs it into, never by importing it: every entry point is a command.
@@ -289,6 +315,7 @@ returned, so a broken hook never blocks a session.
 | `keep-warm-job --session-id ID --activation A --wake N --job-id J` | Register a native one-shot job only for the current activation and wake; stale registration returns CronDelete instructions. |
 | `keep-warm-job-deleted --session-id ID (--job-id J or --record HASH)` | Acknowledge successful native deletion; forget only the matching job id or exact malformed-record snapshot. |
 | `keep-warm-wait PATH` | Internal Codex worker; schedule and worker locks serialize cancellation, replacement and delivery. |
+| `durable-due --session-id ID --harness claude\|codex --enrolled TIME [--last-pass TIME] [--idle-minutes M] [--active-hours H]` | Whether a scheduled durable pass is due now ([when a scheduled pass is due](#when-a-scheduled-pass-is-due)). |
 | `post-compact`, `pre-compact`, `context-guard`, `ledger-record`, `guard-decide` | Hook decisions, section 5. |
 
 `scripts/lib/handoff.sh` is a sourceable shell library over the same commands:

@@ -1,0 +1,217 @@
+"""durable-due answers when a scheduled durable pass is due, from the session's transcript."""
+from datetime import datetime, timedelta, timezone
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+ENGINE = ROOT / 'scripts/lib/handoff.py'
+SESSION = 'durable-due-test'
+PASS = 'Scheduled durable checkpoint: run a checkpoint with durable selected.'
+
+
+def ago(**delta):
+    return (datetime.now(timezone.utc) - timedelta(**delta)).isoformat().replace('+00:00', 'Z')
+
+
+def prompt(harness, text, when):
+    if harness == 'codex':
+        return {'timestamp': when, 'type': 'response_item',
+                'payload': {'type': 'message', 'role': 'user', 'content': [{'type': 'input_text', 'text': text}]}}
+    return {'timestamp': when, 'type': 'user', 'message': {'role': 'user', 'content': text}}
+
+
+def reply(harness, when):
+    if harness == 'codex':
+        return {'timestamp': when, 'type': 'response_item',
+                'payload': {'type': 'message', 'role': 'assistant', 'content': [{'type': 'output_text', 'text': 'Done.'}]}}
+    return {'timestamp': when, 'type': 'assistant', 'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': 'Done.'}]}}
+
+
+def leading(harness, when):
+    """Rows the tools write before a turn's prompt: turn start, injected context, a queued prompt."""
+    if harness == 'codex':
+        return [{'timestamp': when, 'type': 'event_msg', 'payload': {'type': 'task_started'}},
+                {'timestamp': when, 'type': 'turn_context', 'payload': {}},
+                {'timestamp': when, 'type': 'response_item',
+                 'payload': {'type': 'message', 'role': 'developer', 'content': [{'type': 'input_text', 'text': 'rules'}]}},
+                prompt(harness, '<environment_context>cwd</environment_context>', when)]
+    return [{'timestamp': when, 'type': 'queue-operation', 'operation': 'enqueue', 'content': PASS}]
+
+
+@pytest.fixture(params=['claude', 'codex'])
+def session(tmp_path, request):
+    harness = request.param
+    home = tmp_path / 'home'
+    if harness == 'codex':
+        transcript = home / '.codex/sessions/2026/12/06' / f'rollout-2026-12-06T00-00-00-{SESSION}.jsonl'
+    else:
+        transcript = home / '.claude/projects/-work' / f'{SESSION}.jsonl'
+    transcript.parent.mkdir(parents=True)
+    env = {key: value for key, value in os.environ.items()
+           if key not in {'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'HANDOFF_TIMER_DIR', 'HIPPOCAMPUS_HARNESS',
+                          'CODEX_THREAD_ID', 'HIPPOCAMPUS_CONFIG', 'CHECKLIST_STATE_DIR'}}
+    env |= {'HOME': str(home), 'XDG_CONFIG_HOME': str(tmp_path / 'config'), 'XDG_DATA_HOME': str(tmp_path / 'data'),
+            'HANDOFF_STATE_DIR': str(tmp_path / 'state/handoffs'), 'HANDOFF_LEDGER_DIR': str(tmp_path / 'ledger'),
+            'HANDOFF_COMPACT_STATE_DIR': str(tmp_path / 'compact'), 'CLAUDE_CODE_ENTRYPOINT': 'cli'}
+
+    def write(*rows):
+        meta = [{'type': 'session_meta', 'payload': {'id': SESSION, 'source': 'cli'}}] if harness == 'codex' else []
+        transcript.write_text(''.join(json.dumps(row) + '\n' for row in meta + list(rows)))
+
+    def due(*extra, enrolled=None, last_pass=None):
+        command = [sys.executable, str(ENGINE), 'durable-due', '--session-id', SESSION, '--harness', harness,
+                   '--enrolled', enrolled or ago(hours=24), *extra]
+        if last_pass:
+            command += ['--last-pass', last_pass]
+        result = subprocess.run(command, env=env, text=True, capture_output=True, timeout=30)
+        return result.returncode, json.loads(result.stdout) if result.stdout.strip() else result.stderr
+
+    return harness, write, due, env, tmp_path
+
+
+def test_quiet_session_with_activity_since_its_last_pass_is_idle_due(session):
+    harness, write, due, *_ = session
+    write(prompt(harness, 'Fix the parser', ago(minutes=70)), reply(harness, ago(minutes=60)))
+    code, answer = due(last_pass=ago(hours=2))
+    assert code == 0
+    assert answer['due'] == 'idle' and answer['excluded'] is None
+    assert answer['last_activity_at'] is not None
+
+
+def test_recent_activity_inside_four_hours_is_not_due(session):
+    harness, write, due, *_ = session
+    write(prompt(harness, 'Fix the parser', ago(minutes=20)), reply(harness, ago(minutes=10)))
+    assert due(last_pass=ago(hours=1))[1]['due'] is None
+
+
+def test_busy_session_gets_an_active_pass_four_hours_after_its_last_pass(session):
+    harness, write, due, *_ = session
+    write(prompt(harness, 'Fix the parser', ago(minutes=20)), reply(harness, ago(minutes=10)))
+    assert due(last_pass=ago(hours=4, minutes=5))[1]['due'] == 'active'
+    assert due(enrolled=ago(hours=4, minutes=5))[1]['due'] == 'active'
+
+
+def test_no_activity_since_the_last_pass_gets_no_pass_even_after_four_hours(session):
+    harness, write, due, *_ = session
+    write(prompt(harness, 'Fix the parser', ago(hours=6)), reply(harness, ago(hours=5, minutes=50)))
+    code, answer = due(last_pass=ago(hours=5))
+    assert code == 0 and answer['due'] is None
+
+
+def test_a_pass_turn_is_never_activity(session):
+    harness, write, due, *_ = session
+    real = [prompt(harness, 'Fix the parser', ago(hours=6)), reply(harness, ago(hours=5, minutes=55))]
+    # The pass ran recently, after a last-pass record 5 hours old: its own turns
+    # would make the session look active and due if they counted.
+    write(*real, prompt(harness, PASS, ago(minutes=10)), reply(harness, ago(minutes=5)))
+    answer = due(last_pass=ago(hours=5))[1]
+    assert answer['due'] is None
+    assert answer['last_activity_at'] == real[1]['timestamp'][:19] + 'Z'
+    relayed = f'<hc from="t1 scheduler">{PASS}</hc>'
+    write(*real, prompt(harness, relayed, ago(minutes=10)), reply(harness, ago(minutes=5)))
+    assert due(last_pass=ago(hours=5))[1]['due'] is None
+
+
+def test_a_real_prompt_after_a_pass_is_activity_again(session):
+    harness, write, due, *_ = session
+    write(prompt(harness, PASS, ago(hours=3)), reply(harness, ago(hours=2, minutes=55)),
+          prompt(harness, 'Now review the change', ago(minutes=55)), reply(harness, ago(minutes=52)))
+    assert due(last_pass=ago(hours=3))[1]['due'] == 'idle'
+
+
+def test_one_idle_pass_per_quiet_period(session):
+    harness, write, due, *_ = session
+    real = [*leading(harness, ago(minutes=75)), prompt(harness, 'Fix the parser', ago(minutes=75)),
+            reply(harness, ago(minutes=60))]
+    write(*real)
+    assert due(last_pass=ago(hours=3))[1]['due'] == 'idle'
+    # The scheduler records the pass when it sends; the pass's leading rows land after that.
+    sent = ago(minutes=55)
+    write(*real, *leading(harness, ago(minutes=54)), prompt(harness, PASS, ago(minutes=54)), reply(harness, ago(minutes=50)))
+    answer = due(last_pass=sent)[1]
+    assert answer['due'] is None
+    assert answer['last_activity_at'] == real[-1]['timestamp'][:19] + 'Z'
+
+
+def test_trailing_rows_after_real_work_are_activity(session):
+    harness, write, due, *_ = session
+    lead = leading(harness, ago(minutes=55))
+    write(prompt(harness, 'Fix the parser', ago(hours=2)), reply(harness, ago(hours=2)), *lead)
+    assert due(last_pass=ago(hours=3))[1]['last_activity_at'] == lead[-1]['timestamp'][:19] + 'Z'
+    write(prompt(harness, PASS, ago(hours=2)), reply(harness, ago(hours=2)), *lead)
+    assert due(last_pass=ago(hours=3))[1]['last_activity_at'] is None
+
+
+@pytest.mark.parametrize('injected', ['<user_instructions>be brief</user_instructions>', '<turn_aborted>',
+                                      '<subagent_notification>done</subagent_notification>'])
+def test_injected_codex_rows_are_not_prompts(session, injected):
+    harness, write, due, *_ = session
+    if harness != 'codex':
+        pytest.skip('Codex writes these as user rows')
+    write(prompt(harness, 'Fix the parser', ago(hours=6)), reply(harness, ago(hours=6)),
+          prompt(harness, PASS, ago(minutes=10)), prompt(harness, injected, ago(minutes=8)), reply(harness, ago(minutes=5)))
+    assert due(last_pass=ago(hours=5))[1]['due'] is None
+
+
+def test_thresholds_are_inclusive(session):
+    harness, write, due, *_ = session
+    write(prompt(harness, 'Fix the parser', ago(minutes=50)))
+    assert due(last_pass=ago(hours=1))[1]['due'] == 'idle'
+    write(prompt(harness, 'Fix the parser', ago(minutes=49, seconds=30)))
+    assert due(last_pass=ago(hours=1))[1]['due'] is None
+    assert due(last_pass=ago(hours=4))[1]['due'] == 'active'
+    assert due(last_pass=ago(hours=3, minutes=59, seconds=30))[1]['due'] is None
+
+
+def test_thresholds_are_flags(session):
+    harness, write, due, *_ = session
+    write(prompt(harness, 'Fix the parser', ago(minutes=20)), reply(harness, ago(minutes=10)))
+    assert due(last_pass=ago(hours=1))[1]['due'] is None
+    assert due('--idle-minutes', '5', last_pass=ago(hours=1))[1]['due'] == 'idle'
+    assert due('--active-hours', '0.5', last_pass=ago(hours=1))[1]['due'] == 'active'
+
+
+def test_unattended_session_is_excluded(session):
+    harness, write, due, env, tmp_path = session
+    write(prompt(harness, 'Fix the parser', ago(minutes=70)))
+    env['CHECKLIST_STATE_DIR'] = str(tmp_path / 'checklist')
+    (tmp_path / 'checklist').mkdir()
+    (tmp_path / 'checklist' / f'{SESSION}.unattended-wrap').write_text('{}')
+    assert due()[1] == {'due': None, 'excluded': 'unattended', 'last_activity_at': None}
+
+
+def test_unknown_activity_is_not_due_and_is_reported(session):
+    *_, due, env, tmp_path = session
+    code, answer = due()
+    assert code == 1
+    assert answer['due'] is None and 'activity unknown' in answer['error']
+
+
+def test_bad_time_is_refused(session):
+    harness, write, due, *_ = session
+    write(prompt(harness, 'Fix the parser', ago(minutes=70)))
+    code, error = due(enrolled='yesterday')
+    assert code == 2 and 'ISO time with a timezone' in error
+
+
+def test_pre_compaction_during_a_pass_still_writes_the_handoff(session):
+    """Durable mode keeps the pre-compaction save: same handoff write, same output, no filing."""
+    harness, write, _, env, tmp_path = session
+    write(prompt(harness, 'Fix the parser', ago(hours=1)), prompt(harness, PASS, ago(minutes=1)))
+    env['HIPPOCAMPUS_HARNESS'] = harness
+    work = tmp_path / 'work'
+    work.mkdir()
+    transcript = next((tmp_path / 'home').rglob(f'*{SESSION}.jsonl'))
+    payload = {'cwd': str(work), 'session_id': SESSION, 'transcript_path': str(transcript), 'trigger': 'auto'}
+    result = subprocess.run([sys.executable, str(ENGINE), 'pre-compact'], input=json.dumps(payload),
+                            env=env, text=True, capture_output=True, timeout=9)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith('COMPACTION IMMINENT — pre-compaction checkpoint written to')
+    handoff = json.loads(next((tmp_path / 'state/handoffs').glob('*.json')).read_text())
+    assert handoff['trigger'] == 'pre-compact'
+    assert not list((tmp_path / 'ledger').glob('settled-identities*'))

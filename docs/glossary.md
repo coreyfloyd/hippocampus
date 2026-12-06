@@ -93,6 +93,14 @@ then turns off. The first wake without new incoming work turns it off and writes
 no handoff. Only real work can require a checkpoint. Automatic activity never
 moves the activation deadline or replenishes the wake budget.
 
+**Scheduled durable pass**:
+A checkpoint with `durable` that a scheduler sends to a running interactive session, its
+prompt starting with `Scheduled durable checkpoint`. It is due only when the session has
+activity since its last pass: once the session has been quiet for 50 minutes, or 4 hours
+after its last pass while the session was active within those 50 minutes, so it reads
+cached context. Its own turns are never activity. Unattended sessions get none.
+_Avoid_: FILE-4H pass
+
 **Wrap**:
 Finishing a session: running the checklist, which is the spine plus any checklist profile steps, and ending by writing and validating the handoff. Unlike a checkpoint, a wrap fails, and says why, when the handoff fails its validity check.
 _Avoid_: checkpoint
