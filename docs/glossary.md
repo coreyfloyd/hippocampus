@@ -125,6 +125,10 @@ The configured root containing retained sources in `raw/`, research artifacts in
 The required set-up of a knowledge root: `raw/`, `output/`, `docs/` and `wiki/`, the session cache `wiki/hot.md`, the operation and decision logs, and the two independent follow-up destinations (wiki maintenance and source-derived actions), recorded in a valid knowledge profile. A released profile with `wiki_enabled: false` still reads, but its knowledge setup is incomplete until the user approves the upgrade. Configuring only the checklist profile leaves it incomplete.
 _Avoid_: launch setup
 
+**Session cache**:
+The knowledge root's recent-context file (`hot_file`, by default `wiki/hot.md`), read first by a session and by wiki operations. The package owns its shape: rewritten whole on each refresh, under 500 words, in four sections (last updated, key recent facts, recent changes, active threads), with dated history in the operation log.
+_Avoid_: hot cache
+
 **Slot**:
 A named spine step that a checklist profile binds to a command. Only `persist` is a slot. Record is a package step that calls per-kind record writes. The ask binding is configurable but is not a spine step. A binding names the session-item types it consumes, including carried open loops of those types. An unbound slot carries its items forward in the handoff.
 _Avoid_: hook, plugin
