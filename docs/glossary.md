@@ -132,6 +132,10 @@ _Avoid_: launch setup
 The generated list of research reports, `output/catalog.md` unless the knowledge profile's `output_catalog_file` names another path: reports waiting for absorb or a decision first, then absorbed ones, each with date, title, status and promotion target from its frontmatter. Rewritten on every write; edits to it are replaced.
 _Avoid_: report index
 
+**Session cache**:
+The knowledge root's recent-context file (`hot_file`, by default `wiki/hot.md`), read first by a session and by wiki operations. The package owns its shape: rewritten whole on each refresh, under 500 words, in four sections (last updated, key recent facts, recent changes, active threads), with dated history in the operation log.
+_Avoid_: hot cache
+
 **Slot**:
 A named spine step that a checklist profile binds to a command. Only `persist` is a slot. Record is a package step that calls per-kind record writes. The ask binding is configurable but is not a spine step. A binding names the session-item types it consumes, including carried open loops of those types. An unbound slot carries its items forward in the handoff.
 _Avoid_: hook, plugin

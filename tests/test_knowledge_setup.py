@@ -86,6 +86,14 @@ def test_empty_root_plan_lists_every_mutation_and_apply_writes_a_complete_profil
     assert 'artifact_followup_destination: Project task list' in text
 
 
+def test_new_session_cache_starts_from_the_package_template():
+    root = knowledge_root()
+    template = (ROOT / 'contracts/session-cache.md').read_text()
+    approve(planned('--root', str(root), *ROUTES), '--root', str(root), *ROUTES)
+    assert template.strip() and (root / 'wiki/hot.md').read_text() == template
+    assert (root / 'docs/log.md').read_text() == ''
+
+
 @pytest.mark.parametrize('missing', ['root', 'wiki', 'artifact'])
 def test_new_setup_cannot_finish_without_the_root_or_both_routes(missing):
     root = knowledge_root()

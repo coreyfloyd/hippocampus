@@ -40,8 +40,11 @@ The wiki maintains three kinds of Markdown index so an agent (or you) can find t
 right article without scanning every file. This keeps context small and searches
 fast as the wiki grows:
 
-- `wiki/hot.md` — the recent-context entry point. Lists the latest and most
-  active content, so a session starts from what changed instead of the whole wiki.
+- `wiki/hot.md` — the recent-context entry point, so a session starts from what
+  changed instead of the whole wiki. It is rewritten whole on each refresh, under
+  500 words, in four sections: last updated, key recent facts, recent changes and
+  active threads (waiting work). Dated history goes to the operation log
+  ([session cache rule](../contracts/karpathy-wiki.md#session-cache)).
 - `wiki/<topic>/_index.md` — one per topic folder, listing that topic's articles.
 - `wiki/_master-index.md` — the top-level map of every topic. Its topic lines
   are a generated block: one line per topic folder with its link, article count
