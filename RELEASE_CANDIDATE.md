@@ -16,7 +16,7 @@ This is a patch release. It does not announce the Public launch milestone; the R
 - Sweep offers at most `batch_size` items per run (default 50) and applies at most `apply_limit` lessons (default 10). A re-offer record (`judged-items.json`) keeps judged decisions so held-back items are filed or applied later without a new judgment; items that keep failing sort behind items not yet offered; undo clears restored items from the record.
 - Research skills check a cited prior user decision's scope and search the user's rules files for tool-adoption rules before recommending, quoting the rule and the branch that applies.
 - A routing contract entry can declare that a produced surface regenerates automatically; slim-harness and improve-harness then edit its source without asking about produced surfaces.
-- Removed dead session-feature code: `checklist-surfaces.sh` and its settings, session-cycling commands and the `cycle_sessions` setting, `handoff.py migrate`, and `handoff.py write` (use `checkpoint`).
+- Removed dead session-feature code: the checklist surfaces script and its settings, session-cycling commands and the `cycle_sessions` setting, `handoff.py migrate`, and `handoff.py write` (use `checkpoint`).
 
 ## Migration
 
