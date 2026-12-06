@@ -267,7 +267,7 @@ _Avoid_: stuck file, blocked file
 A user-level rules file, a file it imports, a repository's instruction file (`CLAUDE.md` or `AGENTS.md`), or a source composed into one of them. An applied lesson for one also raises an ask.
 
 **Rules guard**:
-A PreToolUse hook, in Claude Code and Codex, that refuses a file edit to a composer-owned rules file (one whose first line is the composer's ownership header) and names the source to edit instead. A file holding only a composed block is the user's and is not guarded. Set-up registers it for each installed tool on approval of its rules plan.
+A PreToolUse hook, in Claude Code and Codex, that refuses a file edit to a composer-owned rules file (one whose first line is the composer's ownership header) and names the source to edit instead. In a user-owned file holding a composed block, it refuses only an edit that changes the block, markers included, and names the block's sources; the rest of the file is the user's. Set-up registers it for each installed tool on approval of its rules plan.
 _Avoid_: rules lock, edit blocker
 
 **Abandoned session**:

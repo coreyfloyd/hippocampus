@@ -1,4 +1,4 @@
-"""The rules guard refuses an edit to a composed rules file and names its source, in both tools."""
+"""The rules guard refuses an edit to a composed rules file, or inside a composed block, and names its source, in both tools."""
 import json
 from pathlib import Path
 import shutil
@@ -95,19 +95,6 @@ def test_edits_to_the_source_or_any_other_file_pass(tmp_path):
         assert run(codex_payload([path], tmp_path)) is None
 
 
-def test_a_user_owned_file_with_a_composed_block_passes(tmp_path):
-    knowledge = tmp_path / "knowledge"
-    (knowledge / "context").mkdir(parents=True)
-    (knowledge / "context/rules.md").write_text("a rule\n")
-    target = tmp_path / "AGENTS.md"
-    target.write_text("my own rules\n")
-    config = tmp_path / "targets.json"
-    config.write_text(json.dumps({"knowledge_root": str(knowledge), "targets": [
-        {"tool": "codex", "file": str(target), "sources": ["context/rules.md"]}]}))
-    subprocess.run([sys.executable, str(COMPOSER), "compose", "--config", str(config)], check=True, capture_output=True)
-    assert run(claude_payload(target)) is None
-
-
 def test_no_composed_files_is_a_no_op(tmp_path):
     plain = tmp_path / "AGENTS.md"
     plain.write_text("rules\n")
@@ -154,3 +141,116 @@ def test_a_broken_composer_fails_open(tmp_path):
     result = subprocess.run(["bash", str(package / "hooks/rules-guard.sh")], input=json.dumps(claude_payload(target)),
                             text=True, capture_output=True)
     assert result.returncode == 0 and result.stdout == ""
+
+
+def compose_block(tmp_path, tool="codex", render="default"):
+    """Compose a block into a user-owned file; return (source, target, the block's text)."""
+    knowledge = tmp_path / "knowledge"
+    (knowledge / "context").mkdir(parents=True, exist_ok=True)
+    source = knowledge / "context/rules.md"
+    source.write_text("a rule\n")
+    target = tmp_path / "AGENTS.md"
+    target.write_text("my own rules\n")
+    config = tmp_path / "targets.json"
+    config.write_text(json.dumps({"knowledge_root": str(knowledge), "targets": [
+        {"tool": tool, "file": str(target), "sources": ["context/rules.md"], "render": render}]}))
+    subprocess.run([sys.executable, str(COMPOSER), "compose", "--config", str(config)], check=True, capture_output=True)
+    target.write_text(target.read_text() + "my closing rule\n")
+    text = target.read_text()
+    block = text[text.index("<!-- hippocampus-rules:block:start"):text.index("my closing rule")]
+    return source, target, block
+
+
+def edit_payload(target, old, new="changed", replace_all=False):
+    payload = claude_payload(target)
+    payload["tool_input"].update(old_string=old, new_string=new, replace_all=replace_all)
+    return payload
+
+
+def multi_edit_payload(target, olds):
+    payload = claude_payload(target, "MultiEdit")
+    payload["tool_input"]["edits"] = [{"old_string": old, "new_string": "changed"} for old in olds]
+    return payload
+
+
+def write_payload(target, content):
+    payload = claude_payload(target, "Write")
+    payload["tool_input"]["content"] = content
+    return payload
+
+
+def patch_payload(target, hunk):
+    body = f"*** Begin Patch\n*** Update File: {target}\n{hunk}*** End Patch\n"
+    return {"hook_event_name": "PreToolUse", "tool_name": "apply_patch", "tool_input": {"command": body},
+            "cwd": str(target.parent)}
+
+
+@pytest.mark.parametrize("tool,render", [("claude", "default"), ("claude", "literal"), ("codex", "default")])
+def test_claude_edit_inside_a_composed_block_is_refused_with_its_sources(tmp_path, tool, render):
+    source, target, block = compose_block(tmp_path, tool, render)
+    inside = block.splitlines(keepends=True)[1]
+    assert_refused(run(edit_payload(target, inside)), target, source)
+
+
+def test_claude_edit_across_a_block_marker_is_refused(tmp_path):
+    source, target, block = compose_block(tmp_path)
+    assert_refused(run(edit_payload(target, "my own rules\n" + block.splitlines(keepends=True)[0])), target, source)
+
+
+def test_claude_replace_all_reaching_into_a_composed_block_is_refused(tmp_path):
+    source, target, _ = compose_block(tmp_path)
+    assert_refused(run(edit_payload(target, "rule", replace_all=True)), target, source)
+
+
+def test_claude_multi_edit_with_one_edit_inside_a_composed_block_is_refused(tmp_path):
+    source, target, block = compose_block(tmp_path)
+    inside = block.splitlines(keepends=True)[1]
+    assert_refused(run(multi_edit_payload(target, ["my own rules", inside])), target, source)
+
+
+def test_claude_write_changing_a_composed_block_is_refused(tmp_path):
+    source, target, block = compose_block(tmp_path)
+    assert_refused(run(write_payload(target, target.read_text().replace(block, ""))), target, source)
+
+
+def test_claude_edits_outside_a_composed_block_pass(tmp_path):
+    _, target, block = compose_block(tmp_path)
+    assert run(edit_payload(target, "my own rules")) is None
+    assert run(edit_payload(target, "my closing rule")) is None
+    assert run(multi_edit_payload(target, ["my own rules", "my closing rule"])) is None
+    assert run(write_payload(target, "new opening\n" + block + "new closing\n")) is None
+
+
+def test_codex_hunk_inside_a_composed_block_is_refused_with_its_sources(tmp_path):
+    source, target, block = compose_block(tmp_path)
+    inside = block.splitlines()[1]
+    assert_refused(run(patch_payload(target, f"@@\n-{inside}\n+changed\n")), target, source)
+
+
+def test_codex_hunk_adding_a_line_inside_a_composed_block_is_refused(tmp_path):
+    source, target, block = compose_block(tmp_path)
+    start = block.splitlines()[0]
+    assert_refused(run(patch_payload(target, f"@@\n {start}\n+added\n")), target, source)
+
+
+def test_codex_hunks_outside_a_composed_block_pass(tmp_path):
+    _, target, block = compose_block(tmp_path)
+    end = block.splitlines()[-1]
+    assert run(patch_payload(target, "@@\n-my own rules\n+my rules\n")) is None
+    assert run(patch_payload(target, f"@@\n {end}\n-my closing rule\n+closing\n")) is None
+
+
+def test_codex_patch_replacing_a_file_with_a_composed_block_is_refused(tmp_path):
+    source, target, _ = compose_block(tmp_path)
+    body = f"*** Begin Patch\n*** Add File: {target}\n+fresh\n*** End Patch\n"
+    payload = {"hook_event_name": "PreToolUse", "tool_name": "apply_patch", "tool_input": {"command": body},
+               "cwd": str(tmp_path)}
+    assert_refused(run(payload), target, source)
+
+
+def test_codex_hunk_outside_a_block_ending_the_file_without_a_newline_passes(tmp_path):
+    _, target, block = compose_block(tmp_path)
+    target.write_text("top\n" + block.rstrip("\n"))
+    hunk = "@@\n-top\n+changed\n"
+    assert run(patch_payload(target, hunk)) is None
+    assert run(patch_payload(target, hunk + "\\ No newline at end of file\n")) is None

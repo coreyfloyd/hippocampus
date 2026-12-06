@@ -83,7 +83,10 @@ for verification. Restart the Codex session after installing.
 
 Set-up, not the installer, registers the rules guard (`hooks/rules-guard.sh`): a
 PreToolUse hook that refuses an edit to a rules file the composer generated and
-names its source. It joins the rules plan for each installed tool, with the exact
+names its source. In a rules file you own that holds a composed block, it refuses
+only an edit that changes the block (the text between the composer's block
+markers, which the next compose replaces) and names the block's sources; edits
+elsewhere in the file pass. It joins the rules plan for each installed tool, with the exact
 resulting file in the preview, and is written only on approval:
 
 ```text
