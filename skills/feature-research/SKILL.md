@@ -37,7 +37,7 @@ Before writing the document, run `python3` with `../../scripts/validate_profile.
 
 ## Research artifact
 
-Before synthesis, apply [source currency](../research-sources/references/source-currency.md). Compare the applicable product versions, retain useful older patterns, and record replaced claims or unresolved gaps alongside the document's Sources and Implications.
+Before synthesis, apply [source currency](../research-sources/references/source-currency.md). Compare the applicable product versions, retain useful older patterns, and record replaced claims or unresolved gaps alongside the document's Sources and Implications. Before recommending, check [the recommendation's grounds](../research-sources/references/recommendation-grounds.md): quote any prior user decision cited as a reason with its source and check its scope, and cite the user's rule for adopting external tools before any port, install or build recommendation.
 
 Write a design input document. It feeds the feature's design and spec and stays
 with the project: write it into the project repo at the path the caller names,
