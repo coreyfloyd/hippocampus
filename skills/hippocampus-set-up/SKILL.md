@@ -87,6 +87,29 @@ installed tool's final rules target and memory value in the profile. The helper
 reads and validates the profile through `validate_profile.py` before replacing
 only its rules section.
 
+## Configure knowledge lookup additions
+
+`knowledge-lookup` searches the knowledge root's built-in locations (`wiki/`,
+`docs/`, `output/`, `raw/`) for every user. Only the user's own extra
+locations are configured here. Every `plan` reports `lookup`: `detected`
+(folders in the knowledge root beyond the built-in ones and not yet listed),
+`current` (the additions and search-tool preference in the profile's
+`## Knowledge lookup` section) and `proposed`.
+
+Show the detected folders and ask which to add, in what order, with an optional
+note on what each holds, and whether the user prefers a search tool. A Markdown
+index file inside the root may also be added. With no answer, plan without
+lookup options: the section stays exactly as it is.
+
+Plan the answer with one `--lookup-addition <path>[=<note>]` per entry in search
+order and an optional `--lookup-tool <tool>`, or `--lookup-clear` to remove the
+section. The answer replaces the whole section, so pass every entry the user
+keeps; a repeated entry is kept once. A path outside the root, a built-in
+location, or a path that is not a folder or Markdown file is a conflict. Show the
+exact `profile_diff`, then `apply` with the same options and the plan's
+`approval_fingerprint`. A rerun with the same answer, or with none, changes
+nothing.
+
 ## Configure policy: auto-apply and lesson routing
 
 The knowledge profile is the one home for policy: its `auto_apply` field and its

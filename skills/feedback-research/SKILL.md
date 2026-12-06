@@ -25,7 +25,7 @@ Web search uses the runtime's built-in `WebSearch` tool; pass `allowed_domains` 
 
 ## Phase 0 — Check local knowledge
 
-Read the profile’s free-form body for optional local knowledge search locations and rules. Search only declared locations relevant to the subject, report useful matches with their dates, and still verify current community experience. Without declared locations, skip local search; no extra frontmatter field is required.
+Run `knowledge-lookup` for the subject, or reuse its result when this task already ran it for the same question. Report a hit with its files and dates, and still verify current community experience. A miss or access error does not stop this skill; it owns the external research that follows.
 
 ## Phase 1 — Scope (infer; ask at most one question)
 

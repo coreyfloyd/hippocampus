@@ -63,7 +63,9 @@ consult before accepting reduced coverage. Skills that read the profile read thi
 free-form local policy body after the validated YAML frontmatter. The required frontmatter fields configure the root, operation log, decision
 log, session cache and the two independent destinations: wiki maintenance and
 source-derived actions. Use this body to define local entry
-formats, optional knowledge search locations/rules and routing distinctions.
+formats and routing distinctions. Your own extra search locations for
+`knowledge-lookup` go in an optional `## Knowledge lookup` section, which set-up
+writes with your approval.
 
 Meeting filing destinations may be overridden in this free-form local policy body,
 without changing the three meeting input fields. For example: "Stage imported

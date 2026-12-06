@@ -90,7 +90,7 @@ covers every skill, hook and file the package writes.
 | Area | What it keeps | Where it lives | Skills |
 |---|---|---|---|
 | Wiki | Atomic articles compiled from selected sources, with topic indexes | `wiki/` in your knowledge root | `wiki-compile`, `wiki-audit` |
-| Research | Reports that answer a question, assess the sources and end in decisions | `output/`, with sources in `raw/` | `research-topic`, `research-sources`, `quick-research`, `dev-research`, `feature-research`, `feedback-research`, `absorb` |
+| Research | Reports that answer a question, assess the sources and end in decisions | `output/`, with sources in `raw/` | `knowledge-lookup`, `research-topic`, `research-sources`, `quick-research`, `dev-research`, `feature-research`, `feedback-research`, `absorb` |
 | Meetings | One source-linked record per meeting, plus the people, documents and follow-ups it changes | `meetings/` in your knowledge root | `meeting-capture`, `transcribe`, `absorb` |
 | Conversations | Sources and conclusions from the current session that are worth keeping | Wherever the approved disposition says | `knowledge-capture` |
 | Sessions | Handoffs, a ledger of touched files, checklist state | `~/.local/state/hippocampus/` | `checkpoint`, `checklist`, `pickup`, `wip`, `handoff-prompt`, `sweep` |
@@ -178,6 +178,7 @@ General research:
 
 | Skill | Use it when | Result |
 |---|---|---|
+| `knowledge-lookup` | You meet a named reference you do not recognize, or are about to research externally. | Cited local files and dates, or a miss naming the locations searched. Never searches the web. |
 | `quick-research` | You need a cited answer to a general question. | Findings inline in the conversation. |
 | `research-sources` | You have URLs, files, media, a source collection or a named target to analyze. | A source-grounded report ending in the decisions it raises; then `absorb`. |
 | `research-topic` | You need deep, topic-first research with persistent sources, gap filling and claim verification. | A NotebookLM-backed report ending in the decisions it raises; then `absorb`. |

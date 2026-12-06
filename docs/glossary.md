@@ -121,6 +121,13 @@ The three rules `harness.py edit` checks before applying a slim change: no new p
 **Knowledge root**:
 The configured root containing retained sources in `raw/`, research artifacts in `output/`, operating records in `docs/`, and a compiled `wiki/`.
 
+**Knowledge lookup**:
+A local-only read of the knowledge root, by the `knowledge-lookup` skill, for what is already recorded about a named reference. It reads the entry files, then searches the compiled wiki, operating records, research outputs, retained raw sources and the user's search additions in that order with bounded searches, and reports a cited hit, a miss or an access error. It never searches the web, asks for a product decision or writes knowledge; research skills run it first and own any external research. A short reminder at session start and after compaction names it.
+_Avoid_: knowledge search, vault search
+
+**User search additions**:
+Folders or Markdown index files inside the knowledge root that the user approved for the knowledge lookup, in search order, with an optional search-tool preference. They live in the knowledge profile's `## Knowledge lookup` section; set-up writes them only after the user approves the exact change.
+
 **Knowledge setup**:
 The required set-up of a knowledge root: `raw/`, `output/`, `docs/` and `wiki/`, the session cache `wiki/hot.md`, the operation and decision logs, and the two independent follow-up destinations (wiki maintenance and source-derived actions), recorded in a valid knowledge profile. A released profile with `wiki_enabled: false` still reads, but its knowledge setup is incomplete until the user approves the upgrade. Configuring only the checklist profile leaves it incomplete.
 _Avoid_: launch setup

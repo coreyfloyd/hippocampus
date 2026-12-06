@@ -62,9 +62,14 @@ The installer validates this structure but does not create it.
 
 ```text
 question
+  -> knowledge-lookup (local files only; a hit is cited, a miss names what was searched)
   -> quick-research or dev-research
   -> cited answer in the conversation
 ```
+
+The knowledge lookup reads the entry files, then searches `wiki/`, `docs/`,
+`output/`, `raw/` and your search additions in that order, and never searches the
+web. Session start and compaction remind each session to use it.
 
 Inline research does not automatically create a notebook, file, or knowledge
 capture task.

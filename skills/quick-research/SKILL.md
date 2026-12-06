@@ -5,9 +5,9 @@ description: "Fast inline research on non-development topics—products, places,
 
 # Quick Research
 
-Inline research for non-dev questions: check configured local knowledge first, then Reddit plus domain-appropriate authoritative sources, and synthesize in the conversation. No notebooks, no files written.
+Inline research for non-dev questions: run the knowledge lookup first, then Reddit plus domain-appropriate authoritative sources, and synthesize in the conversation. No notebooks, no files written.
 
-If `~/.config/hippocampus/profile.md` exists, read its free-form body for local knowledge search locations and rules. Search only the declared locations relevant to the question and report useful matches; when no locations are declared, skip local search. This optional policy adds no frontmatter fields and does not require setup for an inline response. This skill remains an inline response.
+Before external research, run `knowledge-lookup` for the question's named references, or reuse its result when this task already ran it for the same question. A hit is cited local evidence, not current verification; a miss or access error does not stop this skill, which owns the external research that follows. This skill remains an inline response.
 
 If a supplied audio or video source is needed as evidence, invoke `transcribe` to acquire its text first. The transcript is input evidence; the response stays inline.
 
@@ -21,7 +21,7 @@ Web search uses the runtime's built-in `WebSearch` tool; pass `allowed_domains` 
 
 ## Phase 0 — Check local knowledge
 
-Before web search, apply any local knowledge search locations and rules declared in the profile body as described above. Report useful matches and their dates; they do not replace current external verification. Without a profile or declared locations, proceed directly to source planning.
+Before web search, run `knowledge-lookup` as described above, or reuse its result. Report a hit with its files and dates; it does not replace current external verification. After a miss or access error, proceed to source planning.
 
 ## Phase 1 — Source Planning
 

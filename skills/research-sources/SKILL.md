@@ -19,7 +19,7 @@ Use when supplied evidence can answer the question. Add it to NotebookLM, inspec
 
 ### Improve evidence
 
-Use when a supplied source, collection, notebook, or target cannot support the question. Identify the unanswered claim or missing perspective, discover the smallest useful additional evidence set, and add it before analysis. Read the [evidence-improvement procedure](references/improve-evidence.md) for NotebookLM discovery and source categorization.
+Use when a supplied source, collection, notebook, or target cannot support the question. Identify the unanswered claim or missing perspective, discover the smallest useful additional evidence set, and add it before analysis. Before external discovery, run `knowledge-lookup` for the question's named references, or reuse its result when this task already ran it for the same question; this skill owns the external research that follows. Read the [evidence-improvement procedure](references/improve-evidence.md) for NotebookLM discovery and source categorization.
 
 ### Update an existing target
 

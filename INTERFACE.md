@@ -729,7 +729,7 @@ A slim's ask has `choices: []`, `applied: true` and no default or deadline. Its 
 
 ## 7. Skills
 
-28 skills, each a directory with a `SKILL.md`. An adapter installs them where its tool
+29 skills, each a directory with a `SKILL.md`. An adapter installs them where its tool
 looks for skills. Each resolves its scripts from its own real directory, never from a
 tool-specific home directory.
 
@@ -752,6 +752,7 @@ tool-specific home directory.
 | `feature-research` | `/hippocampus:feature-research` | See the feature-research skill. |
 | `feedback-research` | `/hippocampus:feedback-research` | See the feedback-research skill. |
 | `knowledge-capture` | `/hippocampus:knowledge-capture` | See the knowledge-capture skill. |
+| `knowledge-lookup` | `/hippocampus:knowledge-lookup` | See the knowledge-lookup skill. |
 | `meeting-capture` | `/hippocampus:meeting-capture` | See the meeting-capture skill. |
 | `quick-research` | `/hippocampus:quick-research` | See the quick-research skill. |
 | `research-absorb` | `/hippocampus:research-absorb` | See the research-absorb skill. |
@@ -775,7 +776,7 @@ repository. `tests/test_shipped_surface.py` runs the check over the whole tree w
 ## 10. Codex installation and normalization
 
 `python3 scripts/install-codex.py [--codex-home PATH] [--codex PATH]` installs a
-runtime copy, the 28 skill links, six hippocampus hooks and the optional actor
+runtime copy, the 29 skill links, six hippocampus hooks and the optional actor
 guard. The installer owns only the registrations and links recorded in
 `hippocampus-install.json`; other hooks and configuration survive. Its seven
 handlers must match `hooks/list` with `trustStatus: trusted`, or it restores the

@@ -254,3 +254,70 @@ def test_a_setup_answer_cannot_add_a_profile_field(option):
     result = setup('plan', *[part for pair in values.items() for part in pair])
     assert result.returncode == 1 and 'one line' in result.stderr
     assert not profile_path().exists()
+
+
+def lookup_ready_root():
+    """A complete knowledge setup with user folders beside the built-in ones."""
+    root = knowledge_root()
+    approve(planned('--root', str(root), *ROUTES), '--root', str(root), *ROUTES)
+    for name in ('media', 'notes', '.hidden'):
+        (root / name).mkdir()
+    (root / 'loose.txt').write_text('a file, not a folder\n')
+    return root
+
+
+def test_setup_detects_extra_folders_and_proposes_nothing_without_an_answer():
+    lookup_ready_root()
+    plan = planned()
+    assert plan['lookup']['detected'] == ['media', 'notes']
+    assert plan['lookup']['current'] == {'additions': [], 'tool': None}
+    assert plan['status'] == 'complete' and not plan['profile_diff']
+
+
+def test_approved_additions_are_written_once_and_a_rerun_neither_duplicates_nor_changes_them():
+    lookup_ready_root()
+    answer = ('--lookup-addition', 'media=Saved-video index', '--lookup-addition', 'notes',
+              '--lookup-tool', 'rg')
+    plan = planned(*answer)
+    assert plan['ready'] and plan['status'] == 'incomplete' and plan['profile_diff']
+    before = profile_path().read_text()
+    approve(plan, *answer)
+    expected = {'additions': [{'path': 'media', 'note': 'Saved-video index'}, {'path': 'notes', 'note': None}],
+                'tool': 'rg'}
+    for again in (planned(*answer), planned()):
+        assert again['status'] == 'complete' and not again['profile_diff']
+        assert again['lookup']['current'] == expected
+        assert again['lookup']['detected'] == []
+    after = profile_path().read_text()
+    assert after.startswith(before.rstrip('\n'))
+    assert after.count('`media`') == 1
+
+
+def test_a_repeated_addition_collapses_and_a_changed_order_is_shown_before_writing():
+    lookup_ready_root()
+    approve(planned('--lookup-addition', 'media', '--lookup-addition', 'media', '--lookup-addition', 'notes'),
+            '--lookup-addition', 'media', '--lookup-addition', 'media', '--lookup-addition', 'notes')
+    assert [row['path'] for row in planned()['lookup']['current']['additions']] == ['media', 'notes']
+    reordered = planned('--lookup-addition', 'notes', '--lookup-addition', 'media')
+    assert reordered['status'] == 'incomplete' and reordered['profile_diff']
+    assert [row['path'] for row in planned()['lookup']['current']['additions']] == ['media', 'notes']
+
+
+def test_clearing_additions_removes_the_section_after_approval():
+    lookup_ready_root()
+    approve(planned('--lookup-addition', 'media'), '--lookup-addition', 'media')
+    cleared = planned('--lookup-clear')
+    assert cleared['profile_diff']
+    approve(cleared, '--lookup-clear')
+    assert planned()['lookup']['current'] == {'additions': [], 'tool': None}
+
+
+@pytest.mark.parametrize('bad', ['../outside', '/absolute', 'missing', 'wiki', 'loose.txt'])
+def test_an_addition_outside_the_root_missing_built_in_or_not_a_folder_is_a_conflict(bad):
+    root = lookup_ready_root()
+    (root.parent / 'outside').mkdir(exist_ok=True)
+    before = tree(root)
+    plan = planned('--lookup-addition', bad)
+    assert not plan['ready'] and plan['conflicts']
+    assert setup('apply', '--approval-fingerprint', plan['approval_fingerprint'], '--lookup-addition', bad).returncode == 1
+    assert tree(root) == before
