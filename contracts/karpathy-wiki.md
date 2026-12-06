@@ -63,8 +63,8 @@ log, plus an artifact follow-up destination. The profile also declares a
 session cache file (`hot_file`) and an independent wiki follow-up destination;
 only a released wiki-disabled profile has neither. At the start
 of a wiki operation, read the session cache and recent operation history.
-After an approved non-exploratory compile, update the session cache and append
-an operation entry. Record an approved taxonomy or policy decision in the
+After an approved non-exploratory compile, rewrite the session cache by the
+session cache rule below and append an operation entry. Record an approved taxonomy or policy decision in the
 decision log. Route an actionable wiki-maintenance follow-up according to the
 configured wiki follow-up destination; a roadmap is one possible task system,
 not a requirement. Source-derived actions, including meeting tasks and research
@@ -74,6 +74,24 @@ same.
 The profile body may define the precise entry formats and routing distinctions.
 An audit remains read-only: it proposes its operation entry and wiki follow-up
 routes, then waits for the authorized writer.
+
+### Session cache
+
+The package owns the session cache's shape; a local rules file points to this
+rule instead of restating it. The cache is rewritten whole on each refresh,
+under 500 words, in four sections:
+
+1. `## Last updated`: when and by which operation it was refreshed.
+2. `## Key recent facts`: current facts a new session needs first, each linking
+   the page that owns the detail.
+3. `## Recent changes`: what changed recently, newest first.
+4. `## Active threads`: waiting work, including reports waiting for absorb or a
+   decision.
+
+It keeps no appended history and no per-bullet dates; dated history goes to the
+operation log. A fact that exists only in the cache moves to the page that owns
+it before it is dropped. Set-up creates a missing cache from
+[the package template](session-cache.md) and never changes an existing one.
 
 ## Optional integrations
 

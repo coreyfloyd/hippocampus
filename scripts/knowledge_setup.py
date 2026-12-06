@@ -35,6 +35,8 @@ policy = _load("knowledge_policy_setup", HERE / "policy_setup.py")
 reader = policy.reader
 EXAMPLE = HERE.parent / "profiles/karpathy-wiki.example.md"
 FOLDERS = ("raw", "output", "docs", "wiki")
+# A new session cache starts from the package's shape (contracts/karpathy-wiki.md, Session cache).
+SESSION_CACHE_TEMPLATE = pathlib.Path(__file__).resolve().parents[1] / "contracts/session-cache.md"
 FILES = (("operation_log_file", "docs/log.md"), ("decision_log_file", "docs/DECISIONS.md"),
          ("hot_file", "wiki/hot.md"))
 ROUTES = ("wiki_followup_destination", "artifact_followup_destination")
@@ -76,7 +78,7 @@ def plan(profile, root=None, routes=None):
     values = parsed(profile) if original is not None else {}
     result = {"profile": str(profile), "profile_exists": original is not None, "needs": [], "conflicts": [],
               "create_directories": [], "create_files": [], "preserved": [], "profile_fields": []}
-    fields = {}
+    fields, hot_path = {}, None
 
     def field(key, value):
         if values.get(key) != value:
@@ -121,6 +123,8 @@ def plan(profile, root=None, routes=None):
                 raise ValueError(f"{key} must name a file inside knowledge_root: {relative}")
             directories += [parent for parent in reversed((base / relative).parents) if parent.is_relative_to(base)]
             files.append(base / relative)
+            if key == "hot_file":
+                hot_path = str(base / relative)
         for path in dict.fromkeys(directories):
             state = kind(path)
             if state == "absent":
@@ -168,6 +172,7 @@ def plan(profile, root=None, routes=None):
     payload = json.dumps(result, sort_keys=True)
     result["approval_fingerprint"] = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     result["_proposed"] = proposed
+    result["_hot"] = hot_path
     return result
 
 
@@ -186,8 +191,9 @@ def apply(profile, fingerprint, root=None, routes=None):
             path.mkdir()
             created.append(path)
         for path in map(pathlib.Path, fresh["create_files"]):
-            with path.open("x", encoding="utf-8"):
-                pass
+            with path.open("x", encoding="utf-8") as handle:
+                if str(path) == fresh["_hot"]:
+                    handle.write(SESSION_CACHE_TEMPLATE.read_text(encoding="utf-8"))
             created.append(path)
         policy.checked(fresh["_proposed"], profile, require_wiki=True)
         missing = [parent for parent in reversed(profile.parents) if not parent.exists()]
