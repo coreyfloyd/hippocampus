@@ -7,7 +7,7 @@ preference and the prompt reminder switch, which is off until set-up turns it on
 """
 from __future__ import annotations
 
-import os
+import importlib.util
 from pathlib import Path
 import re
 
@@ -17,11 +17,14 @@ ENTRY = re.compile(r"^- `([^`\n]+)`(?: — (.+))?$", re.M)
 TOOL = re.compile(r"^Search tool: (.+)$", re.M)
 SWITCH = re.compile(r"^Prompt reminder: (on|off)[ \t]*$", re.M)
 FRONTMATTER = re.compile(r"\A---\n(.*?)\n---[ \t]*\n", re.S)
-# Prompts that ask where something already is; other prompts get nothing.
-LOOKUP_PROMPT = re.compile(
-    r"\b(?:where(?:'s| is| are| did| do)|is there (?:already )?(?:a|an|any)|did we (?:already )?|"
-    r"have we (?:already )?|do we (?:already )?have|what did we (?:decide|say|find)|"
-    r"find (?:the|my|our|that) (?:note|file|reference|doc|document|report|page))\b",
+# A lookup prompt asks where something is and names recorded knowledge (or says "already");
+# "where is the bug" or "find the file that defines Foo" get nothing.
+LOOKUP_ASK = re.compile(
+    r"\b(?:where(?:'s| is| are| did| do)|is there|did we|have we|do we have|what did we|find (?:the|my|our|that))\b",
+    re.I)
+LOOKUP_SUBJECT = re.compile(
+    r"\b(?:already|notes?|references?|docs?|documents?|documentation|reports?|research|decisions?|decided|"
+    r"write-?ups?|wiki|articles?|summar(?:y|ies)|sources?|records?|knowledge)\b",
     re.I)
 
 
@@ -54,20 +57,28 @@ def section(lookup):
 
 
 def replaced(text, lookup):
-    """Replace the one section, or append it; an empty section is removed."""
+    """Replace the one section, or append it; an empty section is removed with its blank line."""
     new = section(lookup)
-    if SECTION.search(text):
-        return SECTION.sub(lambda _: new + ("\n" if new else ""), text, count=1).rstrip("\n") + "\n"
-    return text.rstrip("\n") + "\n\n" + new if new else text
+    match = SECTION.search(text)
+    if not match:
+        return text.rstrip("\n") + "\n\n" + new if new else text
+    before, after = text[:match.start()], text[match.end():]
+    if new:
+        return before + new + ("\n" + after if after else "")
+    return before.rstrip("\n") + ("\n\n" + after if after else "\n")
 
 
 def profile_path():
-    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "hippocampus/profile.md"
+    """The knowledge profile, located by the one rule the knowledge engine uses."""
+    spec = importlib.util.spec_from_file_location("knowledge", Path(__file__).with_name("knowledge.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.profile_path(None)
 
 
 def prompt_reminder(prompt):
     """The reminder for a lookup-style prompt when set-up turned it on, else an empty string."""
-    if not isinstance(prompt, str) or not LOOKUP_PROMPT.search(prompt):
+    if not isinstance(prompt, str) or not (LOOKUP_ASK.search(prompt) and LOOKUP_SUBJECT.search(prompt)):
         return ""
     try:
         text = profile_path().read_text(encoding="utf-8")
@@ -83,5 +94,5 @@ def prompt_reminder(prompt):
     cache = Path(root) / (fields.get("hot_file", "").strip("\"'") or "wiki/hot.md")
     return (f"This prompt looks for something already recorded. Before asking the user or searching the web, "
             f"use the knowledge-lookup skill: read the session cache at {cache}, then the master index to pick a "
-            f"topic, that topic's indexes down to the pages (the output catalog for reports), and search only "
-            f"as a fallback.")
+            f"domain, that domain's _index.md down to the pages (the output catalog for reports), and search "
+            f"only as a fallback.")

@@ -336,3 +336,12 @@ def test_the_prompt_reminder_switch_is_shown_written_once_and_keeps_the_addition
     approve(planned('--lookup-prompt-reminder', 'off'), '--lookup-prompt-reminder', 'off')
     assert planned()['lookup']['current']['prompt_reminder'] is False
     assert [row['path'] for row in planned()['lookup']['current']['additions']] == ['media']
+
+
+def test_removing_a_section_between_others_leaves_one_blank_line():
+    lookup_ready_root()
+    approve(planned('--lookup-addition', 'media'), '--lookup-addition', 'media')
+    profile_path().write_text(profile_path().read_text() + '\n## After\n\nKept.\n')
+    approve(planned('--lookup-clear'), '--lookup-clear')
+    text = profile_path().read_text()
+    assert 'Knowledge lookup' not in text and '\n\n\n' not in text and text.endswith('## After\n\nKept.\n')

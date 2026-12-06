@@ -2025,7 +2025,8 @@ def _emit_hook_context(text: str = "") -> None:
 
 
 def _context_fits(text: str) -> bool:
-    return len(_with_reminder(text).encode()) <= POST_COMPACT_CONTEXT_BYTES
+    # The raw limit: the reminder never downgrades a restore that fits alone.
+    return len(text.encode()) <= POST_COMPACT_CONTEXT_BYTES
 
 
 def _targeted_restore_context(path: str, reason: str, fields: Sequence[str] = ()) -> str:
@@ -2045,7 +2046,7 @@ def _targeted_restore_context(path: str, reason: str, fields: Sequence[str] = ()
         reference = (f"with shell-quoted filename {shlex.quote(os.path.basename(path))} "
                      "in the directory returned by hippocampus's `handoff.py state-dir`")
     context = prefix + reference + " (use the same working directory and handoff configuration/environment)" + suffix
-    if len(context.encode()) > POST_COMPACT_CONTEXT_BYTES:
+    if not _context_fits(context):
         raise ValueError("canonical handoff reference cannot fit the bounded restore")
     return context
 

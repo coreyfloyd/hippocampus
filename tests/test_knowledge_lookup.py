@@ -72,6 +72,15 @@ def test_compaction_restore_carries_the_reminder_and_stays_inside_the_budget(run
         assert len(text.encode()) <= LIMIT
 
 
+def test_a_restore_that_fits_only_alone_is_kept_whole_without_the_reminder(capsys):
+    engine = runpy.run_path(str(ENGINE))
+    restore = 'Session handoff — your last checkpoint:\n\n' + 'y' * (LIMIT - len(REMINDER) - 10)
+    assert len(restore.encode()) <= LIMIT < len((REMINDER + '\n\n' + restore).encode())
+    assert engine['_context_fits'](restore)
+    engine['_emit_hook_context'](restore)
+    assert json.loads(capsys.readouterr().out)['hookSpecificOutput']['additionalContext'] == restore
+
+
 def test_an_oversized_handoff_projects_with_the_reminder_inside_the_budget(runtime):
     checkpoint(runtime, 'x' * (LIMIT * 2))
     for text in contexts(runtime, 'compact'):
@@ -115,9 +124,29 @@ def test_a_lookup_prompt_gets_the_configured_session_cache_and_skill_in_both_too
     assert str(cache) in claude and 'knowledge-lookup' in claude
 
 
-def test_other_prompts_get_nothing(runtime):
+@pytest.mark.parametrize('prompt', [
+    'Refactor the parser and run the tests', 'where is the bug in parse()', 'did we break the build',
+    'find the file that defines Foo', 'where do I put this function', 'is there a way to do this in python', 123])
+def test_other_prompts_get_nothing(runtime, prompt):
     knowledge_profile(runtime, '## Knowledge lookup\n\nPrompt reminder: on\n')
-    assert prompt_outputs(runtime, 'Refactor the parser and run the tests') == ('', '')
+    assert prompt_outputs(runtime, prompt) == ('', '')
+
+
+@pytest.mark.parametrize('prompt', ['Did we already decide on the cache size?', 'Is there a report on vector stores?'])
+def test_other_lookup_prompts_get_the_reminder(runtime, prompt):
+    knowledge_profile(runtime, '## Knowledge lookup\n\nPrompt reminder: on\n')
+    claude, codex = prompt_outputs(runtime, prompt)
+    assert claude == codex and 'knowledge-lookup' in claude
+
+
+def test_a_malformed_profile_or_a_doubled_section_is_a_safe_no_op(runtime):
+    _, env, _ = runtime
+    profile = Path(env['XDG_CONFIG_HOME']) / 'hippocampus/profile.md'
+    profile.parent.mkdir(parents=True, exist_ok=True)
+    profile.write_text('---\nknowledge_root /no/colon\n\n## Knowledge lookup\n\nPrompt reminder: on\n')
+    assert prompt_outputs(runtime, LOOKUP_PROMPT) == ('', '')
+    knowledge_profile(runtime, '## Knowledge lookup\n\nPrompt reminder: on\n\n## Knowledge lookup\n\nPrompt reminder: on\n')
+    assert prompt_outputs(runtime, LOOKUP_PROMPT) == ('', '')
 
 
 @pytest.mark.parametrize('section', ['', '## Knowledge lookup\n\n- `media`\n', None])
