@@ -308,7 +308,8 @@ def maintenance_message(text: str) -> bool:
 
 
 # Text the tools inject as incoming messages; none of it is the user's prompt.
-INJECTED_PREFIXES = ("<environment_context>", "# AGENTS.md instructions", "<permissions instructions>")
+INJECTED_PREFIXES = ("<environment_context>", "# AGENTS.md instructions", "<permissions instructions>",
+                     "<user_instructions>", "<turn_aborted>", "<subagent_notification>", "<hook_prompt", "<skill>")
 # A scheduled durable pass's turns are never activity, but unlike timer turns
 # they must still write the handoff, so they stay out of maintenance_message.
 PASS_PROMPT = re.compile(r"(?:<hc\b[^>]*>\s*)?Scheduled durable checkpoint")  # optionally relayed by hc send
@@ -337,16 +338,28 @@ def _aware_time(value: Any, name: str) -> datetime:
     return when
 
 
+def _turn_output(row: Mapping[str, Any], codex: bool) -> bool:
+    """A model reply, tool call or tool result: written inside a turn, never before its prompt."""
+    if not codex:
+        return row.get("type") in ("assistant", "user")
+    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    if row.get("type") == "response_item":
+        return payload.get("role") not in ("user", "developer", "system")
+    return row.get("type") == "event_msg" and payload.get("type") not in ("task_started", "user_message")
+
+
 def last_activity(session_id: str, harness: str | None = None) -> datetime | None:
     """Newest transcript entry outside pass and timer turns; None when there is none.
 
-    A turn runs from one prompt to the next. Raises ValueError when the
+    A turn runs from its prompt to the next prompt, and also owns the rows
+    written just before its prompt that are not turn output. Raises ValueError when the
     transcript cannot be found or read, so unknown activity is never 'quiet'.
     """
     transcript, codex = transcript_for_session(session_id, harness)
     if not transcript:
         raise ValueError(f"activity unknown: no transcript found for session {session_id}")
-    latest, in_pass = None, False
+    latest, in_pass, pending = None, False, None
+    newest = lambda *times: max((when for when in times if when is not None), default=None)
     try:
         with open(transcript, encoding="utf-8") as stream:
             for line in stream:
@@ -354,18 +367,30 @@ def last_activity(session_id: str, harness: str | None = None) -> datetime | Non
                     row = json.loads(line)
                 except ValueError:
                     continue
-                text = incoming_text(row, codex)
-                if text and not text.startswith(INJECTED_PREFIXES):
-                    in_pass = bool(PASS_PROMPT.match(text)) or maintenance_message(text)
-                if in_pass or not isinstance(row, dict):
+                if not isinstance(row, dict):
                     continue
                 try:
                     when = _aware_time(row.get("timestamp"), "timestamp")
                 except ValueError:
-                    continue
-                latest = when if latest is None or when > latest else latest
+                    when = None
+                text = incoming_text(row, codex)
+                if text and not text.startswith(INJECTED_PREFIXES):
+                    # Rows written just before a prompt (turn start, injected
+                    # context, a queued prompt) belong to that prompt's turn.
+                    in_pass = bool(PASS_PROMPT.match(text)) or maintenance_message(text)
+                    if not in_pass:
+                        latest = newest(latest, pending, when)
+                    pending = None
+                elif _turn_output(row, codex):
+                    if not in_pass:
+                        latest = newest(latest, pending, when)
+                    pending = None
+                else:
+                    pending = newest(pending, when)
     except (OSError, UnicodeDecodeError) as error:
         raise ValueError(f"activity unknown: {transcript}: {error}") from error
+    if not in_pass:
+        latest = newest(latest, pending)
     return latest
 
 

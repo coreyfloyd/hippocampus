@@ -32,6 +32,17 @@ def reply(harness, when):
     return {'timestamp': when, 'type': 'assistant', 'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': 'Done.'}]}}
 
 
+def leading(harness, when):
+    """Rows the tools write before a turn's prompt: turn start, injected context, a queued prompt."""
+    if harness == 'codex':
+        return [{'timestamp': when, 'type': 'event_msg', 'payload': {'type': 'task_started'}},
+                {'timestamp': when, 'type': 'turn_context', 'payload': {}},
+                {'timestamp': when, 'type': 'response_item',
+                 'payload': {'type': 'message', 'role': 'developer', 'content': [{'type': 'input_text', 'text': 'rules'}]}},
+                prompt(harness, '<environment_context>cwd</environment_context>', when)]
+    return [{'timestamp': when, 'type': 'queue-operation', 'operation': 'enqueue', 'content': PASS}]
+
+
 @pytest.fixture(params=['claude', 'codex'])
 def session(tmp_path, request):
     harness = request.param
@@ -111,6 +122,50 @@ def test_a_real_prompt_after_a_pass_is_activity_again(session):
     write(prompt(harness, PASS, ago(hours=3)), reply(harness, ago(hours=2, minutes=55)),
           prompt(harness, 'Now review the change', ago(minutes=55)), reply(harness, ago(minutes=52)))
     assert due(last_pass=ago(hours=3))[1]['due'] == 'idle'
+
+
+def test_one_idle_pass_per_quiet_period(session):
+    harness, write, due, *_ = session
+    real = [*leading(harness, ago(minutes=75)), prompt(harness, 'Fix the parser', ago(minutes=75)),
+            reply(harness, ago(minutes=60))]
+    write(*real)
+    assert due(last_pass=ago(hours=3))[1]['due'] == 'idle'
+    # The scheduler records the pass when it sends; the pass's leading rows land after that.
+    sent = ago(minutes=55)
+    write(*real, *leading(harness, ago(minutes=54)), prompt(harness, PASS, ago(minutes=54)), reply(harness, ago(minutes=50)))
+    answer = due(last_pass=sent)[1]
+    assert answer['due'] is None
+    assert answer['last_activity_at'] == real[-1]['timestamp'][:19] + 'Z'
+
+
+def test_trailing_rows_after_real_work_are_activity(session):
+    harness, write, due, *_ = session
+    lead = leading(harness, ago(minutes=55))
+    write(prompt(harness, 'Fix the parser', ago(hours=2)), reply(harness, ago(hours=2)), *lead)
+    assert due(last_pass=ago(hours=3))[1]['last_activity_at'] == lead[-1]['timestamp'][:19] + 'Z'
+    write(prompt(harness, PASS, ago(hours=2)), reply(harness, ago(hours=2)), *lead)
+    assert due(last_pass=ago(hours=3))[1]['last_activity_at'] is None
+
+
+@pytest.mark.parametrize('injected', ['<user_instructions>be brief</user_instructions>', '<turn_aborted>',
+                                      '<subagent_notification>done</subagent_notification>'])
+def test_injected_codex_rows_are_not_prompts(session, injected):
+    harness, write, due, *_ = session
+    if harness != 'codex':
+        pytest.skip('Codex writes these as user rows')
+    write(prompt(harness, 'Fix the parser', ago(hours=6)), reply(harness, ago(hours=6)),
+          prompt(harness, PASS, ago(minutes=10)), prompt(harness, injected, ago(minutes=8)), reply(harness, ago(minutes=5)))
+    assert due(last_pass=ago(hours=5))[1]['due'] is None
+
+
+def test_thresholds_are_inclusive(session):
+    harness, write, due, *_ = session
+    write(prompt(harness, 'Fix the parser', ago(minutes=50)))
+    assert due(last_pass=ago(hours=1))[1]['due'] == 'idle'
+    write(prompt(harness, 'Fix the parser', ago(minutes=49, seconds=30)))
+    assert due(last_pass=ago(hours=1))[1]['due'] is None
+    assert due(last_pass=ago(hours=4))[1]['due'] == 'active'
+    assert due(last_pass=ago(hours=3, minutes=59, seconds=30))[1]['due'] is None
 
 
 def test_thresholds_are_flags(session):
