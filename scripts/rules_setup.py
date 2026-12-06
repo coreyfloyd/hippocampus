@@ -22,6 +22,7 @@ import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from lib import codex_trust as trust  # noqa: E402
+from lib.rules_guard import GUARD, is_guard_command  # noqa: E402
 
 
 TOOLS = {
@@ -48,7 +49,6 @@ REPOSITORY_DISCOVERY = {
 }
 CLAUDE_IMPORT = "@AGENTS.md"
 # The rules guard: a PreToolUse hook on each tool's file edits (hooks/rules-guard.sh).
-GUARD = "hooks/rules-guard.sh"
 GUARD_HOOKS = {"claude-code": ("settings.json", "Edit|Write|MultiEdit|NotebookEdit"), "codex": ("hooks.json", "apply_patch")}
 SETTINGS_KINDS = ("memory setting", "rules guard", "rules guard trust")
 # An import of the sibling AGENTS.md anywhere in a line, outside code spans.
@@ -164,28 +164,41 @@ def guard_group(tool):
     return {"matcher": GUARD_HOOKS[tool][1], "hooks": [{"type": "command", "command": command, "timeout": 10}]}
 
 
-def has_guard(value):
+def guard_handlers(value):
+    """(group index, handler index, group, handler) for each rules guard in PreToolUse."""
     groups = nested(value, "hooks", "PreToolUse")
-    return isinstance(groups, list) and any(
-        GUARD in str(handler.get("command")) for group in groups if isinstance(group, dict)
-        for handler in group.get("hooks", []) if isinstance(handler, dict))
+    return [(gi, hi, group, handler) for gi, group in enumerate(groups if isinstance(groups, list) else [])
+            if isinstance(group, dict) for hi, handler in enumerate(group.get("hooks") or [])
+            if isinstance(handler, dict) and is_guard_command(handler.get("command"))]
 
 
 def guard_mutations(tool, home):
-    """The rules guard registration for one tool, or nothing when it is already there."""
+    """The rules guard registration for one tool, and for Codex its trust while it is untrusted."""
     hooks_file = home / GUARD_HOOKS[tool][0]
-    if has_guard(json_file(hooks_file)):
-        return []
-    group = guard_group(tool)
-    mutations = [{"kind": "rules guard", "file": str(hooks_file), "current": "absent",
-                  "proposed": "add the rules guard before file edits", "entry": {"PreToolUse": [group]}}]
+    value = json_file(hooks_file)
+    mutations = []
+    if not guard_handlers(value):
+        group = guard_group(tool)
+        mutations.append({"kind": "rules guard", "file": str(hooks_file), "current": "absent",
+                          "proposed": "add the rules guard before file edits", "entry": {"PreToolUse": [group]}})
+        value = trust.merge_hooks({"PreToolUse": [group]}, copy.deepcopy(value))
     if tool == "codex":
-        # Codex skips a new hook until its hash is trusted; the approved plan is that review.
-        installed_hooks = trust.merge_hooks({"PreToolUse": [group]}, copy.deepcopy(json_file(hooks_file)))
-        mutations.append({"kind": "rules guard trust", "file": str(home / "config.toml"), "current": "absent",
-                          "proposed": "trust the rules guard, only on its own explicit yes",
-                          "command": group["hooks"][0]["command"],
-                          "trust": trust.managed_state({"PreToolUse": [group]}, installed_hooks, hooks_file)})
+        # Codex skips a hook until its hash is trusted; a declined trust is offered again.
+        config = home / "config.toml"
+        state = nested(tomllib.loads(config.read_text(encoding="utf-8")) if config.exists() else {}, "hooks", "state") or {}
+        realpath = os.path.realpath(hooks_file)
+        pending, commands = {}, []
+        for gi, hi, group, handler in guard_handlers(value):
+            key = f"{realpath}:{trust.event_label('PreToolUse')}:{gi}:{hi}"
+            digest_value = trust.hook_hash("PreToolUse", group, handler)
+            if nested(state, key, "trusted_hash") != digest_value:
+                pending[key] = digest_value
+                commands.append(handler["command"])
+        if pending:
+            mutations.append({"kind": "rules guard trust", "file": str(config), "current": "untrusted",
+                              "proposed": "trust the rules guard, only on its own explicit yes",
+                              "command": "\n".join(commands), "trust": pending,
+                              "applies_only_with": "--approve-codex-hook-trust; desired_contents shows the file after that yes"})
     return mutations
 
 

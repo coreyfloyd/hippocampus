@@ -76,7 +76,8 @@ Codex, `rules guard trust`) rows carry the whole resulting file as
 `desired_contents`; show it. A row's `rules_guard: off` override leaves it out.
 Codex trust is its own step: show the trust row's exact `command`, ask whether
 to trust it in Codex, and add `--approve-codex-hook-trust` to `apply` only on an
-explicit yes; otherwise Codex asks the user to review it through its own hook review. Also show the four useful context documents —
+explicit yes; otherwise Codex asks the user to review it through its own hook review, and a
+later plan offers the trust row again. Also show the four useful context documents —
 devices, file locations, people and preferences — as optional guidance only;
 do not include them in the mutation list. Record the returned
 `approval_fingerprint` with that exact review.

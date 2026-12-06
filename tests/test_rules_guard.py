@@ -1,6 +1,7 @@
 """The rules guard refuses an edit to a composed rules file and names its source, in both tools."""
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -118,4 +119,38 @@ def test_no_composed_files_is_a_no_op(tmp_path):
 @pytest.mark.parametrize("payload", ["not json", "[]", '{"tool_name": "Edit", "tool_input": "x"}'])
 def test_a_malformed_payload_never_blocks(payload):
     result = subprocess.run(["bash", str(GUARD)], input=payload, text=True, capture_output=True)
+    assert result.returncode == 0 and result.stdout == ""
+
+
+def test_a_symlink_to_a_composed_file_is_refused(tmp_path):
+    source, target = compose(tmp_path, "codex")
+    link = tmp_path / "AGENTS.md"
+    link.symlink_to(target)
+    decision = run(claude_payload(link))
+    assert decision["permissionDecision"] == "deny" and str(source) in decision["permissionDecisionReason"]
+
+
+def test_codex_patch_moving_a_composed_file_away_is_refused(tmp_path):
+    source, target = compose(tmp_path, "codex")
+    payload = codex_payload([target], tmp_path)
+    payload["tool_input"]["command"] = payload["tool_input"]["command"].replace(
+        "@@", f"*** Move to: {tmp_path / 'elsewhere.md'}\n@@", 1)
+    assert_refused(run(payload), target, source)
+
+
+def test_a_directory_path_passes(tmp_path):
+    assert run(claude_payload(tmp_path)) is None
+    assert run(codex_payload([tmp_path], tmp_path)) is None
+
+
+def test_a_broken_composer_fails_open(tmp_path):
+    source, target = compose(tmp_path, "codex")
+    package = tmp_path / "package"
+    (package / "hooks").mkdir(parents=True)
+    (package / "scripts/lib").mkdir(parents=True)
+    shutil.copy(GUARD, package / "hooks/rules-guard.sh")
+    shutil.copy(ROOT / "scripts/lib/rules_guard.py", package / "scripts/lib/rules_guard.py")
+    (package / "scripts/compose_rules.py").write_text("raise SystemExit(3)\n")
+    result = subprocess.run(["bash", str(package / "hooks/rules-guard.sh")], input=json.dumps(claude_payload(target)),
+                            text=True, capture_output=True)
     assert result.returncode == 0 and result.stdout == ""

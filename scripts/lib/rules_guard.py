@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import sys
 
 GUARD = "hooks/rules-guard.sh"
@@ -28,6 +29,16 @@ def composer():
     sys.modules[spec.name] = module  # dataclasses look their module up while loading
     spec.loader.exec_module(module)
     return module
+
+
+def is_guard_command(command) -> bool:
+    """Exactly the command set-up registers: bash and an absolute path to hooks/rules-guard.sh."""
+    try:
+        words = shlex.split(command) if isinstance(command, str) else []
+    except ValueError:
+        return False
+    return (len(words) == 2 and words[0] == "bash" and os.path.isabs(words[1])
+            and words[1].endswith("/" + GUARD))
 
 
 def edited_paths(payload: dict) -> list[str]:
@@ -47,7 +58,11 @@ def deny_reason(payload: dict) -> str | None:
     for value in edited_paths(payload):
         path = (base / Path(value).expanduser()).absolute()
         try:
-            sources = owned_sources(path.read_bytes()) if path.is_file() else None
+            if not path.is_file():
+                continue
+            with path.open("rb") as handle:
+                # The header is the first line; an import entry is a few short lines.
+                sources = owned_sources(handle.read(65536))
         except (OSError, ValueError):
             continue
         if sources is None:
@@ -73,7 +88,7 @@ def without_registration(value):
             continue
         remaining = []
         for handler_index, handler in enumerate(handlers):
-            if isinstance(handler, dict) and GUARD in str(handler.get("command")):
+            if isinstance(handler, dict) and is_guard_command(handler.get("command")):
                 removed.append((group_index, handler_index))
             else:
                 remaining.append(handler)

@@ -290,12 +290,12 @@ def main():
         raise ValueError(f'an earlier install backup needs recovery before installing: {backup}')
     recovery.refuse_pending(home)
     newlinks=[]
-    foreign_hashes = relocate_trust(hooks, cleaned, old_config or '', target) if saved else {}
+    foreign_hashes = relocate_trust(hooks, cleaned, old_config or '', target) if saved or guard_keys else {}
     if args.uninstall:
         if not saved:
             if guard_keys or cleaned != hooks:
                 trust.atomic_write(target,json.dumps(cleaned,indent=2)+'\n')
-                trust.atomic_write(config,clean_config)
+                trust.atomic_write(config,trust.update_config_text(clean_config,foreign_hashes) if foreign_hashes else clean_config)
                 print('hippocampus rules guard removed from Codex')
             print('hippocampus is not installed');return 0
         removed = {}

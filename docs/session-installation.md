@@ -102,7 +102,9 @@ hash only on its own yes: it shows the user the exact hook command from the plan
 `rules guard trust` row, asks whether to trust it, and passes
 `--approve-codex-hook-trust` to `apply` only on an explicit yes. Without that
 yes, set-up writes the hook but no trust, and Codex asks the user to review it in
-`/hooks`.
+`/hooks`; re-running set-up offers the trust again. Only the exact command
+`bash <package>/hooks/rules-guard.sh` counts as the guard, so a user's own hook
+that merely names the script is never treated as installed or removed.
 
 Uninstalling either tool removes the guard entry set-up wrote, and for Codex its
 trust hash; other hooks stay. A guard whose package is gone exits 0 and blocks
