@@ -207,6 +207,7 @@ These are every key in [INTERFACE.md section 2](../INTERFACE.md#2-configuration)
 | `carry_limit` | positive integer or `false` | Carry size above which checkpoint, pickup and lint report it; default 300, `false` turns it off. |
 | `prune_days` | positive integer | Transcript age in days for `stale_transcript` prune candidates; default 7, overridden by `PICKUP_PRUNE_DAYS`. |
 | `unattended` | object | Optional unattended-mode adapter: `state_module`, `completion_command`, and `completed_by`, described in interface section 6. Absent by default. |
+| `sweep` | object | Sweep settings ([sweep usage](sweep.md#configuration)), including `batch_size` (items one run offers for judgment; default 50) and `apply_limit` (lessons one run applies; default 10). |
 | `slim_checkouts` | object | Maps a repository (`owner/name`) to its checkout on this machine, for the unattended slim. A repository not named is reported and waits. |
 
 Default shared storage sits outside both tools' data areas:

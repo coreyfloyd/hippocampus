@@ -154,6 +154,7 @@ an empty configuration.
 | `carry_limit` | positive integer or `false` | The carry limit: checkpoint, pickup and lint report a carry size above it. `false` turns the report off; absent or null means 300. |
 | `prune_days` | positive integer | Age in days at which a handoff becomes a `stale_transcript` prune candidate. Shared by Claude and Codex; `PICKUP_PRUNE_DAYS` overrides it. Default: 7. |
 | `unattended` | object | Optional unattended mode, section 6. |
+| `sweep` | object | Sweep settings, including `batch_size` (positive integer, default 50: items one run offers for judgment) and `apply_limit` (non-negative integer, default 10: lessons one run applies); every key is in [sweep usage](docs/sweep.md#configuration). |
 | `slim_checkouts` | object | Maps a repository (`owner/name`) to its checkout on this machine, for the unattended slim. The step reads the checkout's remote and matches the lesson routing's produced surfaces through it, and never changes it. |
 
 `python3 scripts/lib/handoff.py config-get <key>` follows the executable contract
@@ -1062,6 +1063,24 @@ checks rerun without inheriting their earlier session ids; `complete` accepts
 `--open-sessions` to replace agent inspection evidence. These deferred asks and
 slot-pending asks return `phase: "planned"` with the expanded work list: perform
 only new `intent` entries and call `complete` again. Archive waits for those results.
+`inspect` and `run` offer at most `sweep.batch_size` (default 50) unambiguous
+items of abandoned sessions for judgment, fewest earlier offers first, then oldest
+by production time; each inspected item has `offered` and `judged`, and an
+unjudged one `offer_attempts`. An item neither offered nor decided
+is `not offered` and keeps its handoff. An act run stores every decision whose
+outcome is not `pending judgment`, `read failed` or `failed` in the re-offer
+record, `judged-items.json` beside the reports, keyed by item identity; later runs
+never offer those items again and plan their recorded decision, with supplied
+decisions taking precedence. A recorded decision whose outcome is one of those
+three is removed, and an offered item ending in one of them has its offer counted.
+`complete-undo` removes the items of every handoff it restores. A malformed record
+fails `inspect` and `run` with exit 1 and names the file. Watch-only never writes
+the record. At most
+`sweep.apply_limit` (default 10) lessons are planned as `apply_lesson` per run;
+the rest stay `carried` with `apply_limited: true` and keep their handoffs. Each
+`run` report has `batch`: `batch_size`, `items_offered`, `items_judged_earlier`,
+`items_left`, `apply_limit`, `apply_limit_reached` and `lessons_over_limit`.
+
 The global new-ticket limit (default 10) reserves a place for each planned
 creation across all directories. Excess items stay unfiled and one ask names
 the affected directories. This conservatively counts failed or preexisting

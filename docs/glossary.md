@@ -205,6 +205,18 @@ _Avoid_: filing switch, auto-file
 An unattended-safe pass over the handoffs in one scope: a directory together with every worktree of its repository, or every handoff on the machine. For each abandoned session in scope it applies the filing rules to the handoff's items, removes the session's clean, merged worktrees, archives the handoff once nothing in it is left unhandled, and writes a sweep report. With the auto-apply setting on, in act mode, it applies the session's carried lessons and knowledge by a wrap's rules. A sweep never acts on a session that is still open.
 _Avoid_: cleanup, reconcile, prune (prune is pickup's move of dead handoffs into the archive)
 
+**Sweep batch**:
+The items one sweep run offers for judgment: the oldest unjudged items of abandoned sessions, at most `sweep.batch_size` of them, default 50. An item left out keeps its handoff for a later run.
+_Avoid_: chunk, page
+
+**Re-offer record**:
+The file beside the sweep reports that keeps each judged item's decision by item identity. A judged item is never offered for judgment again; later runs plan its recorded decision until its handoff is archived. Only act mode writes it.
+_Avoid_: cursor, checkpoint (a checkpoint is a session's handoff write)
+
+**Apply limit**:
+`sweep.apply_limit`, default 10: the most lessons one sweep run applies with the auto-apply setting on. Lessons beyond it stay carried, are reported, and a later run applies them.
+_Avoid_: cap, quota
+
 **Filing rules**:
 The fixed, ordered table that decides what each carried item becomes: dropped with a reason, a comment on the ticket it names, an ask, a lesson or knowledge item for its native step, a document change, a decision record, agent decision log entry or change log entry, or a new ticket. A wrap and a sweep apply the same rules.
 _Avoid_: disposition (an open loop's own instruction), triage
