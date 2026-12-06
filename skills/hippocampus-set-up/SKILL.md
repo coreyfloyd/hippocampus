@@ -102,13 +102,22 @@ index file inside the root may also be added. With no answer, plan without
 lookup options: the section stays exactly as it is.
 
 Plan the answer with one `--lookup-addition <path>[=<note>]` per entry in search
-order and an optional `--lookup-tool <tool>`, or `--lookup-clear` to remove the
-section. The answer replaces the whole section, so pass every entry the user
-keeps; a repeated entry is kept once. A path outside the root, a built-in
+order, an optional `--lookup-tool <tool>`, or `--lookup-clear` to remove the
+additions and the tool. Each option changes only its own part of the section:
+passing additions replaces the whole list, so pass every entry the user keeps; a
+repeated entry is kept once. A path outside the root, a built-in
 location, or a path that is not a folder or Markdown file is a conflict. Show the
 exact `profile_diff`, then `apply` with the same options and the plan's
 `approval_fingerprint`. A rerun with the same answer, or with none, changes
 nothing.
+
+Offer the lookup prompt reminder. Both tools' prompt hook, installed with the
+package, stays silent until it is on. Once on, a prompt that looks for something
+already recorded (where is, is there already, did we already, find the note)
+gets a short reminder naming the session cache path from the profile and
+`knowledge-lookup`; other prompts get nothing. Plan `--lookup-prompt-reminder on`,
+show the exact `profile_diff` and apply only on approval. Rerunning it adds
+nothing. To remove it, plan and apply `--lookup-prompt-reminder off`.
 
 ## Configure policy: auto-apply and lesson routing
 

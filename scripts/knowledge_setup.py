@@ -19,7 +19,6 @@ import importlib.util
 import io
 import json
 import pathlib
-import re
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -39,10 +38,7 @@ FOLDERS = ("raw", "output", "docs", "wiki")
 FILES = (("operation_log_file", "docs/log.md"), ("decision_log_file", "docs/DECISIONS.md"),
          ("hot_file", "wiki/hot.md"))
 ROUTES = ("wiki_followup_destination", "artifact_followup_destination")
-LOOKUP_HEADING = "## Knowledge lookup"
-LOOKUP_SECTION = re.compile(r"^## Knowledge lookup[ \t]*\n.*?(?=^## |\Z)", re.M | re.S)
-LOOKUP_ENTRY = re.compile(r"^- `([^`\n]+)`(?: — (.+))?$", re.M)
-LOOKUP_TOOL = re.compile(r"^Search tool: (.+)$", re.M)
+lookup_module = _load("knowledge_lookup", HERE / "lib/knowledge_lookup.py")
 
 
 def parsed(path):
@@ -72,40 +68,22 @@ def kind(path):
     return "file" if path.is_file() else "other" if path.exists() or path.is_symlink() else "absent"
 
 
-def lookup_current(text):
-    """The user's search additions and tool preference recorded in the profile body."""
-    sections = LOOKUP_SECTION.findall(text or "")
-    if len(sections) > 1:
-        raise ValueError(f"the knowledge profile has more than one {LOOKUP_HEADING!r} section; merge them first")
-    body = sections[0] if sections else ""
-    tool = LOOKUP_TOOL.search(body)
-    return {"additions": [{"path": path, "note": note.strip() if note else None}
-                          for path, note in LOOKUP_ENTRY.findall(body)],
-            "tool": tool[1].strip() if tool else None}
+def lookup_answer(base, current, lookup, problems):
+    """The section after the answer: each option replaces only its own part.
 
-
-def lookup_section(lookup):
-    if not lookup["additions"] and not lookup["tool"]:
-        return ""
-    lines = [LOOKUP_HEADING, "", "Searched after the built-in locations, in this order:", ""]
-    lines += [f"- `{row['path']}`" + (f" — {row['note']}" if row["note"] else "") for row in lookup["additions"]]
-    if lookup["tool"]:
-        lines += ["", f"Search tool: {lookup['tool']}"]
-    return "\n".join(lines) + "\n"
-
-
-def with_lookup(text, lookup):
-    """Replace the one lookup section, or append it; an empty answer removes it."""
-    section = lookup_section(lookup)
-    if LOOKUP_SECTION.search(text):
-        return LOOKUP_SECTION.sub(lambda _: section + ("\n" if section else ""), text, count=1).rstrip("\n") + "\n"
-    return text.rstrip("\n") + "\n\n" + section if section else text
-
-
-def lookup_answer(base, additions, tool, problems):
-    """The approved order with repeats collapsed; an unusable path is a conflict."""
+    Additions keep the given order with repeats collapsed; an unusable path is a conflict.
+    """
+    answer = dict(current)
+    if lookup.get("clear"):
+        answer.update(additions=[], tool=None)
+    if lookup.get("tool"):
+        answer["tool"] = lookup["tool"].strip() or None
+    if lookup.get("prompt_reminder"):
+        answer["prompt_reminder"] = lookup["prompt_reminder"] == "on"
+    if not lookup.get("additions"):
+        return answer
     rows = {}
-    for item in additions:
+    for item in lookup["additions"]:
         path, _, note = item.partition("=")
         path = path.strip().rstrip("/")
         target = base / path if base else None
@@ -119,8 +97,8 @@ def lookup_answer(base, additions, tool, problems):
             problems.append(f"lookup addition {path!r} is not a folder or Markdown index file in knowledge_root")
         else:
             rows.setdefault(path, note.strip() or None)
-    return {"additions": [{"path": path, "note": note} for path, note in rows.items()],
-            "tool": (tool or "").strip() or None}
+    answer["additions"] = [{"path": path, "note": note} for path, note in rows.items()]
+    return answer
 
 
 def plan(profile, root=None, routes=None, lookup=None):
@@ -199,15 +177,15 @@ def plan(profile, root=None, routes=None, lookup=None):
         proposed = policy.with_field(proposed, key, value)
     # User search additions: detected folders are shown; only an explicit answer changes the section.
     base = pathlib.Path(root_value) if root_value and pathlib.Path(root_value).is_absolute() else None
-    current = lookup_current(original)
+    current = lookup_module.current(original)
     listed = {row["path"] for row in current["additions"]}
     detected = sorted(path.name for path in base.iterdir() if path.is_dir() and not path.name.startswith(".")
                       and path.name not in FOLDERS and path.name not in listed) if base and base.is_dir() else []
     result["lookup"] = {"detected": detected, "current": current, "proposed": None}
     if lookup is not None:
-        answer = lookup_answer(base, lookup.get("additions", ()), lookup.get("tool"), result["conflicts"])
+        answer = lookup_answer(base, current, lookup, result["conflicts"])
         result["lookup"]["proposed"] = answer
-        proposed = with_lookup(proposed, answer)
+        proposed = lookup_module.replaced(proposed, answer)
     result["profile_diff"] = "".join(difflib.unified_diff(
         (original or "").splitlines(keepends=True), proposed.splitlines(keepends=True), str(profile), str(profile)))
     if original is not None and not result["profile_diff"]:
@@ -280,14 +258,17 @@ def main():
     parser.add_argument("--lookup-addition", action="append", default=[], metavar="PATH[=NOTE]",
                         help="a user search addition inside the knowledge root, in search order; repeat for each")
     parser.add_argument("--lookup-tool", help="the user's preferred search tool for the knowledge lookup")
-    parser.add_argument("--lookup-clear", action="store_true", help="remove every user search addition")
+    parser.add_argument("--lookup-clear", action="store_true", help="remove every user search addition and the tool")
+    parser.add_argument("--lookup-prompt-reminder", choices=("on", "off"),
+                        help="turn the lookup prompt reminder of both tools on or off")
     parser.add_argument("--approval-fingerprint", help="fingerprint printed by the approved plan")
     args = parser.parse_args()
     lookup = None
     if args.lookup_clear and (args.lookup_addition or args.lookup_tool):
         parser.error("--lookup-clear cannot be combined with --lookup-addition or --lookup-tool")
-    if args.lookup_clear or args.lookup_addition or args.lookup_tool:
-        lookup = {"additions": args.lookup_addition, "tool": args.lookup_tool}
+    if args.lookup_clear or args.lookup_addition or args.lookup_tool or args.lookup_prompt_reminder:
+        lookup = {"additions": args.lookup_addition, "tool": args.lookup_tool, "clear": args.lookup_clear,
+                  "prompt_reminder": args.lookup_prompt_reminder}
     profile = policy.compose.profile_path()  # The one profile every knowledge reader reads.
     routes = {"wiki_followup_destination": args.wiki_followup,
               "artifact_followup_destination": args.artifact_followup}

@@ -122,7 +122,7 @@ The three rules `harness.py edit` checks before applying a slim change: no new p
 The configured root containing retained sources in `raw/`, research artifacts in `output/`, operating records in `docs/`, and a compiled `wiki/`.
 
 **Knowledge lookup**:
-A local-only read of the knowledge root, by the `knowledge-lookup` skill, for what is already recorded about a named reference. It reads the entry files, then searches the compiled wiki, operating records, research outputs, retained raw sources and the user's search additions in that order with bounded searches, and reports a cited hit, a miss or an access error. It never searches the web, asks for a product decision or writes knowledge; research skills run it first and own any external research. A short reminder at session start and after compaction names it.
+A local-only read of the knowledge root, by the `knowledge-lookup` skill, for what is already recorded about a named reference. It walks the indexes down: the session cache, the master index to pick a topic, that topic's indexes to pick articles (the output catalog for reports), then the pages. Only as a fallback does it search the compiled wiki, operating records, research outputs, retained raw sources and the user's search additions, in that order and bounded. It reports a cited hit, a miss or an access error. It never searches the web, asks for a product decision or writes knowledge; research skills run it first and own any external research. A short reminder at session start and after compaction names it, and once set-up turns it on, so does a reminder on prompts that look for something already recorded.
 _Avoid_: knowledge search, vault search
 
 **User search additions**:

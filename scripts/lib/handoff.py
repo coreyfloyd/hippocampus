@@ -43,6 +43,11 @@ _location_spec = importlib.util.spec_from_file_location(
 )
 _location = importlib.util.module_from_spec(_location_spec)
 _location_spec.loader.exec_module(_location)
+_lookup_spec = importlib.util.spec_from_file_location(
+    "knowledge_lookup", Path(__file__).with_name("knowledge_lookup.py")
+)
+_lookup = importlib.util.module_from_spec(_lookup_spec)
+_lookup_spec.loader.exec_module(_lookup)
 
 
 DEFAULT_STATE_DIR = "~/.local/state/hippocampus/handoffs"
@@ -2145,10 +2150,13 @@ def transcript_usage(transcript: str, codex: bool) -> tuple[int, int] | None:
 
 
 def context_guard(payload: Mapping[str, Any]) -> None:
-    """Emit the deterministic high-context handoff nudge, if applicable."""
+    """Emit the lookup prompt reminder and the deterministic high-context handoff nudge, if applicable."""
     if not is_interactive(payload):
         return
     remember_transcript(payload)
+    reminder = _lookup.prompt_reminder(payload.get("prompt"))
+    if reminder:
+        print(reminder)
     if maintenance_only(str(payload.get("session_id") or ""), payload):
         return
     transcript = str(payload.get("transcript_path") or "")

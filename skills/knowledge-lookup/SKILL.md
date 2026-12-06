@@ -26,29 +26,40 @@ Read the knowledge profile, `${XDG_CONFIG_HOME:-~/.config}/hippocampus/profile.m
 its frontmatter `knowledge_root` and `hot_file`, and its body's optional
 `## Knowledge lookup` section. That section lists the user's search additions,
 one list entry per folder or Markdown index file, its path in backticks and
-relative to the knowledge root, in search order, and may name a `Search tool:` preference. Set-up writes
-it with the user's approval; this skill only reads it.
+relative to the knowledge root, in search order, and may name a `Search tool:` preference and turn on the lookup prompt
+reminder. Set-up writes it with the user's approval; this skill only reads it.
 
 Without a readable profile or `knowledge_root`, report an access error naming the
 profile path and stop. Do not start set-up.
 
-## 2. Read the entry files
+## 2. Walk the indexes down to the pages
 
-Before searching, read the knowledge root's entry files that exist, at most the
-first 200 lines of each:
+Read each file below at most to its first 200 lines, and keep a list of every
+index you read for the report. Skip a file that does not exist without reporting
+it as an error.
 
-- the session cache, the profile's `hot_file`;
-- the wiki master index, `wiki/_master-index.md`;
-- the research outputs catalog, the first of `output/_index.md`, `output/index.md`
-  or `output/README.md` that exists.
+1. **Session cache**: the profile's `hot_file`. When it answers, go to the report.
+2. **Master index**: the path the profile names for it, otherwise
+   `wiki/_master-index.md`. Pick the topic folders whose description fits the
+   name.
+3. **Topic indexes**: read each picked folder's `_index.md` and pick the
+   articles that fit. When a folder has sub-indexes, follow each `_index.md`
+   down the same way.
+4. **Pages**: read the picked pages, following links only to files inside the
+   knowledge root, at most 5 pages.
 
-Use them to pick the likely files and read those first. Follow a link only to a
-file inside the knowledge root. When these files already give a useful answer,
-go to the report.
+When the question is about reports or research outputs, or the master index
+leads to nothing in the wiki, also read the **output catalog** at the same level
+as the master index: the path the profile names for it, otherwise
+`output/catalog.md`. Pick the reports that fit and read them as pages. The
+catalog never replaces the topic-index step for the wiki.
 
-## 3. Search the locations in order
+When the pages give a useful answer, go to the report.
 
-Search these locations under the knowledge root, in this order:
+## 3. Search as a fallback
+
+When the indexes and their pages give no useful answer, search these
+locations under the knowledge root, in this order:
 
 1. `wiki/`: compiled knowledge;
 2. `docs/`: operating records, including the operation and decision logs;
@@ -76,7 +87,7 @@ evidence.
 
 ## 4. Report
 
-Report exactly one result, then stop:
+Report exactly one result, with every index read in step 2, then stop:
 
 - **Hit.** The answer in one to three sentences. Cite each claim with its file
   path relative to the knowledge root and its date: a date the file states,

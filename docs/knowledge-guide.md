@@ -67,9 +67,10 @@ question
   -> cited answer in the conversation
 ```
 
-The knowledge lookup reads the entry files, then searches `wiki/`, `docs/`,
-`output/`, `raw/` and your search additions in that order, and never searches the
-web. Session start and compaction remind each session to use it.
+The knowledge lookup reads the session cache, then the master index, the topic
+indexes and the pages they name (the output catalog for reports). Only as a
+fallback does it search `wiki/`, `docs/`, `output/`, `raw/` and your search
+additions, and it never searches the web. Session start and compaction remind each session to use it.
 
 Inline research does not automatically create a notebook, file, or knowledge
 capture task.

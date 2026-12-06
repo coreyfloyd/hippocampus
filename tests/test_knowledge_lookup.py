@@ -77,3 +77,51 @@ def test_an_oversized_handoff_projects_with_the_reminder_inside_the_budget(runti
     for text in contexts(runtime, 'compact'):
         assert REMINDER in text
         assert len(text.encode()) <= LIMIT
+
+
+GUARD_CLAUDE = ROOT / 'scripts/context-guard.sh'
+
+
+def prompt_outputs(runtime, prompt):
+    """What each tool's prompt hook adds for this prompt: Claude Code reads stdout, Codex reads its JSON."""
+    directory, env, transcript = runtime
+    payload = json.dumps({'cwd': str(directory), 'session_id': 'test', 'transcript_path': str(transcript),
+                          'prompt': prompt, 'hook_event_name': 'UserPromptSubmit'})
+    claude = subprocess.run(['bash', str(GUARD_CLAUDE)], cwd=directory, input=payload, env=env,
+                            text=True, capture_output=True, timeout=9)
+    codex = subprocess.run([sys.executable, str(CODEX), 'context-guard'], cwd=directory, input=payload,
+                           env=env, text=True, capture_output=True, timeout=9)
+    assert claude.returncode == codex.returncode == 0, claude.stderr + codex.stderr
+    codex_text = json.loads(codex.stdout)['hookSpecificOutput']['additionalContext'] if codex.stdout.strip() else ''
+    return claude.stdout.strip(), codex_text
+
+
+def knowledge_profile(runtime, section):
+    directory, env, _ = runtime
+    root = directory / 'knowledge'
+    profile = Path(env['XDG_CONFIG_HOME']) / 'hippocampus/profile.md'
+    profile.parent.mkdir(parents=True, exist_ok=True)
+    profile.write_text(f'---\nprofile_version: 4\nknowledge_root: {root}\nhot_file: notes/cache.md\n---\n\n{section}')
+    return root / 'notes/cache.md'
+
+
+LOOKUP_PROMPT = 'Where is the note about parser budgets?'
+
+
+def test_a_lookup_prompt_gets_the_configured_session_cache_and_skill_in_both_tools(runtime):
+    cache = knowledge_profile(runtime, '## Knowledge lookup\n\nPrompt reminder: on\n')
+    claude, codex = prompt_outputs(runtime, LOOKUP_PROMPT)
+    assert claude == codex
+    assert str(cache) in claude and 'knowledge-lookup' in claude
+
+
+def test_other_prompts_get_nothing(runtime):
+    knowledge_profile(runtime, '## Knowledge lookup\n\nPrompt reminder: on\n')
+    assert prompt_outputs(runtime, 'Refactor the parser and run the tests') == ('', '')
+
+
+@pytest.mark.parametrize('section', ['', '## Knowledge lookup\n\n- `media`\n', None])
+def test_without_the_approved_switch_or_a_profile_the_hook_is_a_safe_no_op(runtime, section):
+    if section is not None:
+        knowledge_profile(runtime, section)
+    assert prompt_outputs(runtime, LOOKUP_PROMPT) == ('', '')

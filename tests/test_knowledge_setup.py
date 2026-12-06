@@ -270,7 +270,7 @@ def test_setup_detects_extra_folders_and_proposes_nothing_without_an_answer():
     lookup_ready_root()
     plan = planned()
     assert plan['lookup']['detected'] == ['media', 'notes']
-    assert plan['lookup']['current'] == {'additions': [], 'tool': None}
+    assert plan['lookup']['current'] == {'additions': [], 'tool': None, 'prompt_reminder': False}
     assert plan['status'] == 'complete' and not plan['profile_diff']
 
 
@@ -283,7 +283,7 @@ def test_approved_additions_are_written_once_and_a_rerun_neither_duplicates_nor_
     before = profile_path().read_text()
     approve(plan, *answer)
     expected = {'additions': [{'path': 'media', 'note': 'Saved-video index'}, {'path': 'notes', 'note': None}],
-                'tool': 'rg'}
+                'tool': 'rg', 'prompt_reminder': False}
     for again in (planned(*answer), planned()):
         assert again['status'] == 'complete' and not again['profile_diff']
         assert again['lookup']['current'] == expected
@@ -309,7 +309,7 @@ def test_clearing_additions_removes_the_section_after_approval():
     cleared = planned('--lookup-clear')
     assert cleared['profile_diff']
     approve(cleared, '--lookup-clear')
-    assert planned()['lookup']['current'] == {'additions': [], 'tool': None}
+    assert planned()['lookup']['current'] == {'additions': [], 'tool': None, 'prompt_reminder': False}
 
 
 @pytest.mark.parametrize('bad', ['../outside', '/absolute', 'missing', 'wiki', 'loose.txt'])
@@ -321,3 +321,18 @@ def test_an_addition_outside_the_root_missing_built_in_or_not_a_folder_is_a_conf
     assert not plan['ready'] and plan['conflicts']
     assert setup('apply', '--approval-fingerprint', plan['approval_fingerprint'], '--lookup-addition', bad).returncode == 1
     assert tree(root) == before
+
+
+def test_the_prompt_reminder_switch_is_shown_written_once_and_keeps_the_additions():
+    lookup_ready_root()
+    approve(planned('--lookup-addition', 'media'), '--lookup-addition', 'media')
+    plan = planned('--lookup-prompt-reminder', 'on')
+    assert plan['profile_diff'] and plan['lookup']['current']['prompt_reminder'] is False
+    approve(plan, '--lookup-prompt-reminder', 'on')
+    for again in (planned('--lookup-prompt-reminder', 'on'), planned()):
+        assert again['status'] == 'complete' and not again['profile_diff']
+        assert again['lookup']['current']['prompt_reminder'] is True
+        assert [row['path'] for row in again['lookup']['current']['additions']] == ['media']
+    approve(planned('--lookup-prompt-reminder', 'off'), '--lookup-prompt-reminder', 'off')
+    assert planned()['lookup']['current']['prompt_reminder'] is False
+    assert [row['path'] for row in planned()['lookup']['current']['additions']] == ['media']
