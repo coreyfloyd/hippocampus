@@ -129,7 +129,7 @@ _Avoid_: launch setup
 `wiki/_master-index.md`, the map of every wiki topic. Its topic lines are a generated block, rewritten on every write: one line per topic folder with its link, article count and hand-written description, or a `description needed` marker. Text outside the block is never changed.
 
 **Output catalog**:
-The generated list of research reports, `output/catalog.md` unless the knowledge profile's `output_catalog_file` names another path: reports waiting for absorb or a decision first, then absorbed ones, each with date, title, status and promotion target from its frontmatter. Rewritten on every write; edits to it are replaced.
+The generated list of research reports, `output/catalog.md` unless the knowledge profile's `output_catalog_file` names another path: reports waiting for absorb or a decision first, then absorbed or closed ones (status `absorbed`, `declined` or `superseded`), each with date, title, status and promotion target from its frontmatter. Rewritten on every write; edits to it are replaced.
 _Avoid_: report index
 
 **Session cache**:

@@ -57,7 +57,13 @@ Outside the wiki, `output/catalog.md` (the profile's optional
 `output_catalog_file`) lists every report: those waiting for absorb or a
 decision first, then absorbed ones, with date, title, status and promotion
 target from each report's frontmatter (`title`, `created`, `status`,
-`promotable_to`), falling back to its first heading and its file name.
+`promotable_to`), falling back to its first heading and its file name. A status
+of `absorbed`, `declined` or `superseded` lists a report as done; any other
+status, or none, lists it as waiting. Hidden and `_`-prefixed paths and README,
+AGENTS and CLAUDE files are not reports. Article counts include only files
+directly in a topic folder. The first time the block is added to a hand-written
+master index, each topic's description is taken from an existing line that
+links its `_index.md`.
 
 `scripts/knowledge_index.py all` regenerates both, and `all --check` reports a
 stale one without writing. The skills that write the wiki or `output/` run it

@@ -19,6 +19,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import subprocess
 import sys
 
@@ -30,6 +31,9 @@ NO_INDEX = f"{NEEDED} (no _index.md)"
 DEFAULT_CATALOG = "output/catalog.md"
 HOOK_MARK = "# hippocampus knowledge index hook"
 CHAIN_SUFFIX = ".pre-hippocampus"
+# A report whose status is one of these is done: absorb marks a finished report absorbed.
+DONE = {"absorbed", "declined", "superseded"}
+NOT_REPORTS = {"readme.md", "agents.md", "claude.md"}
 LINE = re.compile(r"^- (?:\[\[[^|\]]*\|(?P<linked>[^\]]+)\]\]|(?P<bare>.+?)) · \d+ articles? — (?P<desc>.*)$")
 
 
@@ -84,16 +88,34 @@ def descriptions(block):
     return found
 
 
+def seeded(text, topics):
+    """First run only: a description from a hand-written line that links a topic's _index.md."""
+    found = {}
+    for topic in topics:
+        name = re.escape(topic)
+        pattern = re.compile(rf"(?:\[\[(?:wiki/)?{name}/_index(?:\.md)?(?:\|[^\]]*)?\]\]"
+                             rf"|\[[^\]]*\]\((?:\.?/)?(?:wiki/)?{name}/_index(?:\.md)?\))\s*[—–:-]?\s*(.*)$")
+        for line in text.splitlines():
+            match = pattern.search(line)
+            if match and match[1].strip():
+                found[topic] = match[1].strip()
+                break
+    return found
+
+
 def index_text(root, existing, catalog):
     if existing.count(START) != existing.count(END) or existing.count(START) > 1 or (
             START in existing and existing.index(START) > existing.index(END)):
         raise ValueError(f"wiki/_master-index.md has a broken generated block; keep exactly one {START} ... {END} pair")
     before, block, after = (existing.partition(START)[0], *existing.partition(START)[2].partition(END)[::2]) \
         if START in existing else (existing, "", None)
-    kept = descriptions(block)
+    wiki = root / "wiki"
+    folders = sorted(path for path in wiki.iterdir() if path.is_dir() and not path.name.startswith((".", "_"))) \
+        if wiki.is_dir() else []
+    kept = descriptions(block) if after is not None else seeded(before, [folder.name for folder in folders])
     lines = [START]
-    for folder in sorted(path for path in (root / "wiki").iterdir()
-                         if path.is_dir() and not path.name.startswith((".", "_"))):
+    for folder in folders:
+        # Articles sit flat in a topic folder (the contract); nested folders are not counted.
         count = sum(1 for path in folder.glob("*.md") if path.name != "_index.md")
         noun = "article" if count == 1 else "articles"
         description = kept.get(folder.name, "")
@@ -127,20 +149,31 @@ def frontmatter(text):
 def entry(root, path):
     text = path.read_text(encoding="utf-8", errors="replace")
     values = frontmatter(text)
-    heading = next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), None)
+    lines = text.splitlines()
+    if lines and lines[0].strip() == "---":  # The heading comes from the body, never the frontmatter.
+        closing = next((number for number, line in enumerate(lines[1:], 1) if line.strip() == "---"), 0)
+        lines = lines[closing + 1:]
+    body = "\n".join(lines)
+    heading = next((line[2:].strip() for line in body.splitlines() if line.startswith("# ")), None)
     dated = re.match(r"\d{4}-\d{2}-\d{2}", path.name)
     date = values.get("created") or values.get("date") or (dated.group(0) if dated else "undated")
     title = values.get("title") or heading or path.stem
     status = values.get("status") or "waiting"
     line = f"- {date} · {link(root, path, title)} · {status} · target: {values.get('promotable_to') or 'none'}"
-    return status.lower() == "absorbed", date, path.relative_to(root).as_posix(), line
+    return status.lower() in DONE, date, path.relative_to(root).as_posix(), line
+
+
+def report_files(folder):
+    """Markdown reports: no hidden or underscore paths and no folder notes such as a README."""
+    return [path for path in sorted(folder.rglob("*.md")) if path.name.lower() not in NOT_REPORTS
+            and not any(part.startswith((".", "_")) for part in path.relative_to(folder).parts)]
 
 
 def catalog_text(root, catalog):
-    reports = [entry(root, path) for path in sorted((root / "output").rglob("*.md")) if path != catalog]
+    reports = [entry(root, path) for path in report_files(root / "output") if path != catalog]
     derived = root / "raw/derived"
     if derived.is_dir():  # Absorb retains a completed report here, marked absorbed.
-        reports += [row for row in (entry(root, path) for path in sorted(derived.rglob("*.md"))) if row[0]]
+        reports += [row for row in (entry(root, path) for path in report_files(derived)) if row[0]]
     waiting = sorted((row for row in reports if not row[0]), key=lambda row: row[2])
     absorbed = sorted((row for row in reports if row[0]), key=lambda row: row[2])
     # Newest first and undated last; the stable sort by path above breaks ties.
@@ -148,7 +181,7 @@ def catalog_text(root, catalog):
     absorbed.sort(key=lambda row: (row[1] != "undated", row[1]), reverse=True)
     lines = ["# Output catalog", "", "Generated by hippocampus from each report's frontmatter; edits here are replaced.", "",
              f"## Waiting for absorb or a decision ({len(waiting)})", "", *(row[3] for row in waiting), "",
-             f"## Absorbed ({len(absorbed)})", "", *(row[3] for row in absorbed)]
+             f"## Absorbed or closed ({len(absorbed)})", "", *(row[3] for row in absorbed)]
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
@@ -168,7 +201,11 @@ def regenerate(profile, which, check, stage):
     for path, _ in targets:
         print(f"{'stale' if check else 'updated'} {path}" if path in changed else f"current {path}")
     if stage and changed and not check:
-        subprocess.run(["git", "-C", str(root), "add", "--", *map(str, changed)], check=True)
+        # A generated file the repository ignores stays unstaged; git add would refuse it.
+        tracked = [str(path) for path in changed if subprocess.run(
+            ["git", "-C", str(root), "check-ignore", "-q", "--", str(path)]).returncode != 0]
+        if tracked:
+            subprocess.run(["git", "-C", str(root), "add", "--", *tracked], check=True)
     return 1 if check and changed else 0
 
 
@@ -201,12 +238,12 @@ def hook_plan(profile):
             result["status"] = "proposed"
             script = hook_script()
             lines = ["#!/bin/sh", HOOK_MARK + ": regenerates the master index and output catalog, then stages them.",
-                     f"script='{script}'", 'if [ -f "$script" ]; then',
+                     f"script={shlex.quote(str(script))}", 'if [ -f "$script" ]; then',
                      '  python3 "$script" all --stage || echo "hippocampus: regeneration failed; commit continues" >&2',
                      "else",
                      '  echo "hippocampus: $script not found; master index and catalog not regenerated" >&2', "fi"]
             if result["chain_path"]:
-                lines += [f"exec '{chain}' \"$@\""]
+                lines += [f'exec {shlex.quote(str(chain))} "$@"']
             result["hook_content"] = "\n".join(lines) + "\n"
     result["approval_fingerprint"] = hashlib.sha256(json.dumps(result, sort_keys=True).encode()).hexdigest()
     return result
@@ -219,11 +256,21 @@ def hook_apply(profile, fingerprint):
     if plan["status"] == "proposed":
         hook = pathlib.Path(plan["hook_path"])
         hook.parent.mkdir(parents=True, exist_ok=True)
-        if plan["chain_path"]:
-            os.rename(hook, plan["chain_path"])  # The existing hook keeps its bytes and runs after ours.
-        with hook.open("x", encoding="utf-8") as handle:
+        temporary = hook.with_name(f".{hook.name}.hippocampus-new")
+        with temporary.open("x", encoding="utf-8") as handle:
             handle.write(plan["hook_content"])
-        hook.chmod(0o755)
+        temporary.chmod(0o755)
+        moved = False
+        try:
+            if plan["chain_path"]:
+                os.rename(hook, plan["chain_path"])  # The existing hook keeps its bytes and runs after ours.
+                moved = True
+            os.replace(temporary, hook)
+        except OSError:
+            if moved:
+                os.rename(plan["chain_path"], hook)
+            temporary.unlink(missing_ok=True)
+            raise
         plan["status"] = "installed"
     return plan
 

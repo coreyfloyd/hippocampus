@@ -223,7 +223,11 @@ at the profile's `output_catalog_file` (default `output/catalog.md`) (`catalog`)
 (`all`). It prints one line per file: `updated`, `current` or, with `--check`, `stale`.
 A file whose content would not change is not rewritten. `--check` writes nothing and exits
 1 when a file is stale. `--stage` runs `git add` on the files it changed. Text outside the
-block's markers is kept byte for byte; a broken marker pair exits 1 with nothing written.
+block's markers is kept byte for byte; a broken marker pair exits 1 with nothing written. On
+the first run, a topic's description is seeded from a line outside the block that links its
+`_index.md`. A catalog report with status `absorbed`, `declined` or `superseded` is done; hidden
+or `_`-prefixed paths and README, AGENTS and CLAUDE files are skipped. `--stage` leaves a file
+the repository ignores unstaged.
 `hook plan` prints `status` (`not-a-repository`, `installed` or `proposed`), `hook_path`,
 `hook_content`, `chain_path` (where an existing pre-commit hook moves, to run after the
 new one) and `approval_fingerprint`, and writes nothing. `hook apply --approval-fingerprint F`

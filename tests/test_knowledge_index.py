@@ -112,6 +112,38 @@ def test_an_unchanged_index_is_not_rewritten_and_a_broken_block_is_refused():
     assert path.read_text() == f'intro\n{START}\n- half a block\n'
 
 
+def test_first_run_seeds_descriptions_from_a_hand_written_master_index():
+    root = knowledge_root()
+    topic(root, 'ai', 1)
+    topic(root, 'cooking', 1)
+    topic(root, 'travel', 1)
+    hand = ('# Map\n\n- [[wiki/ai/_index|AI]] — Models and agents\n'
+            '- [Cooking](cooking/_index.md): Recipes and technique\n- travel has no link\n')
+    (root / 'wiki/_master-index.md').write_text(hand)
+    run('index')
+    text = (root / 'wiki/_master-index.md').read_text()
+    assert text.startswith(hand)
+    assert [line for line in block(text).splitlines() if line.startswith('- ')] == [
+        '- [[wiki/ai/_index|ai]] · 1 article — Models and agents',
+        '- [[wiki/cooking/_index|cooking]] · 1 article — Recipes and technique',
+        '- [[wiki/travel/_index|travel]] · 1 article — description needed']
+
+
+def test_a_wiki_disabled_profile_gets_the_catalog_and_no_index():
+    root = Path(os.environ['XDG_DATA_HOME']) / 'knowledge'
+    for folder in ('raw', 'output', 'docs'):
+        (root / folder).mkdir(parents=True)
+    for name in ('docs/log.md', 'docs/DECISIONS.md'):
+        (root / name).touch()
+    profile_path().parent.mkdir(parents=True)
+    profile_path().write_text(f'---\nprofile_version: 4\nknowledge_root: {root}\noperation_log_file: docs/log.md\n'
+                              'decision_log_file: docs/DECISIONS.md\nartifact_followup_destination: Tasks\n'
+                              'wiki_enabled: false\n---\n')
+    report(root, '2026-09-03-a.md', '# A\n')
+    assert run('all').returncode == 0
+    assert (root / 'output/catalog.md').is_file() and not (root / 'wiki').exists()
+
+
 def report(root, name, text, folder='output'):
     path = root / folder / name
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -140,9 +172,26 @@ def test_catalog_lists_waiting_reports_before_absorbed_ones_with_their_fields_an
         '- 2026-10-01 · [[output/2026-10-01-heading|From the heading]] · waiting · target: none',
         '- 2026-09-03 · [[output/2026-09-03-routing|Model routing]] · decision needed · target: wiki/ai/routing.md',
         '- undated · [[output/notes/plain|plain]] · waiting · target: none',
-        '## Absorbed (2)',
+        '## Absorbed or closed (2)',
         '- 2026-08-01 · [[output/2026-08-01-done|Done here]] · absorbed · target: none',
         '- 2026-07-01 · [[raw/derived/2026-07-01-retained|Retained]] · absorbed · target: wiki/x.md']
+
+
+def test_catalog_skips_non_reports_and_treats_closed_statuses_as_done():
+    root = knowledge_root()
+    report(root, 'README.md', '# About this folder\n')
+    report(root, '.drafts/2026-01-01-x.md', '# Draft\n')
+    report(root, '_templates/report.md', '# Template\n')
+    report(root, '2026-09-01-declined.md', '---\ntitle: Declined\nstatus: declined\n---\n')
+    report(root, '2026-09-02-superseded.md', '---\ntitle: Old\nstatus: Superseded\n---\n')
+    report(root, '2026-09-03-open.md', '---\n# title: commented out\n---\n\n# Open one\n')
+    run('catalog')
+    assert entries((root / 'output/catalog.md').read_text()) == [
+        '## Waiting for absorb or a decision (1)',
+        '- 2026-09-03 · [[output/2026-09-03-open|Open one]] · waiting · target: none',
+        '## Absorbed or closed (2)',
+        '- 2026-09-02 · [[output/2026-09-02-superseded|Old]] · Superseded · target: none',
+        '- 2026-09-01 · [[output/2026-09-01-declined|Declined]] · declined · target: none']
 
 
 def test_catalog_is_deterministic_and_untouched_when_nothing_changed():
@@ -170,7 +219,8 @@ def test_catalog_path_comes_from_the_profile_and_the_index_links_it():
     assert run('all', '--check').returncode == 0
 
 
-@pytest.mark.parametrize('value', ['/abs/catalog.md', '../catalog.md', ''])
+@pytest.mark.parametrize('value', ['/abs/catalog.md', '../catalog.md', '', 'output/catalog.txt',
+                                   'wiki/_master-index.md'])
 def test_profile_refuses_a_catalog_path_outside_the_root(value):
     knowledge_root(f'output_catalog_file: {value}\n')
     result = subprocess.run([sys.executable, str(VALIDATE), str(profile_path())], text=True, capture_output=True)
@@ -225,6 +275,33 @@ def test_commit_regenerates_and_stages_both_files_and_runs_an_existing_hook():
     assert 'wiki/_master-index.md' in committed and 'output/catalog.md' in committed
     assert (root.parent / 'existing-hook-ran').read_text() == 'ran\n'
     assert git(root, 'status', '--porcelain', '--', 'wiki/_master-index.md', 'output/catalog.md') == ''
+
+
+def test_a_symlinked_existing_hook_is_kept_and_chained(tmp_path):
+    root = knowledge_root()
+    git(root, 'init', '-q')
+    target = tmp_path / 'shared-hook'
+    target.write_text('#!/bin/sh\necho shared >> "$(git rev-parse --show-toplevel)/../shared-ran"\n')
+    target.chmod(0o755)
+    (root / '.git/hooks/pre-commit').symlink_to(target)
+    plan = hook_plan()
+    assert run('hook', 'apply', '--approval-fingerprint', plan['approval_fingerprint']).returncode == 0
+    assert Path(plan['chain_path']).is_symlink() and Path(plan['chain_path']).resolve() == target
+    report(root, '2026-09-03-a.md', '# A\n')
+    git(root, 'add', 'output/2026-09-03-a.md')
+    git(root, 'commit', '-q', '-m', 'one')
+    assert (root.parent / 'shared-ran').read_text() == 'shared\n'
+
+
+def test_stage_leaves_a_gitignored_catalog_unstaged():
+    root = knowledge_root()
+    git(root, 'init', '-q')
+    (root / '.gitignore').write_text('output/catalog.md\n')
+    report(root, '2026-09-03-a.md', '# A\n')
+    result = run('all', '--stage')
+    assert result.returncode == 0, result.stderr
+    staged = git(root, 'diff', '--cached', '--name-only').split()
+    assert staged == ['wiki/_master-index.md']
 
 
 def test_hook_plan_reports_a_root_that_is_not_a_git_repository():

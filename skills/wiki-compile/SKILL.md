@@ -54,7 +54,7 @@ Update each touched topic `_index.md`. The topic lines in `wiki/_master-index.md
 
 ### 4. Finish
 
-Report articles created or updated, source dispositions, tensions, gaps, and proposed hubs. After a non-exploratory approved run, rewrite the configured session cache by the contract's session cache rule (four sections, rewritten whole, under 500 words) and append an operation entry to the configured operation log. Record approved taxonomy or policy decisions in the configured decision log; route actionable wiki-maintenance follow-ups to `wiki_followup_destination`. Then run `python3 ../../scripts/knowledge_index.py all` (resolved relative to this skill) to regenerate the master index block and the output catalog. Commit the knowledge-base work according to its local rules.
+Report articles created or updated, source dispositions, tensions, gaps, and proposed hubs. After a non-exploratory approved run, rewrite the configured session cache by the contract's session cache rule (four sections, rewritten whole, under 500 words, with one link to the output catalog under Active threads) and append an operation entry to the configured operation log. Record approved taxonomy or policy decisions in the configured decision log; route actionable wiki-maintenance follow-ups to `wiki_followup_destination`. Then run `python3 ../../scripts/knowledge_index.py all` (resolved relative to this skill) to regenerate the master index block and the output catalog. Commit the knowledge-base work according to its local rules.
 
 ## Special source types
 

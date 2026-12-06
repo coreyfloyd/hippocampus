@@ -250,6 +250,8 @@ def validate(path, require_wiki=False, planned=()):
         resolved = (root / catalog).resolve()
         if resolved == root or not resolved.is_relative_to(root):
             fail("output_catalog_file escapes knowledge_root")
+        if catalog.suffix != ".md" or resolved == root / "wiki/_master-index.md":
+            fail("output_catalog_file must be a Markdown file other than the master index")
 
     # Meeting adapters are optional, independent, runtime-neutral settings.
     for key in ("meeting_transcript_source", "meeting_event_source", "meeting_note_path"):
