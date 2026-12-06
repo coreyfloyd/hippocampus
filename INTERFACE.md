@@ -498,7 +498,8 @@ included, and names the sources the block names: an Edit or MultiEdit replacemen
 reaches into the block, a Write whose content changes it, or an apply_patch Add File or
 Update File hunk that changes it. The guard applies the edit to the file's text in memory and
 compares the block before and after; an edit it cannot apply passes, as the tool would refuse
-it too. Edits outside the block, sources and other files pass. Set-up registers it (`rules_setup.py`, mutation kind
+it too. A file with a malformed marker pair, or more than one pair, passes: compose refuses
+such a file with nothing written, so no hand edit is lost. Edits outside the block, sources and other files pass. Set-up registers it (`rules_setup.py`, mutation kind
 `rules guard`, plus `rules guard trust` for Codex's hook trust, written only with
 `--approve-codex-hook-trust`); the plugin does not. Both uninstallers remove it. Shell
 commands that write a composed file are not refused.

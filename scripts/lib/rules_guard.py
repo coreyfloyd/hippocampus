@@ -106,6 +106,7 @@ def patched(text: str, body: list[str]) -> str | None:
             hunks[-1][1].append(line)
         elif hunks and line == "":
             hunks[-1][1].append(" ")
+        # Any other line, such as "\ No newline at end of file", is ignored; the file keeps its final newline state.
     for anchor, hunk in hunks:
         if anchor:
             found = find_lines(lines, [anchor], cursor)
@@ -119,7 +120,7 @@ def patched(text: str, body: list[str]) -> str | None:
             return None
         lines[index:index + len(old)] = new
         cursor = index + len(new)
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines) + ("\n" if text.endswith("\n") or not text else "")
 
 
 def proposed_edits(payload: dict):

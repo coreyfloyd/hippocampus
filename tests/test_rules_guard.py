@@ -246,3 +246,11 @@ def test_codex_patch_replacing_a_file_with_a_composed_block_is_refused(tmp_path)
     payload = {"hook_event_name": "PreToolUse", "tool_name": "apply_patch", "tool_input": {"command": body},
                "cwd": str(tmp_path)}
     assert_refused(run(payload), target, source)
+
+
+def test_codex_hunk_outside_a_block_ending_the_file_without_a_newline_passes(tmp_path):
+    _, target, block = compose_block(tmp_path)
+    target.write_text("top\n" + block.rstrip("\n"))
+    hunk = "@@\n-top\n+changed\n"
+    assert run(patch_payload(target, hunk)) is None
+    assert run(patch_payload(target, hunk + "\\ No newline at end of file\n")) is None
