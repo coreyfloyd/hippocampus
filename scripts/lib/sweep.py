@@ -376,15 +376,22 @@ def judged_path(config):
 
 
 def read_judged(config):
-    """The re-offer record: each judged item's decision, by item identity."""
+    """The re-offer record: judged items' decisions, and how often each unjudged item was offered."""
     path = judged_path(config)
+    repair = f'sweep re-offer record {path} is malformed; repair it or delete it (every item is then offered again)'
     if path.is_symlink():
-        raise ValueError('sweep re-offer record is a symbolic link')
+        raise ValueError(f'sweep re-offer record {path} is a symbolic link; replace it with a regular file')
     if not path.exists():
-        return {}
-    data = json.loads(path.read_text())
-    if not isinstance(data, dict) or not all(isinstance(v, dict) for v in data.values()):
-        raise ValueError('malformed sweep re-offer record')
+        return {'judged': {}, 'offers': {}}
+    try:
+        data = json.loads(path.read_text())
+    except ValueError as exc:
+        raise ValueError(f'{repair}: {exc}') from None
+    if (not isinstance(data, dict) or set(data) != {'judged', 'offers'}
+            or not isinstance(data['judged'], dict) or not all(isinstance(v, dict) for v in data['judged'].values())
+            or not isinstance(data['offers'], dict)
+            or not all(type(v) is int and v > 0 for v in data['offers'].values())):
+        raise ValueError(repair)
     return data
 
 
@@ -401,26 +408,36 @@ def save_judged(config, judged):
         temporary.unlink(missing_ok=True)
 
 
-def offer(discovery, judged, size):
-    """Offer the oldest unjudged items of abandoned sessions for judgment, at most size of them."""
+def produced(identity):
+    """When an item was produced; an unreadable time sorts last."""
+    try:
+        return timestamp(identity['produced_at'])
+    except ValueError:
+        return math.inf
+
+
+def offer(discovery, record, size):
+    """Offer unjudged items of abandoned sessions for judgment, at most size of them.
+
+    Items offered fewer times go first, then the oldest, so items that keep failing never starve fresh ones.
+    """
+    judged, offers = record['judged'], record['offers']
     waiting, earlier = [], 0
     for candidate in discovery['candidates']:
         for item in candidate['items']:
             item['offered'] = item['judged'] = False
             if not candidate['abandoned'] or item['identity_occurrences'] > 1:
                 continue
-            if identity_key(item['identity']) in judged:
+            key = identity_key(item['identity'])
+            if key in judged:
                 item['judged'] = True
                 earlier += 1
             else:
+                item['offer_attempts'] = offers.get(key, 0)
                 waiting.append((candidate['path'], item))
 
     def age(entry):
-        try:
-            produced = timestamp(entry[1]['identity']['produced_at'])
-        except ValueError:
-            produced = math.inf
-        return produced, entry[0], entry[1]['identity']['text']
+        return entry[1]['offer_attempts'], produced(entry[1]['identity']), entry[0], entry[1]['identity']['text']
 
     waiting.sort(key=age)
     for _, item in waiting[:size]:
@@ -429,26 +446,54 @@ def offer(discovery, judged, size):
                               items_judged_earlier=earlier)
 
 
-def replayed(discovery, judged):
+def replayed(discovery, record):
     """Recorded decisions for judged items, pointed at the handoff that carries each now."""
     return {(candidate['path'], identity_key(item['identity'])):
-            dict(judged[identity_key(item['identity'])], handoff=candidate['path'])
+            dict(record['judged'][identity_key(item['identity'])], handoff=candidate['path'])
             for candidate in discovery['candidates'] for item in candidate['items'] if item.get('judged')}
 
 
-def record_judged(report, discovery, judged, decisions):
-    """Add this run's held judgments to the re-offer record."""
+def record_judged(report, discovery, record, decisions):
+    """The re-offer record after this act run: held judgments kept, failed ones dropped, offers counted."""
+    judged, offers = dict(record['judged']), dict(record['offers'])
     keys = {identity_key(item['identity']) for candidate in discovery['candidates'] for item in candidate['items']}
     if discovery['scope'] == 'all' and not discovery['errors']:
         # The whole store was read: an identity no handoff carries any more is done.
         judged = {key: value for key, value in judged.items() if key in keys}
+        offers = {key: value for key, value in offers.items() if key in keys}
+    offered = {identity_key(item['identity']) for candidate in discovery['candidates']
+               for item in candidate['items'] if item.get('offered')}
     for section in report['directories'].values():
         for row in section['filing_outcomes']:
             key = identity_key(row['identity'])
             decision = decisions.get((row['source_handoff'], key))
             if decision is not None and row['outcome'] not in REOFFERED:
                 judged[key] = decision
-    return judged
+                offers.pop(key, None)
+            elif row['outcome'] in REOFFERED:
+                # A recorded decision that no longer validates is judged afresh.
+                judged.pop(key, None)
+                if key in offered or decision is not None:
+                    offers[key] = offers.get(key, 0) + 1
+    return {'judged': judged, 'offers': offers}
+
+
+def forget_restored(config, report):
+    """Items of handoffs an undo restored are judged afresh: drop them from the re-offer record."""
+    record = read_judged(config)
+    for row in report['items']:
+        if row['kind'] != 'handoff' or row['outcome'] != 'reversed':
+            continue
+        path = Path(row['path'])
+        try:
+            data, _ = null_loops_as_empty(json.loads(path.read_bytes()))
+            items = carried_items(data, path)
+        except (OSError, ValueError, TypeError, AttributeError):
+            continue
+        for item in items:
+            record['judged'].pop(identity_key(item['identity']), None)
+            record['offers'].pop(identity_key(item['identity']), None)
+    save_judged(config, record)
 
 
 def read_decisions(path, discovery):
@@ -627,7 +672,7 @@ def build_report(discovery, decisions, plan, ask, checks, interactive, started, 
                if auto_apply else {})
     asked_sessions = set()
     batch = discovery.get('batch', {'batch_size': None, 'apply_limit': math.inf})
-    applying = 0
+    applying = []
     for candidate in discovery['candidates']:
         is_open = candidate['session_id'] in checks['session_ids']
         if not candidate['abandoned'] and not is_open and not checks.get('failed'):
@@ -678,11 +723,7 @@ def build_report(discovery, decisions, plan, ask, checks, interactive, started, 
                 if auto_apply[binding] == 'apply':
                     plan_apply(section, row, candidate['session_id'], indexes[binding], candidate['directory'], ask)
                     if row['outcome'] == 'would apply' and binding == 'lessons':
-                        applying += 1
-                        if applying > batch['apply_limit']:
-                            section['would_apply'].remove(row)
-                            row.update(outcome='carried', apply_limited=True,
-                                       reason='Apply limit reached; a later run applies it')
+                        applying.append((section, row))
                 else:
                     row['reason'] = auto_apply['reason']
             if binding == 'ask':
@@ -710,6 +751,11 @@ def build_report(discovery, decisions, plan, ask, checks, interactive, started, 
             'destination': str(Path(candidate['path']).parent / 'archive' / Path(candidate['path']).name),
             'reason': 'all items would be filed or dropped' if archive else 'unfiled items, unbound ask, or uncommitted files',
             **settled_loops(candidate)})
+    # The oldest lessons are applied first; the rest wait for a later run.
+    applying.sort(key=lambda entry: (produced(entry[1]['identity']), entry[1]['source_handoff']))
+    for section, row in applying[batch['apply_limit']:]:
+        section['would_apply'].remove(row)
+        row.update(outcome='carried', apply_limited=True, reason='Apply limit reached; a later run applies it')
     protected = worktree_protection(discovery, report, checks)
     for candidate in discovery['candidates']:
         if not candidate['abandoned']:
@@ -1891,6 +1937,7 @@ def complete_undo(config, run_id, results_path):
         except (OSError, ValueError) as exc:
             row.update(outcome='failed', reason=str(exc))
         save_operation(path, report)
+    forget_restored(config, report)
     report['phase'] = 'completed'
     save_operation(path, report)
     pending_path().unlink()
@@ -2003,13 +2050,13 @@ def main(argv=None):
             for candidate in discovery['candidates']:
                 if checks['failed'] or candidate['session_id'] in checks['session_ids']:
                     candidate['abandoned'] = False
-            judged = read_judged(config)
-            offer(discovery, judged, config['batch_size'])
+            record = read_judged(config)
+            offer(discovery, record, config['batch_size'])
             discovery['batch']['apply_limit'] = config['apply_limit']
             if args.command == 'inspect':
                 print(json.dumps(discovery, indent=2))
                 return 0
-            rows = {**replayed(discovery, judged), **read_decisions(args.decisions, discovery)}
+            rows = {**replayed(discovery, record), **read_decisions(args.decisions, discovery)}
             profile_path = args.user_profile
             if profile_path is None:
                 profile_path = Path(os.environ.get('CHECKLIST_USER_PROFILE') or
@@ -2030,10 +2077,10 @@ def main(argv=None):
             with path.open('x') as handle:
                 handle.write(render_report(report))
             if config['mode'] == 'act' and args.decisions is not None:
-                held = record_judged(report, discovery, judged, rows)
+                # Written before the plan publishes its reservation, so a failed write leaves no pending run.
+                save_judged(config, record_judged(report, discovery, record, rows))
                 plan_act(report, discovery, ask, config, path,
                          next(step for step in plan if step['id'] == 'persist').get('binding'))
-                save_judged(config, held)
                 print(json.dumps(dict(report=str(path), run_id=report['run_id'], work=report['work'], phase=report['phase'])))
             else:
                 print(path)

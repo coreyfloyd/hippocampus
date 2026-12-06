@@ -1033,13 +1033,18 @@ checks rerun without inheriting their earlier session ids; `complete` accepts
 slot-pending asks return `phase: "planned"` with the expanded work list: perform
 only new `intent` entries and call `complete` again. Archive waits for those results.
 `inspect` and `run` offer at most `sweep.batch_size` (default 50) unambiguous
-items of abandoned sessions for judgment, oldest first by production time; each
-inspected item has `offered` and `judged`. An item neither offered nor decided
+items of abandoned sessions for judgment, fewest earlier offers first, then oldest
+by production time; each inspected item has `offered` and `judged`, and an
+unjudged one `offer_attempts`. An item neither offered nor decided
 is `not offered` and keeps its handoff. An act run stores every decision whose
 outcome is not `pending judgment`, `read failed` or `failed` in the re-offer
 record, `judged-items.json` beside the reports, keyed by item identity; later runs
 never offer those items again and plan their recorded decision, with supplied
-decisions taking precedence. Watch-only never writes the record. At most
+decisions taking precedence. A recorded decision whose outcome is one of those
+three is removed, and an offered item ending in one of them has its offer counted.
+`complete-undo` removes the items of every handoff it restores. A malformed record
+fails `inspect` and `run` with exit 1 and names the file. Watch-only never writes
+the record. At most
 `sweep.apply_limit` (default 10) lessons are planned as `apply_lesson` per run;
 the rest stay `carried` with `apply_limited: true` and keep their handoffs. Each
 `run` report has `batch`: `batch_size`, `items_offered`, `items_judged_earlier`,

@@ -178,8 +178,9 @@ the report was written; read its outcomes to distinguish failures from proposals
 
 ## Sweep batch and re-offer record
 
-A run offers at most `batch_size` items for judgment, oldest first by the time
-each item was produced. Only unambiguous items of abandoned sessions count.
+A run offers at most `batch_size` items for judgment: items offered fewer times
+first, then oldest first by the time each item was produced, so items that keep
+failing never crowd out items not yet offered. Only unambiguous items of abandoned sessions count.
 `inspect` marks each item `offered` or `judged`, and its `batch` object
 names the batch size, the items offered and the items judged in earlier runs.
 The agent judges only offered items. An item neither offered nor decided has the
@@ -191,7 +192,13 @@ never offered again: a later run plans its recorded decision once more, so an
 item held back by the new-ticket limit or the apply limit is filed or applied
 by a later run without a new judgment, and an identity lookup still precedes
 every write. An item whose read failed, whose decision failed validation, or that
-was offered and left undecided, is not recorded and is offered again. A run over
+was offered and left undecided, is not recorded as judged; the record counts the
+offer, and the item is offered again behind items offered fewer times. A recorded
+decision that no longer validates is removed, so its item is judged again. An
+undo that restores a handoff removes its items from the record, so they are judged
+again; a handoff left in the archive by a conflict keeps its records. A record
+that cannot be read stops `inspect` and `run` with an error naming the file:
+repair it, or delete it to have every item offered again. A run over
 `all` with no discovery errors drops identities no handoff carries any more.
 Watch-only reads the record and never writes it, so repeated watch-only runs
 show the same batch. The same holds whichever scheduler starts the run.
@@ -201,8 +208,9 @@ are planned. Each lesson beyond the limit stays `carried` with `apply_limited:
 true` and a reason, its handoff is kept, and a later run applies it.
 
 Every report from `run` has a `batch` object: `batch_size`, `items_offered`,
-`items_judged_earlier`, `items_left` (items not offered, offered and left
-undecided, or offered again), `apply_limit`, `apply_limit_reached` and
+`items_judged_earlier`, `items_left` (items still to judge: not offered,
+offered and left undecided, or offered again; judged items held by the new-ticket
+limit or the apply limit are not counted, as later runs file them without judgment), `apply_limit`, `apply_limit_reached` and
 `lessons_over_limit`. A store with every item judged reports `items_left: 0`.
 
 ## Sweep report

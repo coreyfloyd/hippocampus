@@ -7,7 +7,7 @@ import pytest
 from test_auto_apply_lessons import clone_pair
 from test_sweep import assert_readable_report, bound_profile, command, read_run, sandbox, source  # noqa: F401
 from test_sweep_results import complete
-from test_sweep_apply import PRODUCER, agent, assessment, configure, finish, lesson, profile, section, tool  # noqa: F401
+from test_sweep_apply import PRODUCER, agent, assessment, configure, fail_with, finish, in_process, lesson, profile, section, tool  # noqa: F401
 
 
 def configure_sweep(sandbox, **values):
@@ -131,9 +131,10 @@ def test_mistyped_batch_settings_are_refused(sandbox, values):
 
 def test_lessons_beyond_the_apply_limit_stay_carried_and_a_later_run_applies_them(sandbox, tool):
     checkout, _, _ = clone_pair(sandbox[0])
-    source(sandbox, 'first-handoff', directory=sandbox[0],
-           loops=[lesson('Run the suite before reporting ready.', produced_at='2026-11-01T12:00:00Z')])
+    # The older lesson's handoff sorts last by name, so the limit follows production time.
     source(sandbox, 'second-handoff', directory=sandbox[0],
+           loops=[lesson('Run the suite before reporting ready.', produced_at='2026-11-01T12:00:00Z')])
+    source(sandbox, 'first-handoff', directory=sandbox[0],
            loops=[lesson('Read the brief before building.', produced_at='2026-11-02T12:00:00Z')])
     configure(sandbox)
     configure_sweep(sandbox, apply_limit=1)
@@ -148,7 +149,7 @@ def test_lessons_beyond_the_apply_limit_stay_carried_and_a_later_run_applies_the
     assert over['outcome'] == 'carried' and over['identity']['text'] == 'Read the brief before building.'
     run, _ = finish(sandbox, payload, agent(assessment(checkout / 'rules.md', new='Run the suite first.\n')))
     assert len(section(sandbox, run)['lessons_applied']) == 1
-    assert sorted(p.name for p in sandbox[1].glob('*.json')) == ['second-handoff.json']
+    assert sorted(p.name for p in sandbox[1].glob('*.json')) == ['first-handoff.json']
 
     payload = json.loads(command(sandbox, 'run', '--scope', 'all', *judge(sandbox, [], {}),
                                  '--user-profile', str(profile(sandbox))).stdout)
@@ -156,3 +157,76 @@ def test_lessons_beyond_the_apply_limit_stay_carried_and_a_later_run_applies_the
     assert [row['identity']['text'] for row in section(sandbox, run)['lessons_applied']] == ['Read the brief before building.']
     assert not run['batch']['apply_limit_reached']
     assert not list(sandbox[1].glob('*.json'))
+
+
+def record_path(sandbox):
+    return sandbox[0] / 'reports' / 'judged-items.json'
+
+
+FAILED_READ = dict(rule='R5', destination='new ticket', read_status='failed', error='read unavailable')
+
+
+def test_an_item_that_keeps_failing_goes_behind_items_never_offered(sandbox):
+    source(sandbox, 'a', directory=sandbox[0] / 'a', loops=[item('always fails', '2026-11-01T00:00:00Z')])
+    source(sandbox, 'b', directory=sandbox[0] / 'b', loops=[item('fresh', '2026-11-02T00:00:00Z')])
+    configure_sweep(sandbox, mode='act', batch_size=1)
+    batch = offered(inspect(sandbox))
+    assert [row['identity']['text'] for _, row in batch] == ['always fails']
+    payload, _ = run_act(sandbox, judge(sandbox, batch, FAILED_READ))
+    complete_empty(sandbox, payload)
+    retry, = offered(inspect(sandbox))
+    assert retry[1]['identity']['text'] == 'fresh'
+
+
+def test_a_recorded_decision_that_stops_validating_is_judged_again(sandbox):
+    source(sandbox, loops=[item('held ticket', '2026-11-01T00:00:00Z')])
+    configure_sweep(sandbox, mode='act', new_ticket_limit=0)
+    ticket = dict(rule='R5', destination='new ticket', read_status='ok', priority='p2', priority_reason='Stated outcome')
+    payload, _ = run_act(sandbox, judge(sandbox, offered(inspect(sandbox)), ticket))
+    complete_empty(sandbox, payload)
+    record = json.loads(record_path(sandbox).read_text())
+    key, = record['judged']
+    record['judged'][key]['rule'] = 'R99'
+    record_path(sandbox).write_text(json.dumps(record))
+    assert not offered(inspect(sandbox))
+    payload, run = run_act(sandbox, judge(sandbox, [], {}))
+    assert run['directories'][str(sandbox[0])]['filing_outcomes'][0]['outcome'] == 'failed'
+    complete_empty(sandbox, payload)
+    assert [row['identity']['text'] for _, row in offered(inspect(sandbox))] == ['held ticket']
+
+
+@pytest.mark.parametrize('content', ['{not json', '[]', '{"judged": {}, "offers": {"k": 0}}'])
+def test_a_malformed_record_stops_the_sweep_and_names_the_file(sandbox, content):
+    source(sandbox)
+    record_path(sandbox).parent.mkdir(parents=True, exist_ok=True)
+    record_path(sandbox).write_text(content)
+    error = command(sandbox, 'inspect', '--scope', 'all', code=1).stderr
+    assert str(record_path(sandbox)) in error
+
+
+def test_a_record_that_cannot_be_written_leaves_no_pending_run(sandbox, monkeypatch):
+    source(sandbox)
+    configure_sweep(sandbox, mode='act')
+    args = judge(sandbox, offered(inspect(sandbox)), DROP)
+    module = in_process(sandbox, monkeypatch)
+    monkeypatch.setattr(module, 'save_judged', fail_with(OSError('disk full')))
+    assert module.main(['run', '--scope', 'all', *args, '--user-profile', str(bound_profile(sandbox))]) == 1
+    run_act(sandbox, args)
+
+
+def test_undo_has_restored_items_judged_again_and_a_conflict_keeps_its_record(sandbox):
+    restored = source(sandbox, 'restored', directory=sandbox[0] / 'r', loops=[item('restored item', '2026-11-01T00:00:00Z')])
+    occupied = source(sandbox, 'occupied', directory=sandbox[0] / 'o', loops=[item('occupied item', '2026-11-02T00:00:00Z')])
+    configure_sweep(sandbox, mode='act')
+    payload, _ = run_act(sandbox, judge(sandbox, offered(inspect(sandbox)), DROP))
+    done = complete_empty(sandbox, payload)
+    assert not restored.exists() and not occupied.exists()
+    plan = json.loads(command(sandbox, 'undo', '--run-id', done['run_id'], '--user-started').stdout)
+    source(sandbox, 'occupied', directory=sandbox[0] / 'o', loops=[item('newer write', '2026-11-03T00:00:00Z')])
+    results = sandbox[0] / 'reversals.json'
+    results.write_text('[]')
+    command(sandbox, 'complete-undo', '--run-id', plan['run_id'], '--results', str(results))
+    assert restored.exists()
+    texts = {row['identity']['text'] for _, row in offered(inspect(sandbox))}
+    assert 'restored item' in texts and 'occupied item' not in texts
+    assert len(json.loads(record_path(sandbox).read_text())['judged']) == 1
