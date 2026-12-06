@@ -43,10 +43,24 @@ fast as the wiki grows:
 - `wiki/hot.md` — the recent-context entry point. Lists the latest and most
   active content, so a session starts from what changed instead of the whole wiki.
 - `wiki/<topic>/_index.md` — one per topic folder, listing that topic's articles.
-- `wiki/_master-index.md` — the top-level map of every topic.
+- `wiki/_master-index.md` — the top-level map of every topic. Its topic lines
+  are a generated block: one line per topic folder with its link, article count
+  and description. Write a topic's description after the ` — ` on its line; a
+  new topic shows `description needed` until you do. Text outside the block is
+  yours and never changes. The block ends with an "Outside the wiki" line that
+  links the output catalog.
 
-The skills update these indexes automatically as articles are created or changed,
-so the fast-search entry points stay current without manual upkeep.
+Outside the wiki, `output/catalog.md` (the profile's optional
+`output_catalog_file`) lists every report: those waiting for absorb or a
+decision first, then absorbed ones, with date, title, status and promotion
+target from each report's frontmatter (`title`, `created`, `status`,
+`promotable_to`), falling back to its first heading and its file name.
+
+`scripts/knowledge_index.py all` regenerates both, and `all --check` reports a
+stale one without writing. The skills that write the wiki or `output/` run it
+when they finish, and set-up offers a commit-time Git hook that runs it when the
+knowledge root is a Git repository, so writes made outside the skills are caught
+too. Nothing runs on a timer.
 
 ### Audit Tracking
 

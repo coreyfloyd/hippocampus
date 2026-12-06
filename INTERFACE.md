@@ -214,6 +214,22 @@ that is not `ready`; otherwise it creates only the missing directories and empty
 validates the candidate profile, and writes it atomically, keeping every other line and
 the body. A failed validation removes what it created and leaves the profile unchanged.
 
+### Master index and output catalog
+
+`python3 scripts/knowledge_index.py index|catalog|all [--check] [--stage] [--profile P]`
+regenerates, for the configured knowledge profile, the generated topic block in
+`wiki/_master-index.md` (`index`; skipped when the wiki is not enabled), the output catalog
+at the profile's `output_catalog_file` (default `output/catalog.md`) (`catalog`), or both
+(`all`). It prints one line per file: `updated`, `current` or, with `--check`, `stale`.
+A file whose content would not change is not rewritten. `--check` writes nothing and exits
+1 when a file is stale. `--stage` runs `git add` on the files it changed. Text outside the
+block's markers is kept byte for byte; a broken marker pair exits 1 with nothing written.
+`hook plan` prints `status` (`not-a-repository`, `installed` or `proposed`), `hook_path`,
+`hook_content`, `chain_path` (where an existing pre-commit hook moves, to run after the
+new one) and `approval_fingerprint`, and writes nothing. `hook apply --approval-fingerprint F`
+refuses (exit 1) a changed plan; otherwise it installs exactly the previewed hook. An
+installed hook makes `apply` a no-op.
+
 ### Policy in the knowledge profile
 
 The knowledge profile (`${XDG_CONFIG_HOME:-~/.config}/hippocampus/profile.md`) is the one

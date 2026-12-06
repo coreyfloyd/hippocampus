@@ -161,6 +161,10 @@ On approval of that exact plan, run `apply` with the same options and `--approva
 
 Rerunning `plan` on a complete setup reports `status` `complete` with no changes. Report the knowledge setup complete only then; summarize the configured root and routes, and teach the user one short first workflow appropriate to their goal.
 
+## Offer the commit-time index hook
+
+The package skills that write the wiki or `output/` regenerate the master index block and the output catalog when they finish. To catch writes made outside them, offer a commit-time Git hook when the knowledge root is inside a Git repository. Run `python3 <package-root>/scripts/knowledge_index.py hook plan`; Claude Code and Codex run the same command. It writes nothing. Its `status` is `not-a-repository` (offer nothing), `installed` (already present; say so and offer nothing) or `proposed`. For `proposed`, show the exact `hook_content` and `hook_path`, and when `chain_path` is set say that the existing hook keeps its bytes, moves to `chain_path` and still runs after the new one. Install only on approval of that preview: run `hook apply --approval-fingerprint <approval_fingerprint>`, which refuses a changed plan. A decline writes nothing. Re-running set-up reports `installed` and never adds a second hook.
+
 Structural validation proves that the required paths and fields exist. It does not prove that the local taxonomy, route descriptions, or operating policy are useful; confirm those meanings conversationally, and propose policy-body edits as their own reviewed change.
 
 ## Meeting records and custom proposal policy

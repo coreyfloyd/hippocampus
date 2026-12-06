@@ -42,7 +42,7 @@ Before synthesis, apply [source currency](../research-sources/references/source-
 Write a design input document. It feeds the feature's design and spec and stays
 with the project: write it into the project repo at the path the caller names,
 beside the requirements it answers. When no project path is named, write it to
-`output/YYYY-MM-DD-feature-research-<subject>.md` under the validated knowledge root and say so. A profile-body output naming policy may refine the filename within `output/`. The document itself is not absorbed into a knowledge
+`output/YYYY-MM-DD-feature-research-<subject>.md` under the validated knowledge root and say so. A profile-body output naming policy may refine the filename within `output/`. After writing it there, run `python3 ../../scripts/knowledge_index.py catalog` (resolved relative to this skill) so the output catalog lists it. The document itself is not absorbed into a knowledge
 base; `research-absorb` does not apply to it. When its public sources carry knowledge reusable outside the project, end it with the `## Wiki candidates` section defined in [wiki candidates](../absorb/references/wiki-candidates.md). Report the path, and any Wiki candidates as a proposed distribution, at completion.
 
 ## Artifact body
