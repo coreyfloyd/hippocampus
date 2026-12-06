@@ -492,8 +492,13 @@ writers, using `checklist.py actor-guard`.
 `hooks/rules-guard.sh` is the rules guard. Registered before file edits (Claude Code
 `Edit|Write|MultiEdit|NotebookEdit`, Codex `apply_patch`), it denies an edit to a file whose
 first line is the composer's ownership header and names the sources from that header or the
-file's import lines, using `scripts/lib/rules_guard.py`. A file with only a composed block, a
-source, or any other file passes. Set-up registers it (`rules_setup.py`, mutation kind
+file's import lines, using `scripts/lib/rules_guard.py`. In a user-owned file it also denies
+an edit that would change the composed block between the composer's block markers, markers
+included, and names the sources the block names: an Edit or MultiEdit replacement that
+reaches into the block, a Write whose content changes it, or an apply_patch Add File or
+Update File hunk that changes it. The guard applies the edit to the file's text in memory and
+compares the block before and after; an edit it cannot apply passes, as the tool would refuse
+it too. Edits outside the block, sources and other files pass. Set-up registers it (`rules_setup.py`, mutation kind
 `rules guard`, plus `rules guard trust` for Codex's hook trust, written only with
 `--approve-codex-hook-trust`); the plugin does not. Both uninstallers remove it. Shell
 commands that write a composed file are not refused.
