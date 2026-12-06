@@ -49,6 +49,12 @@ raised or presented, and suppresses repeats until a newer handoff or transcript
 write. Watch-only proposes asks without recording them as raised. Never read
 ask answers or interpret them as permission to wrap or close a session.
 
+Judge only items with `offered: true`. The inspect output's `batch` names the
+sweep batch: at most `batch_size` of the oldest items not yet judged. Items with
+`judged: true` were judged by an earlier act run; the command plans their
+recorded decision, so give them no decision. Items left out stay for a later run
+and the report counts them as `items_left`.
+
 Before choosing filing rules for an abandoned session, check each item's
 `identity_occurrences`, the number of copies of its identity in that handoff.
 A value greater than one is ambiguous: skip filing judgments
@@ -69,6 +75,8 @@ R1 only with evidence from a successful read. With the auto-apply setting off, k
 items, apply nothing, and keep their source handoffs. Native proposals do not
 become an ask receipt that consumes their source items. With it on, act mode
 applies them; see [Apply lessons and knowledge](#apply-lessons-and-knowledge).
+At most the configured apply limit of lessons is applied per run; the rest stay
+carried with `apply_limited: true` and a later run applies them.
 For an untyped legacy item going to a native step under R4, set `destination` to
 `"lessons"` or `"knowledge"`. That choice supplies its type for validation;
 the original item and identity stay unchanged. Other rules need no added type.
@@ -182,8 +190,9 @@ asks after a slot, worktree or open-session check: perform only new `intent`
 entries, then
 complete the **same run** again. Stop when `phase` is `completed`. Failed,
 uncertain, unbound, ambiguous, read-failed and undecided items are retained.
-Report those outcomes, parse errors, actual archives/removals and tripwire
-excess items. Never describe proposals as executed work. A run with nothing
+Report those outcomes, parse errors, actual archives/removals, tripwire
+excess items, and the report's `batch`: batch size, items left and whether the
+apply limit was reached. Never describe proposals as executed work. A run with nothing
 to do still writes a report. Scheduling belongs to the user; scheduled act
 runs must invoke this skill through an agent driver (see
 [usage](../../docs/sweep.md)).

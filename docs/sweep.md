@@ -30,7 +30,9 @@ Add a `sweep` object to the existing hippocampus configuration file resolved by
     "open_session_checks": [],
     "new_ticket_limit": 10,
     "report_location": "~/sweep-reports",
-    "archive_retention_days": null
+    "archive_retention_days": null,
+    "batch_size": 50,
+    "apply_limit": 10
   }
 }
 ```
@@ -86,6 +88,10 @@ nonzero so sweep prevents sessions from counting as abandoned. Session managers
 can implement the same command contract. `new_ticket_limit` (a non-negative
 integer, default 10) and `archive_retention_days` (default null, retention off)
 control creation capacity and optional archive deletion respectively.
+`batch_size` (a positive integer, default 50) is the sweep batch: how many
+items a run offers for judgment. `apply_limit` (a non-negative integer, default
+10) is the apply limit: how many lessons one run applies. See
+[Sweep batch and re-offer record](#sweep-batch-and-re-offer-record).
 Retention runs only through the separate `retention` command described below. Watch-only creates no ticket and
 deletes nothing, regardless of these values. Act mode never deletes a
 handoff; it can remove eligible linked worktrees and their local branches. `binding_timeout_seconds` defaults to 30; it
@@ -169,6 +175,35 @@ planning or validation failure also stays in the report: its outcome is `failed`
 with the source item, unchanged identity, chosen rule/destination and error. Its
 handoff is kept, and the run continues with other items and handoffs. Exit 0 means
 the report was written; read its outcomes to distinguish failures from proposals.
+
+## Sweep batch and re-offer record
+
+A run offers at most `batch_size` items for judgment, oldest first by the time
+each item was produced. Only unambiguous items of abandoned sessions count.
+`inspect` marks each item `offered` or `judged`, and its `batch` object
+names the batch size, the items offered and the items judged in earlier runs.
+The agent judges only offered items. An item neither offered nor decided has the
+outcome `not offered`, and its handoff is kept for a later run.
+
+An act run records each decision it held in the re-offer record,
+`judged-items.json` beside the reports, keyed by item identity. A judged item is
+never offered again: a later run plans its recorded decision once more, so an
+item held back by the new-ticket limit or the apply limit is filed or applied
+by a later run without a new judgment, and an identity lookup still precedes
+every write. An item whose read failed, whose decision failed validation, or that
+was offered and left undecided, is not recorded and is offered again. A run over
+`all` with no discovery errors drops identities no handoff carries any more.
+Watch-only reads the record and never writes it, so repeated watch-only runs
+show the same batch. The same holds whichever scheduler starts the run.
+
+With the auto-apply setting on, at most `apply_limit` lessons a run would apply
+are planned. Each lesson beyond the limit stays `carried` with `apply_limited:
+true` and a reason, its handoff is kept, and a later run applies it.
+
+Every report from `run` has a `batch` object: `batch_size`, `items_offered`,
+`items_judged_earlier`, `items_left` (items not offered, offered and left
+undecided, or offered again), `apply_limit`, `apply_limit_reached` and
+`lessons_over_limit`. A store with every item judged reports `items_left: 0`.
 
 ## Sweep report
 

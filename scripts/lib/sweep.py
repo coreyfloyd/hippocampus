@@ -65,7 +65,7 @@ def settings():
         raise ValueError('sweep configuration must be an object')
     result = dict(mode='watch-only', idle_days=2, open_session_checks=[],
                   new_ticket_limit=10, report_location=str(Path(handoff.state_dir()).parent / 'sweep-reports'),
-                  archive_retention_days=None, binding_timeout_seconds=30)
+                  archive_retention_days=None, binding_timeout_seconds=30, batch_size=50, apply_limit=10)
     result.update(config)
     if result['mode'] not in ('watch-only', 'act'):
         raise ValueError('sweep.mode must be watch-only or act')
@@ -79,6 +79,10 @@ def settings():
         raise ValueError('sweep.binding_timeout_seconds must be positive')
     if type(result['new_ticket_limit']) is not int:
         raise ValueError('sweep.new_ticket_limit must be an integer')
+    if type(result['batch_size']) is not int or result['batch_size'] < 1:
+        raise ValueError('sweep.batch_size must be a positive integer')
+    if type(result['apply_limit']) is not int or result['apply_limit'] < 0:
+        raise ValueError('sweep.apply_limit must be a non-negative integer')
     checks = result['open_session_checks']
     if not isinstance(checks, list) or not all(isinstance(c, str) and c.strip() for c in checks):
         raise ValueError('sweep.open_session_checks must be a list of non-empty command strings')
@@ -363,6 +367,90 @@ def save_ask_history(config, history):
         temporary.unlink(missing_ok=True)
 
 
+# Outcomes whose judgment did not hold: the item is offered for judgment again.
+REOFFERED = ('pending judgment', 'read failed', 'failed')
+
+
+def judged_path(config):
+    return Path(config['report_location']).expanduser().resolve() / 'judged-items.json'
+
+
+def read_judged(config):
+    """The re-offer record: each judged item's decision, by item identity."""
+    path = judged_path(config)
+    if path.is_symlink():
+        raise ValueError('sweep re-offer record is a symbolic link')
+    if not path.exists():
+        return {}
+    data = json.loads(path.read_text())
+    if not isinstance(data, dict) or not all(isinstance(v, dict) for v in data.values()):
+        raise ValueError('malformed sweep re-offer record')
+    return data
+
+
+def save_judged(config, judged):
+    path = judged_path(config)
+    temporary = path.with_suffix('.' + uuid.uuid4().hex + '.tmp')
+    try:
+        with temporary.open('x') as handle:
+            json.dump(judged, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def offer(discovery, judged, size):
+    """Offer the oldest unjudged items of abandoned sessions for judgment, at most size of them."""
+    waiting, earlier = [], 0
+    for candidate in discovery['candidates']:
+        for item in candidate['items']:
+            item['offered'] = item['judged'] = False
+            if not candidate['abandoned'] or item['identity_occurrences'] > 1:
+                continue
+            if identity_key(item['identity']) in judged:
+                item['judged'] = True
+                earlier += 1
+            else:
+                waiting.append((candidate['path'], item))
+
+    def age(entry):
+        try:
+            produced = timestamp(entry[1]['identity']['produced_at'])
+        except ValueError:
+            produced = math.inf
+        return produced, entry[0], entry[1]['identity']['text']
+
+    waiting.sort(key=age)
+    for _, item in waiting[:size]:
+        item['offered'] = True
+    discovery['batch'] = dict(batch_size=size, items_offered=min(size, len(waiting)),
+                              items_judged_earlier=earlier)
+
+
+def replayed(discovery, judged):
+    """Recorded decisions for judged items, pointed at the handoff that carries each now."""
+    return {(candidate['path'], identity_key(item['identity'])):
+            dict(judged[identity_key(item['identity'])], handoff=candidate['path'])
+            for candidate in discovery['candidates'] for item in candidate['items'] if item.get('judged')}
+
+
+def record_judged(report, discovery, judged, decisions):
+    """Add this run's held judgments to the re-offer record."""
+    keys = {identity_key(item['identity']) for candidate in discovery['candidates'] for item in candidate['items']}
+    if discovery['scope'] == 'all' and not discovery['errors']:
+        # The whole store was read: an identity no handoff carries any more is done.
+        judged = {key: value for key, value in judged.items() if key in keys}
+    for section in report['directories'].values():
+        for row in section['filing_outcomes']:
+            key = identity_key(row['identity'])
+            decision = decisions.get((row['source_handoff'], key))
+            if decision is not None and row['outcome'] not in REOFFERED:
+                judged[key] = decision
+    return judged
+
+
 def read_decisions(path, discovery):
     rows = [] if path is None else json.loads(path.read_text())
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
@@ -538,6 +626,8 @@ def build_report(discovery, decisions, plan, ask, checks, interactive, started, 
     indexes = ({binding: ledger_index(kind, report['errors']) for binding, kind in ITEM_TYPES.items()}
                if auto_apply else {})
     asked_sessions = set()
+    batch = discovery.get('batch', {'batch_size': None, 'apply_limit': math.inf})
+    applying = 0
     for candidate in discovery['candidates']:
         is_open = candidate['session_id'] in checks['session_ids']
         if not candidate['abandoned'] and not is_open and not checks.get('failed'):
@@ -568,7 +658,12 @@ def build_report(discovery, decisions, plan, ask, checks, interactive, started, 
         for item in candidate['items']:
             decision = decisions.get((candidate['path'], identity_key(item['identity'])))
             try:
-                row = plan_item(candidate, item, decision, plan, ask)
+                if decision is None and item.get('offered') is False and item['identity_occurrences'] == 1:
+                    row = dict(identity=item['identity'], source_handoff=candidate['path'], item=item['item'],
+                               rule=None, outcome='not offered',
+                               reason=f"Left for a later sweep run; batch size {batch['batch_size']}")
+                else:
+                    row = plan_item(candidate, item, decision, plan, ask)
             except Exception as exc:
                 # One item's validation or planning failure must not hide the
                 # run. Keep its source and continue reporting the other items.
@@ -582,6 +677,12 @@ def build_report(discovery, decisions, plan, ask, checks, interactive, started, 
             if auto_apply and binding in APPLY_OPERATIONS and row['outcome'] == 'carried':
                 if auto_apply[binding] == 'apply':
                     plan_apply(section, row, candidate['session_id'], indexes[binding], candidate['directory'], ask)
+                    if row['outcome'] == 'would apply' and binding == 'lessons':
+                        applying += 1
+                        if applying > batch['apply_limit']:
+                            section['would_apply'].remove(row)
+                            row.update(outcome='carried', apply_limited=True,
+                                       reason='Apply limit reached; a later run applies it')
                 else:
                     row['reason'] = auto_apply['reason']
             if binding == 'ask':
@@ -630,6 +731,12 @@ def build_report(discovery, decisions, plan, ask, checks, interactive, started, 
                             section['handoffs_archived'].remove(row)
                             row.update(outcome='kept', reason='unbound worktree ask')
                             section['handoffs_kept'].append(row)
+    if 'batch' in discovery:
+        rows = [row for section in report['directories'].values() for row in section['filing_outcomes']]
+        over = sum(1 for row in rows if row.get('apply_limited'))
+        report['batch'] = dict(discovery['batch'],
+                               items_left=sum(1 for row in rows if row['outcome'] in (*REOFFERED, 'not offered')),
+                               apply_limit_reached=over > 0, lessons_over_limit=over)
     report['nothing_to_do'] = not report['directories'] and not report['errors']
     report['ended_at'] = datetime.now(timezone.utc).isoformat()
     return report
@@ -908,7 +1015,7 @@ def plan_act(report, discovery, ask, config, path, persist=None):
                 add_intent(report, row, directory, APPLY_OPERATIONS[row['binding']])
                 continue
             if row['outcome'] != 'dry run' and not (row['outcome'] == 'carried' and row.get('binding') in checklist.NATIVE
-                                                    and not row.get('ledger_damaged')):
+                                                    and not row.get('ledger_damaged') and not row.get('apply_limited')):
                 continue
             if row['rule'] in ('R1', 'R6'):
                 row['outcome'] = 'dropped'
@@ -1607,7 +1714,8 @@ def render_report(report):
     lines = ['# Sweep report', '', ('Watch-only: every action below is proposed; no action executed.' if report['mode'] == 'watch-only'
               else 'Act: outcomes and receipts describe executed actions. New this run lists created tickets.'), '',
              *[report_fields(report[key], key.replace('_', ' ')) for key in ('run_id', 'host', 'started_at', 'ended_at', 'scope', 'mode', 'interactive', 'open_session_checks',
-                                                                         *(('auto_apply',) if report.get('auto_apply') else ()))]]
+                                                                         *(('auto_apply',) if report.get('auto_apply') else ()),
+                                                                         *(('batch',) if 'batch' in report else ()))]]
     if report['nothing_to_do']:
         lines.extend(['', 'Nothing to do.'])
     for directory, section in sorted(report['directories'].items()):
@@ -1895,10 +2003,13 @@ def main(argv=None):
             for candidate in discovery['candidates']:
                 if checks['failed'] or candidate['session_id'] in checks['session_ids']:
                     candidate['abandoned'] = False
+            judged = read_judged(config)
+            offer(discovery, judged, config['batch_size'])
+            discovery['batch']['apply_limit'] = config['apply_limit']
             if args.command == 'inspect':
                 print(json.dumps(discovery, indent=2))
                 return 0
-            rows = read_decisions(args.decisions, discovery)
+            rows = {**replayed(discovery, judged), **read_decisions(args.decisions, discovery)}
             profile_path = args.user_profile
             if profile_path is None:
                 profile_path = Path(os.environ.get('CHECKLIST_USER_PROFILE') or
@@ -1919,8 +2030,10 @@ def main(argv=None):
             with path.open('x') as handle:
                 handle.write(render_report(report))
             if config['mode'] == 'act' and args.decisions is not None:
+                held = record_judged(report, discovery, judged, rows)
                 plan_act(report, discovery, ask, config, path,
                          next(step for step in plan if step['id'] == 'persist').get('binding'))
+                save_judged(config, held)
                 print(json.dumps(dict(report=str(path), run_id=report['run_id'], work=report['work'], phase=report['phase'])))
             else:
                 print(path)
