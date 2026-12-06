@@ -20,7 +20,7 @@ This is a patch release. It does not announce the Public launch milestone; the R
 
 ## Migration
 
-None required. A knowledge root gains the generated master-index block and output catalog the first time a skill or `knowledge_index.py all` runs; hand-written text outside the block is kept and existing topic descriptions are carried in. An existing session cache is not rewritten until the next refresh. The rules guard, the commit-time hook and the prompt reminder are installed only through set-up with approval; re-run set-up to be offered them. Configurations that still set `checklist_surfaces`, `checklist_suite_baselines_dir` or `cycle_sessions` have them ignored; scripts calling `handoff.py write` or `migrate` must use `checkpoint`.
+No data migration. A knowledge root gains the generated master-index block and output catalog the first time a skill or `knowledge_index.py all` runs; hand-written text outside the block is kept and existing topic descriptions are carried in. An existing session cache is not rewritten until the next refresh. The rules guard, the commit-time hook and the prompt reminder are installed only through set-up with approval; re-run set-up to be offered them. Configurations that still set `checklist_surfaces`, `checklist_suite_baselines_dir` or `cycle_sessions` have them ignored; scripts calling `handoff.py write` or `migrate` must use `checkpoint`.
 
 ## Compatibility and operational boundaries
 
