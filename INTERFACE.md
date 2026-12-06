@@ -473,7 +473,9 @@ writers, using `checklist.py actor-guard`.
 first line is the composer's ownership header and names the sources from that header or the
 file's import lines, using `scripts/lib/rules_guard.py`. A file with only a composed block, a
 source, or any other file passes. Set-up registers it (`rules_setup.py`, mutation kind
-`rules guard`, plus `rules guard trust` for Codex's hook trust); the plugin does not.
+`rules guard`, plus `rules guard trust` for Codex's hook trust, written only with
+`--approve-codex-hook-trust`); the plugin does not. Both uninstallers remove it. Shell
+commands that write a composed file are not refused.
 
 Checkpoint writes, fresh sessions, context guards, pre-compaction and restore
 never arm or renew timers. Explicit keep-warm allows at most two wakes, at about

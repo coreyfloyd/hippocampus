@@ -183,7 +183,8 @@ def guard_mutations(tool, home):
         # Codex skips a new hook until its hash is trusted; the approved plan is that review.
         installed_hooks = trust.merge_hooks({"PreToolUse": [group]}, copy.deepcopy(json_file(hooks_file)))
         mutations.append({"kind": "rules guard trust", "file": str(home / "config.toml"), "current": "absent",
-                          "proposed": "trust the rules guard",
+                          "proposed": "trust the rules guard, only on its own explicit yes",
+                          "command": group["hooks"][0]["command"],
                           "trust": trust.managed_state({"PreToolUse": [group]}, installed_hooks, hooks_file)})
     return mutations
 
@@ -209,9 +210,11 @@ def render_settings(path, mutations, scratch):
     return scratch.read_bytes()
 
 
-def settings_changes(mutation_list):
+def settings_changes(mutation_list, trust_approved=True):
     changes = {}
     for mutation in mutation_list:
+        if mutation["kind"] == "rules guard trust" and not trust_approved:
+            continue  # Codex then asks the user to review the hook in /hooks.
         if mutation["kind"] in SETTINGS_KINDS:
             changes.setdefault(pathlib.Path(mutation["file"]), []).append(mutation)
     return changes
@@ -592,7 +595,7 @@ def target_plan(plan_value, knowledge_root):
             raise ValueError(str(exc)) from exc
 
 
-def apply(plan_value, profile, knowledge_root=None, approved=False, approval_fingerprint=None):
+def apply(plan_value, profile, knowledge_root=None, approved=False, approval_fingerprint=None, trust_approved=False):
     if not approved:
         raise ValueError("complete mutation list requires explicit approval")
     if approval_fingerprint != plan_fingerprint(plan_value):
@@ -620,7 +623,7 @@ def apply(plan_value, profile, knowledge_root=None, approved=False, approval_fin
         raise ValueError("approved mutation list changed; rerun plan and approve the new fingerprint")
     # Render and validate every settings/profile update before touching targets.
     with tempfile.TemporaryDirectory(prefix="hippocampus-rules-settings-") as temporary:
-        for index, (path, mutations) in enumerate(settings_changes(fresh["mutation_list"]).items()):
+        for index, (path, mutations) in enumerate(settings_changes(fresh["mutation_list"], trust_approved).items()):
             desired = render_settings(path, mutations, pathlib.Path(temporary) / (str(index) + path.suffix))
             target = composer.Target("codex", "settings", path, [])
             original, mode = composer.preflight_target(target, allow_missing_parents=True)
@@ -666,6 +669,8 @@ def main():
     parser.add_argument("--profile", help="profile to update after approval")
     parser.add_argument("--approve", action="store_true", help="apply the complete displayed mutation list")
     parser.add_argument("--approval-fingerprint", help="fingerprint printed by the approved plan")
+    parser.add_argument("--approve-codex-hook-trust", action="store_true",
+                        help="the user said yes to trusting the shown rules guard command in Codex")
     parser.add_argument("--portable", action="store_true", help="the user wants rules portable across tools")
     parser.add_argument("--repository", help="repository root for the repository command")
     args = parser.parse_args()
@@ -694,6 +699,7 @@ def main():
                 args.profile,
                 approved=args.approve,
                 approval_fingerprint=args.approval_fingerprint,
+                trust_approved=args.approve_codex_hook_trust,
             )
         except ValueError as exc:
             parser.error(str(exc))

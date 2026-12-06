@@ -73,7 +73,10 @@ list. It names every target file that will change and every memory setting with
 its current and proposed value. For each installed tool it also proposes the rules
 guard, a hook refusing edits to composed rules files: `rules guard` (and, for
 Codex, `rules guard trust`) rows carry the whole resulting file as
-`desired_contents`; show it. A row's `rules_guard: off` override leaves it out. Also show the four useful context documents —
+`desired_contents`; show it. A row's `rules_guard: off` override leaves it out.
+Codex trust is its own step: show the trust row's exact `command`, ask whether
+to trust it in Codex, and add `--approve-codex-hook-trust` to `apply` only on an
+explicit yes; otherwise Codex asks the user to review it through its own hook review. Also show the four useful context documents —
 devices, file locations, people and preferences — as optional guidance only;
 do not include them in the mutation list. Record the returned
 `approval_fingerprint` with that exact review.

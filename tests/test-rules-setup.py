@@ -575,7 +575,8 @@ class RulesSetupTests(unittest.TestCase):
         self.assertEqual(set(guards), {str(settings), str(hooks), str(self.homes["codex"] / "config.toml")})
         for mutation in guards.values():
             self.assertIn("desired_contents", mutation)
-        helper.apply(value, profile, approved=True, approval_fingerprint=value["approval_fingerprint"])
+        self.assertIn("rules-guard.sh", guards[str(self.homes["codex"] / "config.toml")]["command"])
+        helper.apply(value, profile, approved=True, approval_fingerprint=value["approval_fingerprint"], trust_approved=True)
         self.assertEqual(json.loads(settings.read_text())["theme"], "dark")
         self.assertIn("user-hook", settings.read_text())
         for _ in range(2):
@@ -592,6 +593,15 @@ class RulesSetupTests(unittest.TestCase):
         trusted = [key for key, table in state.items()
                    if key.startswith(os.path.realpath(hooks) + ":pre_tool_use:") and table["trusted_hash"].startswith("sha256:")]
         self.assertEqual(len(trusted), 1)
+
+    def test_codex_guard_trust_needs_its_own_yes(self):
+        helper = load_helper()
+        _, profile = self.configured_profile()
+        value = helper.plan(self.describe(), "standard", profile=profile)
+        helper.apply(value, profile, approved=True, approval_fingerprint=value["approval_fingerprint"])
+        self.assertEqual(len(self.guard_handlers(self.homes["codex"] / "hooks.json")), 1)
+        config = self.homes["codex"] / "config.toml"
+        self.assertNotIn("hooks", tomllib.loads(config.read_text()) if config.exists() else {})
 
     def test_installed_rules_guard_refuses_an_edit_to_the_composed_file(self):
         helper = load_helper()
