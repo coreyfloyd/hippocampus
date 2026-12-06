@@ -33,7 +33,7 @@ For supplied audio or video, invoke `transcribe` to choose the input route. Pref
 
 ## Research artifact
 
-Before synthesis, apply [source currency](references/source-currency.md) to supplied, retained and newly discovered evidence. Preserve useful older material, exclude claims actually superseded, and improve evidence where needed. Before recommending, check [its grounds](references/recommendation-grounds.md): the scope of any prior user decision cited as a reason, and the user's rules for adopting external tools before any port, install or build recommendation.
+Before synthesis, apply [source currency](references/source-currency.md) to supplied, retained and newly discovered evidence. Preserve useful older material, exclude claims actually superseded, and improve evidence where needed. Before recommending, check [the recommendation's grounds](references/recommendation-grounds.md): quote any prior user decision cited as a reason with its source and check its scope, and cite the user's rule for adopting external tools before any port, install or build recommendation.
 
 Write one durable output using [the shared research artifact contract](../absorb/references/artifact-contract.md), which defines the artifact's sections. If evidence was improved, record every added source and the precise gap it closed. Compare the sources with each other in the contract's Agreement, Disagreement and Gaps section, every dissenting source included, and let each absorption item name the side it takes. Preserve the contract's Insights & Highlights: useful specifics, interpretations and their selection should remain visible in the artifact, not only in a chat summary. Link proposed uses to existing absorption items; a thing to try is not automatically an Action.
 

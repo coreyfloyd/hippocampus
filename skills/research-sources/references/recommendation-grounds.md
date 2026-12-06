@@ -15,8 +15,9 @@ why it does not apply. If the source cannot be found, say so and do not rely on 
 ## Port, install or build an external skill or tool
 
 Before recommending whether to install an external skill or tool, port its idea,
-or build something new, read the user's rules for adopting external tools in
-their loaded rules files. Cite the rule and say which branch applies to this item
-and why, for example: works unmodified, so install and pin it; needs changes, so
-port the idea. If the user has no such rule, say so and give the reason for the
-recommendation instead.
+or build something new, find the user's rules for adopting external tools: search
+their always-loaded rules files, the repository's agent instructions and the
+rules in their knowledge root. Cite the rule and say which branch applies to this
+item and why, for example: works unmodified, so install and pin it; needs changes,
+so port the idea. Say there is no such rule only after that search, and then give
+the reason for the recommendation instead.
