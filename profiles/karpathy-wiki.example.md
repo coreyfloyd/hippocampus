@@ -8,6 +8,8 @@ wiki_followup_destination: "Describe the backlog or task route for knowledge-bas
 artifact_followup_destination: "Describe the task system and routing rules for source-derived actions, including meeting actions and research follow-ups."
 # The wiki is part of the required knowledge setup. A released profile with
 # wiki_enabled: false still reads; set-up offers its upgrade and never writes that line.
+# Optional output catalog location, relative to the knowledge root (default output/catalog.md).
+# output_catalog_file: output/catalog.md
 # Optional meeting inputs; each can independently be disabled. Use unquoted values.
 # meeting_transcript_source: Connected meeting provider or supplied transcript
 # meeting_event_source: Connected calendar provider

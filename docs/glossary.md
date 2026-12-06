@@ -125,6 +125,13 @@ The configured root containing retained sources in `raw/`, research artifacts in
 The required set-up of a knowledge root: `raw/`, `output/`, `docs/` and `wiki/`, the session cache `wiki/hot.md`, the operation and decision logs, and the two independent follow-up destinations (wiki maintenance and source-derived actions), recorded in a valid knowledge profile. A released profile with `wiki_enabled: false` still reads, but its knowledge setup is incomplete until the user approves the upgrade. Configuring only the checklist profile leaves it incomplete.
 _Avoid_: launch setup
 
+**Master index**:
+`wiki/_master-index.md`, the map of every wiki topic. Its topic lines are a generated block, rewritten on every write: one line per topic folder with its link, article count and hand-written description, or a `description needed` marker. Text outside the block is never changed.
+
+**Output catalog**:
+The generated list of research reports, `output/catalog.md` unless the knowledge profile's `output_catalog_file` names another path: reports waiting for absorb or a decision first, then absorbed or closed ones (status `absorbed`, `declined` or `superseded`), each with date, title, status and promotion target from its frontmatter. Rewritten on every write; edits to it are replaced.
+_Avoid_: report index
+
 **Session cache**:
 The knowledge root's recent-context file (`hot_file`, by default `wiki/hot.md`), read first by a session and by wiki operations. The package owns its shape: rewritten whole on each refresh, under 500 words, in four sections (last updated, key recent facts, recent changes, active threads), with dated history in the operation log.
 _Avoid_: hot cache

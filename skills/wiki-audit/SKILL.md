@@ -54,7 +54,8 @@ Report:
 - compiled articles missing `topic:` or `sources:` frontmatter;
 - bare mentions of existing pages that should be inline wikilinks;
 - unannotated trailing link-dump sections;
-- session cache (`hot_file`) over 500 words or missing one of the contract's four sections.
+- session cache (`hot_file`) over 500 words or missing one of the contract's four sections;
+- a stale master index block or output catalog: run `python3 ../../scripts/knowledge_index.py all --check` (resolved relative to this skill), which writes nothing, and report each file it names `stale`.
 
 For the session-cache check, apply the contract's session cache rule: report the cache's word count against 500 and name any missing section among `Last updated`, `Key recent facts`, `Recent changes` and `Active threads`. The audit surfaces the problem; it does not rewrite the cache, which is the next compile's or wrap's job.
 

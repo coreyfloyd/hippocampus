@@ -33,7 +33,7 @@ Write one durable artifact using [the shared research artifact contract](../abso
 
 Optional NotebookLM outputs such as reports, tables, or mind maps support the artifact; do not substitute them for it. Store generated files only in canonical `output/`, not scratch.
 
-At completion, report the artifact path and its proposed plan. The caller may invoke `absorb`; do not automatically distribute, promote, or archive the artifact.
+After writing the artifact, run `python3 ../../scripts/knowledge_index.py catalog` (resolved relative to this skill) so the output catalog lists it. At completion, report the artifact path and its proposed plan. The caller may invoke `absorb`; do not automatically distribute, promote, or archive the artifact.
 
 ## Boundaries
 

@@ -41,7 +41,7 @@ Before writing How to Absorb, apply the contract's evidence-sufficiency check: w
 
 When the current runtime is blocked from a channel the evidence needs (a community forum, a login-walled site), first ask whether the **content** is reachable elsewhere rather than whether the channel is. A post on a blocked platform is often the author syndicating something they published on their own site, newsletter, or blog; search by title and author before treating the channel as the blocker, because a first-party copy beats both an alternate route and a third-party summary. Only when the content exists nowhere else, check the profile's local policy for a blocked-channel route — an alternate retrieval path, such as delegating the read to a compatible runtime that has access — before accepting reduced coverage. Record the channel, the route taken or skipped, and why in the artifact's Evidence Record.
 
-At completion, report the artifact path and its proposed plan. The caller may then invoke `absorb`; do not invoke it automatically or treat the artifact as raw wiki input.
+After writing the artifact, run `python3 ../../scripts/knowledge_index.py catalog` (resolved relative to this skill) so the output catalog lists it. At completion, report the artifact path and its proposed plan. The caller may then invoke `absorb`; do not invoke it automatically or treat the artifact as raw wiki input.
 
 
 ## Custom proposal classes

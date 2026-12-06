@@ -11,7 +11,7 @@ TOP_LEVEL_FIELDS = {
     "wiki_enabled",
     "meeting_transcript_source", "meeting_event_source", "meeting_note_path",
     "meeting_record_folder", "meeting_record_template",
-    "rules", "auto_apply",
+    "rules", "auto_apply", "output_catalog_file",
 }
 
 RULE_FIELDS = {"preset", "cross_tool_document", "development_document", "tools"}
@@ -242,6 +242,16 @@ def validate(path, require_wiki=False, planned=()):
 
     if "rules" in values:
         validate_rules(root, values["rules"])
+
+    if "output_catalog_file" in values:  # Generated, so it need not exist yet.
+        catalog = pathlib.Path(values["output_catalog_file"])
+        if not values["output_catalog_file"] or catalog.is_absolute():
+            fail("output_catalog_file must be a file path relative to knowledge_root")
+        resolved = (root / catalog).resolve()
+        if resolved == root or not resolved.is_relative_to(root):
+            fail("output_catalog_file escapes knowledge_root")
+        if catalog.suffix != ".md" or resolved == root / "wiki/_master-index.md":
+            fail("output_catalog_file must be a Markdown file other than the master index")
 
     # Meeting adapters are optional, independent, runtime-neutral settings.
     for key in ("meeting_transcript_source", "meeting_event_source", "meeting_note_path"):

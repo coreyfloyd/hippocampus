@@ -48,7 +48,17 @@ The upgrade never deletes or modifies existing content; it creates only a missin
 Topic folders are optional navigation units, not a prescribed taxonomy. A
 knowledge base may add a topic folder only when its local policy or a human
 approval calls for one; each used topic folder has an `_index.md`, and
-`wiki/_master-index.md` describes the topic inventory. Articles are flat within
+`wiki/_master-index.md` describes the topic inventory. Its topic lines are a
+generated block that `scripts/knowledge_index.py` rewrites: one line per topic
+folder with a link to its `_index.md`, its article count and a hand-written
+description kept across rewrites, or a `description needed` marker. Text outside
+the block is never changed. The block ends with an "Outside the wiki" line
+linking the output catalog, which the same script writes from each report's
+frontmatter (`title`, `created`, `status`, `promotable_to`; a status of
+`absorbed`, `declined` or `superseded` counts as done) at the profile's
+optional `output_catalog_file` (default `output/catalog.md`). Skills that write
+the wiki or `output/` run it when they finish, and an optional commit-time hook
+catches other writes; `wiki-audit` runs it in check mode. Articles are flat within
 a topic folder and connect across topics through links.
 
 The contract uses Obsidian-style wikilinks (`[[title]]` and
@@ -86,7 +96,7 @@ under 500 words, in four sections:
    the page that owns the detail.
 3. `## Recent changes`: what changed recently, newest first.
 4. `## Active threads`: waiting work, including reports waiting for absorb or a
-   decision.
+   decision, and one link to the output catalog, which lists every such report.
 
 It keeps no appended history and no per-bullet dates; dated history goes to the
 operation log. A fact that exists only in the cache moves to the page that owns
