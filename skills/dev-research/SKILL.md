@@ -63,7 +63,7 @@ Run searches in parallel where possible.
 
 ## Phase 3 — Inline Synthesis
 
-Before synthesis, apply [source currency](../research-sources/references/source-currency.md). Tie findings to the relevant versions, preserve applicable older evidence, and replace superseded claims or state the unresolved gap in the inline answer.
+Before synthesis, apply [source currency](../research-sources/references/source-currency.md). Tie findings to the relevant versions, preserve applicable older evidence, and replace superseded claims or state the unresolved gap in the inline answer. Before recommending, check [its grounds](../research-sources/references/recommendation-grounds.md): the scope of any prior user decision cited as a reason, and the user's rules for adopting external tools before any port, install or build recommendation.
 
 Deliver everything inline, structured as:
 

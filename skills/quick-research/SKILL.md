@@ -67,7 +67,7 @@ Run all searches in parallel.
 
 ## Output Format
 
-Before synthesis, apply [source currency](../research-sources/references/source-currency.md). Preserve applicable older evidence, replace claims actually superseded, and state material exclusions or unresolved gaps with the inline answer.
+Before synthesis, apply [source currency](../research-sources/references/source-currency.md). Preserve applicable older evidence, replace claims actually superseded, and state material exclusions or unresolved gaps with the inline answer. Before recommending, check [its grounds](../research-sources/references/recommendation-grounds.md): the scope of any prior user decision cited as a reason, and the user's rules for adopting external tools before any port, install or build recommendation.
 
 Deliver inline in the conversation. No files, no persisted workspace.
 

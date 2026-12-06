@@ -68,7 +68,7 @@ Run searches in parallel.
 
 ## Phase 4 — Synthesize (sentiment-weighted)
 
-Before synthesis, apply [source currency](../research-sources/references/source-currency.md). Separate experiences from different releases or conditions; retain older evidence that remains applicable and identify claims actually replaced by newer evidence.
+Before synthesis, apply [source currency](../research-sources/references/source-currency.md). Separate experiences from different releases or conditions; retain older evidence that remains applicable and identify claims actually replaced by newer evidence. Before recommending, check [its grounds](../research-sources/references/recommendation-grounds.md): the scope of any prior user decision cited as a reason, and the user's rules for adopting external tools before any port, install or build recommendation.
 
 - **Separate consensus from loud minority.** Many threads saying the same thing = signal. One viral complaint = note it, weight it down.
 - **Rank recurring issues** by frequency × severity. Lead with what most affects the user's decision context.
