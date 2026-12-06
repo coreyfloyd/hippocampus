@@ -232,6 +232,7 @@ def main():
         print(f"knowledge-setup: {exc}", file=sys.stderr)
         return 1
     result.pop("_proposed")
+    result.pop("_hot")
     print(json.dumps(result, indent=2))
     return 0
 
