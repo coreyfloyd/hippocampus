@@ -143,6 +143,10 @@ _Avoid_: report index
 The knowledge root's recent-context file (`hot_file`, by default `wiki/hot.md`), read first by a session and by wiki operations. The package owns its shape: rewritten whole on each refresh, under 500 words, in four sections (last updated, key recent facts, recent changes, active threads), with dated history in the operation log.
 _Avoid_: hot cache
 
+**Knowledge refresh**:
+The checklist knowledge step's rewrite of the session cache and one operation log entry, done when the knowledge root changed during the session and no compile already wrote both after the last change. `checklist.py knowledge-refresh` says whether it is needed.
+_Avoid_: hot refresh
+
 **Slot**:
 A named spine step that a checklist profile binds to a command. Only `persist` is a slot. Record is a package step that calls per-kind record writes. The ask binding is configurable but is not a spine step. A binding names the session-item types it consumes, including carried open loops of those types. An unbound slot carries its items forward in the handoff.
 _Avoid_: hook, plugin

@@ -1376,7 +1376,7 @@ def _handoff_session(path: Path) -> str | None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("plan", "settle", "apply-lessons", "deliver-lessons", "apply-knowledge",
+    parser.add_argument("operation", choices=("plan", "settle", "apply-lessons", "deliver-lessons", "apply-knowledge", "knowledge-refresh",
                                                       "file", "record", "record-over-limit", "over-limit-records",
                                                       "wrap-check", "report", "wrap-cadence", "actor-guard",
                                                       "is-completion-command"))
@@ -1388,7 +1388,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--lessons", type=Path, help="apply-lessons: the assessment of each lesson")
     parser.add_argument("--knowledge", type=Path, help="apply-knowledge: what was captured for each knowledge item")
     parser.add_argument("--knowledge-profile", type=Path,
-                        help="apply-knowledge: the knowledge profile (default ~/.config/hippocampus/profile.md)")
+                        help="apply-knowledge, knowledge-refresh: the knowledge profile (default ~/.config/hippocampus/profile.md)")
     parser.add_argument("--measure", type=Path, help="record-over-limit: the slim helper's measure output")
     parser.add_argument("--duplicates", type=Path, help="record-over-limit: the slim helper's duplicates output")
     parser.add_argument("--written-handoff", type=Path, help="wrap-check: the handoff step 5 wrote")
@@ -1531,6 +1531,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                      *(item for item in output.get("session_items", []) if item.get("recorded") is not True)]
             output["knowledge_asks"] = [ask_payload(item, output.get("subject", {}), ask)
                                         for item in items if item.get("user_fact")]
+        elif args.operation == "knowledge-refresh":
+            output = knowledge.refresh_state(module, session_id, knowledge.profile_path(args.knowledge_profile))
         elif args.operation == "record-over-limit":
             state = auto_apply_state()
             if not state:

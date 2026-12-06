@@ -98,7 +98,11 @@ receipt to save it. Run `record` on its own mid-session or through checklist.
 Commitments follow these same filing rules; timed or recurring commitments use
 the scheduled-job write when bound, otherwise tickets. Profiles bind `persist`,
 the only **slot**, and can add steps without removing the spine.
-Knowledge and lessons always run the package’s knowledge-capture and improve-harness. Before writing the handoff, apply the
+Knowledge and lessons always run the package’s knowledge-capture and improve-harness.
+When the knowledge root changed during the session (hand edits, research outputs, or
+anything outside a compile), the knowledge step then rewrites the session cache and
+appends one operation log entry; a session whose compile already wrote both after its
+last change, or that changed nothing there, writes neither. Before writing the handoff, apply the
 filing rules: file or drop each remaining item, and send user decisions to the
 profile's one `ask` command. An unbound destination warns and retains its item. The checklist engine composes and checks the plan; the skill runs
 it. Wrap fails on an invalid handoff, a stale bound record, a failed bound

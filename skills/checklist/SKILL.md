@@ -173,6 +173,21 @@ With no configured knowledge root, report `not configured`, name
 `hippocampus-set-up`, and keep carried knowledge. An invalid configuration or
 capture error is `failed`, with its error. A refusal is `declined`, with its reason.
 
+Then refresh the session cache and operation log if the knowledge root changed this session:
+
+```bash
+python3 <checklist-module> knowledge-refresh --session-id <current-session-id>
+```
+
+On `refresh: needed`, rewrite the session cache (`files.hot_file`) whole by the
+[session cache rule](../../contracts/karpathy-wiki.md#session-cache) and append one
+operation log entry (`files.operation_log_file`) naming the `changed` files, without
+waiting for approval, attended or unattended; list both in the step's `writes`. On
+`done` (a compile this session already wrote both after the last change), `none` or
+`not configured`, write nothing. An error (an invalid profile, an unreadable Git state, or no
+ledger rows because `plan` has not run) makes the step `failed` with that error, and the
+cache and log are left as they are.
+
 ### 3. Fold in lessons — native `lessons`
 
 Always run this package's improve-harness, presenting carried lessons first and
@@ -199,11 +214,12 @@ Remove an item only after an explicit receipt: the knowledge capture disposition
 or a lesson applied or written to the lesson routing's proposal destination.
 Presentation, approval requests, and ask delivery alone are not capture receipts.
 Only an interactive session runs these steps and their commands (`apply-knowledge`,
-`apply-lessons`, `record-over-limit`); a sweep or scheduled session never does, and the
+`apply-lessons`, `record-over-limit`, `knowledge-refresh`); a sweep or scheduled session never does, and the
 module refuses it. A sweep applies through its own `complete`. In an interactive wrap, attended or unattended, the setting decides: on,
 the steps apply what the setting covers; off, or `auto_apply.lessons: propose` for lessons,
 run them in unattended mode, carry items and apply nothing. Report pending proposals and
-preserve their provenance.
+preserve their provenance. One exception: the knowledge refresh in step 2 is derived package
+state, not new knowledge, so an interactive wrap does it whatever the setting says.
 
 ### 4. Persist — slot `persist`
 
