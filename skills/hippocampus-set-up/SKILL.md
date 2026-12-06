@@ -70,7 +70,14 @@ describe it, flag an `off` selection for the user, and propose no change.
 
 Use `scripts/rules_setup.py plan --profile <profile>` to prepare the complete proposed mutation
 list. It names every target file that will change and every memory setting with
-its current and proposed value. Also show the four useful context documents —
+its current and proposed value. For each installed tool it also proposes the rules
+guard, a hook refusing edits to composed rules files: `rules guard` (and, for
+Codex, `rules guard trust`) rows carry the whole resulting file as
+`desired_contents`; show it. A row's `rules_guard: off` override leaves it out.
+Codex trust is its own step: show the trust row's exact `command`, ask whether
+to trust it in Codex, and add `--approve-codex-hook-trust` to `apply` only on an
+explicit yes; otherwise Codex asks the user to review it through its own hook review, and a
+later plan offers the trust row again. Also show the four useful context documents —
 devices, file locations, people and preferences — as optional guidance only;
 do not include them in the mutation list. Record the returned
 `approval_fingerprint` with that exact review.

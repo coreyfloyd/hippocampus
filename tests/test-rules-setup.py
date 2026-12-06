@@ -81,7 +81,7 @@ class RulesSetupTests(unittest.TestCase):
             self.assertEqual(codex["memory"]["state"], "on")
             value = helper.plan(rows, "thin", profile=profile)
             self.assertEqual([r["tool"] for r in value["tools"]], ["codex"])
-            helper.apply(value, profile, approved=True, approval_fingerprint=value["approval_fingerprint"])
+            helper.apply(value, profile, approved=True, approval_fingerprint=value["approval_fingerprint"], trust_approved=True)
             self.assertEqual(helper.plan(helper.inspect_tools(), "thin", profile=profile)["mutation_list"], [])
         self.assertIn("shared rule", (custom / "AGENTS.md").read_text())
         self.assertIs(tomllib.loads((custom / "config.toml").read_text())["features"]["memories"], False)
@@ -127,7 +127,7 @@ class RulesSetupTests(unittest.TestCase):
         root, profile = self.configured_profile()
         dev = self.base / "development"
         initial = helper.plan(self.describe(), "thin", development_root=dev, profile=profile)
-        helper.apply(initial, profile, approved=True, approval_fingerprint=initial["approval_fingerprint"])
+        helper.apply(initial, profile, approved=True, approval_fingerprint=initial["approval_fingerprint"], trust_approved=True)
         inherited = helper.plan(self.describe(), "thin", profile=profile)
         self.assertEqual(inherited["development_root"], str(dev))
         self.assertIn("@" + str(root / "context" / "development-rules.md"), (dev / "CLAUDE.md").read_text())
@@ -146,7 +146,7 @@ class RulesSetupTests(unittest.TestCase):
                      '["features"]\n"memories" = true\nother = true\n'):
             with self.subTest(text=text):
                 config.write_text(text)
-                value = helper.plan(self.describe(), "thin", profile=profile)
+                value = helper.plan(self.describe(), "thin", overrides={"codex": {"rules_guard": "off"}}, profile=profile)
                 row = next(row for row in value["tools"] if row["tool"] == "codex")
                 self.assertEqual(row["memory_mutations"], [{"file": str(config), "setting": "features.memories", "current": True, "proposed": False}])
                 helper.apply(value, profile, approved=True, approval_fingerprint=value["approval_fingerprint"])
@@ -215,7 +215,8 @@ class RulesSetupTests(unittest.TestCase):
                     with self.subTest(tool=tool, state=state, chosen=chosen):
                         _, profile = self.configured_profile()
                         helper.write_memory_state(self.homes[tool], tool, state)
-                        overrides = {name: {"rules_target": "none", "memory": chosen if name == tool else "native"} for name in self.homes}
+                        overrides = {name: {"rules_target": "none", "memory": chosen if name == tool else "native", "rules_guard": "off"}
+                                     for name in self.homes}
                         value = helper.plan(self.describe(), "standard", overrides=overrides, profile=profile)
                         row = next(row for row in value["tools"] if row["tool"] == tool)
                         filename, entries = settings[tool]
@@ -507,6 +508,7 @@ class RulesSetupTests(unittest.TestCase):
             knowledge_root=root,
             approved=True,
             approval_fingerprint=plan["approval_fingerprint"],
+            trust_approved=True,
         )
         self.assertIn("shared rule", (self.homes["codex"] / "AGENTS.md").read_text())
         self.assertIn("rules:\n  preset: thin", profile.read_text())
@@ -554,6 +556,108 @@ class RulesSetupTests(unittest.TestCase):
         self.assertEqual(profile.read_text(), profile_before)
         self.assertFalse((self.homes["claude-code"] / "CLAUDE.md").exists())
         self.assertFalse((self.homes["codex"] / "AGENTS.md").exists())
+
+
+    def guard_handlers(self, path, event="PreToolUse"):
+        value = json.loads(path.read_text()) if path.exists() else {}
+        return [(group.get("matcher"), handler["command"])
+                for group in value.get("hooks", {}).get(event, [])
+                for handler in group["hooks"] if "rules-guard" in handler["command"]]
+
+    def test_rules_guard_is_installed_once_for_each_installed_tool(self):
+        helper = load_helper()
+        _, profile = self.configured_profile()
+        settings = self.homes["claude-code"] / "settings.json"
+        settings.write_text(json.dumps({"hooks": {"PreToolUse": [
+            {"matcher": "Bash", "hooks": [{"type": "command", "command": "user-hook", "timeout": 5}]}]}, "theme": "dark"}))
+        hooks = self.homes["codex"] / "hooks.json"
+        value = helper.plan(self.describe(), "standard", profile=profile)
+        guards = {m["file"]: m for m in value["mutation_list"] if m["kind"].startswith("rules guard")}
+        self.assertEqual(set(guards), {str(settings), str(hooks), str(self.homes["codex"] / "config.toml")})
+        for mutation in guards.values():
+            self.assertIn("desired_contents", mutation)
+        self.assertIn("rules-guard.sh", guards[str(self.homes["codex"] / "config.toml")]["command"])
+        helper.apply(value, profile, approved=True, approval_fingerprint=value["approval_fingerprint"], trust_approved=True)
+        self.assertEqual(json.loads(settings.read_text())["theme"], "dark")
+        self.assertIn("user-hook", settings.read_text())
+        for _ in range(2):
+            claude, codex = self.guard_handlers(settings), self.guard_handlers(hooks)
+            self.assertEqual(len(claude), 1)
+            self.assertEqual(len(codex), 1)
+            self.assertTrue({"Edit", "Write"} <= set(claude[0][0].split("|")))
+            self.assertIn("apply_patch", codex[0][0])
+            again = helper.plan(self.describe(), "standard", profile=profile)
+            self.assertEqual([m for m in again["mutation_list"] if m["kind"].startswith("rules guard")], [])
+            helper.apply(again, profile, approved=True, approval_fingerprint=again["approval_fingerprint"])
+        self.assertEqual(json.loads(settings.read_text()), json.loads(guards[str(settings)]["desired_contents"]))
+        state = tomllib.loads((self.homes["codex"] / "config.toml").read_text())["hooks"]["state"]
+        trusted = [key for key, table in state.items()
+                   if key.startswith(os.path.realpath(hooks) + ":pre_tool_use:") and table["trusted_hash"].startswith("sha256:")]
+        self.assertEqual(len(trusted), 1)
+
+    def test_codex_guard_trust_needs_its_own_yes(self):
+        helper = load_helper()
+        _, profile = self.configured_profile()
+        value = helper.plan(self.describe(), "standard", profile=profile)
+        helper.apply(value, profile, approved=True, approval_fingerprint=value["approval_fingerprint"])
+        self.assertEqual(len(self.guard_handlers(self.homes["codex"] / "hooks.json")), 1)
+        config = self.homes["codex"] / "config.toml"
+        self.assertNotIn("hooks", tomllib.loads(config.read_text()) if config.exists() else {})
+        offered = helper.plan(self.describe(), "standard", profile=profile)
+        self.assertEqual([m["kind"] for m in offered["mutation_list"] if m["kind"].startswith("rules guard")], ["rules guard trust"])
+        helper.apply(offered, profile, approved=True, approval_fingerprint=offered["approval_fingerprint"], trust_approved=True)
+        self.assertIn("hooks", tomllib.loads(config.read_text()))
+        settled = helper.plan(self.describe(), "standard", profile=profile)
+        self.assertEqual([m for m in settled["mutation_list"] if m["kind"].startswith("rules guard")], [])
+
+    def test_a_hook_merely_naming_the_guard_script_is_not_the_guard(self):
+        helper = load_helper()
+        _, profile = self.configured_profile()
+        settings = self.homes["claude-code"] / "settings.json"
+        settings.write_text(json.dumps({"hooks": {"PreToolUse": [{"hooks": [
+            {"type": "command", "command": "my-wrapper /x/hooks/rules-guard.sh --mine", "timeout": 5}]}]}}))
+        value = helper.plan(self.describe(), "standard", profile=profile)
+        self.assertIn(str(settings), [m["file"] for m in value["mutation_list"] if m["kind"] == "rules guard"])
+
+    def test_installed_rules_guard_refuses_an_edit_to_the_composed_file(self):
+        helper = load_helper()
+        root, profile = self.configured_profile()
+        value = helper.plan(self.describe(), "thin", profile=profile)
+        helper.apply(value, profile, approved=True, approval_fingerprint=value["approval_fingerprint"])
+        for tool, hooks, target, payload in (
+            ("claude-code", "settings.json", "CLAUDE.md", lambda path: {"tool_name": "Edit", "tool_input": {"file_path": str(path)}}),
+            ("codex", "hooks.json", "AGENTS.md", lambda path: {"tool_name": "apply_patch", "tool_input": {
+                "command": f"*** Begin Patch\n*** Update File: {path}\n@@\n-a\n+b\n*** End Patch\n"}})):
+            (_, command), = self.guard_handlers(self.homes[tool] / hooks)
+            result = subprocess.run(["bash", "-c", command], input=json.dumps(payload(self.homes[tool] / target)),
+                                    capture_output=True, text=True)
+            decision = json.loads(result.stdout)["hookSpecificOutput"]
+            self.assertEqual(decision["permissionDecision"], "deny")
+            self.assertIn(str(root / "context" / "rules.md"), decision["permissionDecisionReason"])
+
+    def test_rules_guard_goes_only_to_installed_tools_and_an_off_row_skips_it(self):
+        helper = load_helper()
+        _, profile = self.configured_profile()
+        (self.homes["codex"] / "bin" / "codex").unlink()
+        with mock.patch.dict(os.environ, {"PATH": str(self.base / "empty-path")}):
+            value = helper.plan(self.describe(), "standard", profile=profile)
+            self.assertEqual({m["file"] for m in value["mutation_list"] if m["kind"].startswith("rules guard")},
+                             {str(self.homes["claude-code"] / "settings.json")})
+            off = helper.plan(self.describe(), "standard", overrides={"claude-code": {"rules_guard": "off"}}, profile=profile)
+            self.assertEqual([m for m in off["mutation_list"] if m["kind"].startswith("rules guard")], [])
+            helper.apply(off, profile, approved=True, approval_fingerprint=off["approval_fingerprint"])
+        self.assertEqual(self.guard_handlers(self.homes["claude-code"] / "settings.json"), [])
+        self.assertFalse((self.homes["codex"] / "hooks.json").exists())
+
+    def test_rules_guard_and_memory_off_share_one_settings_write(self):
+        helper = load_helper()
+        _, profile = self.configured_profile()
+        settings = self.homes["claude-code"] / "settings.json"
+        settings.write_text(json.dumps({"autoMemoryEnabled": True}))
+        value = helper.plan(self.describe(), "thin", profile=profile)
+        helper.apply(value, profile, approved=True, approval_fingerprint=value["approval_fingerprint"])
+        self.assertIs(json.loads(settings.read_text())["autoMemoryEnabled"], False)
+        self.assertEqual(len(self.guard_handlers(settings)), 1)
 
 
 if __name__ == "__main__":

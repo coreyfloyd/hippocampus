@@ -79,6 +79,40 @@ installation. Repeating the install command updates the runtime and owned links.
 `--codex-home PATH` selects another home; `--codex PATH` selects the binary used
 for verification. Restart the Codex session after installing.
 
+### Rules guard
+
+Set-up, not the installer, registers the rules guard (`hooks/rules-guard.sh`): a
+PreToolUse hook that refuses an edit to a rules file the composer generated and
+names its source. It joins the rules plan for each installed tool, with the exact
+resulting file in the preview, and is written only on approval:
+
+```text
+~/.claude/settings.json       # PreToolUse on Edit|Write|MultiEdit|NotebookEdit
+${CODEX_HOME:-~/.codex}/
+├── hooks.json                # PreToolUse on apply_patch
+└── config.toml               # its trust hash
+```
+
+Re-running set-up finds it and proposes nothing. A plan row's `rules_guard: off`
+leaves it out. It points at `~/.local/share/hippocampus/current` when that exists,
+otherwise at the package set-up ran from.
+
+Codex runs a new hook only once its hash is trusted. Set-up writes that trust
+hash only on its own yes: it shows the user the exact hook command from the plan's
+`rules guard trust` row, asks whether to trust it, and passes
+`--approve-codex-hook-trust` to `apply` only on an explicit yes. Without that
+yes, set-up writes the hook but no trust, and Codex asks the user to review it in
+`/hooks`; re-running set-up offers the trust again. Only the exact command
+`bash <package>/hooks/rules-guard.sh` counts as the guard, so a user's own hook
+that merely names the script is never treated as installed or removed.
+
+Uninstalling either tool removes the guard entry set-up wrote, and for Codex its
+trust hash; other hooks stay. A guard whose package is gone exits 0 and blocks
+nothing.
+
+Known limit: the guard sees only file-edit tools. A shell command that writes a
+composed file (`sed -i`, a redirect) is not refused.
+
 ## Install from a checkout
 
 Start in a clean checkout's root. To obtain one:

@@ -14,6 +14,7 @@ import sys
 
 from lib import codex_trust as trust
 from lib import install_recovery as recovery
+from lib.rules_guard import without_registration
 from lib.install_conflicts import refuse_standalone
 from lib.lessons import warn_retired
 from lib.restore_projection import POST_COMPACT_CONTEXT_BYTES
@@ -272,17 +273,30 @@ def main():
     old_hooks=target.read_text() if target.exists() else None
     old_config=config.read_bytes().decode('utf-8') if config.exists() else None
     hooks=read_hooks(target)
-    cleaned=remove_managed(hooks,managed) if saved else hooks
+    guard_keys=set()
+    if args.uninstall:
+        # Set-up wrote the rules guard and its trust; uninstall removes both.
+        unguarded,removed_guard=without_registration(hooks)
+        guard_keys={f'{os.path.realpath(target)}:{trust.event_label("PreToolUse")}:{gi}:{hi}' for gi,hi in removed_guard}
+    else:
+        unguarded=hooks
+    cleaned=remove_managed(unguarded,managed) if saved else unguarded
     clean_config=remove_trust(old_config or '',set(saved['trust_keys'])) if saved else old_config or ''
+    if guard_keys:
+        clean_config=remove_trust(clean_config,guard_keys)
     # Keep runtime renames on its filesystem, even when CODEX_HOME is another mount.
     backup=package.parent/'hippocampus-install-backup'
     if os.path.lexists(backup):
         raise ValueError(f'an earlier install backup needs recovery before installing: {backup}')
     recovery.refuse_pending(home)
     newlinks=[]
-    foreign_hashes = relocate_trust(hooks, cleaned, old_config or '', target) if saved else {}
+    foreign_hashes = relocate_trust(hooks, cleaned, old_config or '', target) if saved or guard_keys else {}
     if args.uninstall:
         if not saved:
+            if guard_keys or cleaned != hooks:
+                trust.atomic_write(target,json.dumps(cleaned,indent=2)+'\n')
+                trust.atomic_write(config,trust.update_config_text(clean_config,foreign_hashes) if foreign_hashes else clean_config)
+                print('hippocampus rules guard removed from Codex')
             print('hippocampus is not installed');return 0
         removed = {}
         moved = False
