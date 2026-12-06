@@ -40,6 +40,7 @@ SESSION_CACHE_TEMPLATE = pathlib.Path(__file__).resolve().parents[1] / "contract
 FILES = (("operation_log_file", "docs/log.md"), ("decision_log_file", "docs/DECISIONS.md"),
          ("hot_file", "wiki/hot.md"))
 ROUTES = ("wiki_followup_destination", "artifact_followup_destination")
+lookup_module = _load("knowledge_lookup", HERE / "lib/knowledge_lookup.py")
 
 
 def parsed(path):
@@ -69,7 +70,40 @@ def kind(path):
     return "file" if path.is_file() else "other" if path.exists() or path.is_symlink() else "absent"
 
 
-def plan(profile, root=None, routes=None):
+def lookup_answer(base, current, lookup, problems):
+    """The section after the answer: each option replaces only its own part.
+
+    Additions keep the given order with repeats collapsed; an unusable path is a conflict.
+    """
+    answer = dict(current)
+    if lookup.get("clear"):
+        answer.update(additions=[], tool=None)
+    if lookup.get("tool"):
+        answer["tool"] = lookup["tool"].strip() or None
+    if lookup.get("prompt_reminder"):
+        answer["prompt_reminder"] = lookup["prompt_reminder"] == "on"
+    if not lookup.get("additions"):
+        return answer
+    rows = {}
+    for item in lookup["additions"]:
+        path, _, note = item.partition("=")
+        path = path.strip().rstrip("/")
+        target = base / path if base else None
+        if not path or pathlib.PurePath(path).is_absolute() or "\n" in item or "`" in path:
+            problems.append(f"lookup addition {path!r} must be a path relative to knowledge_root")
+        elif base and not target.resolve().is_relative_to(base.resolve()):
+            problems.append(f"lookup addition {path!r} is outside knowledge_root")
+        elif pathlib.PurePath(path).parts[0] in FOLDERS:
+            problems.append(f"lookup addition {path!r} is a built-in location, searched already")
+        elif base and not (target.is_dir() or target.suffix == ".md" and target.is_file()):
+            problems.append(f"lookup addition {path!r} is not a folder or Markdown index file in knowledge_root")
+        else:
+            rows.setdefault(path, note.strip() or None)
+    answer["additions"] = [{"path": path, "note": note} for path, note in rows.items()]
+    return answer
+
+
+def plan(profile, root=None, routes=None, lookup=None):
     profile = pathlib.Path(profile)
     routes = {key: value for key, value in (routes or {}).items() if value is not None}
     original = profile.read_bytes().decode("utf-8") if profile.is_file() else None
@@ -145,6 +179,17 @@ def plan(profile, root=None, routes=None):
     proposed = original if original is not None else "---\n---\n"
     for key, value in fields.items():
         proposed = policy.with_field(proposed, key, value)
+    # User search additions: detected folders are shown; only an explicit answer changes the section.
+    base = pathlib.Path(root_value) if root_value and pathlib.Path(root_value).is_absolute() else None
+    current = lookup_module.current(original)
+    listed = {row["path"] for row in current["additions"]}
+    detected = sorted(path.name for path in base.iterdir() if path.is_dir() and not path.name.startswith(".")
+                      and path.name not in FOLDERS and path.name not in listed) if base and base.is_dir() else []
+    result["lookup"] = {"detected": detected, "current": current, "proposed": None}
+    if lookup is not None:
+        answer = lookup_answer(base, current, lookup, result["conflicts"])
+        result["lookup"]["proposed"] = answer
+        proposed = lookup_module.replaced(proposed, answer)
     result["profile_diff"] = "".join(difflib.unified_diff(
         (original or "").splitlines(keepends=True), proposed.splitlines(keepends=True), str(profile), str(profile)))
     if original is not None and not result["profile_diff"]:
@@ -176,8 +221,8 @@ def plan(profile, root=None, routes=None):
     return result
 
 
-def apply(profile, fingerprint, root=None, routes=None):
-    fresh = plan(profile, root, routes)
+def apply(profile, fingerprint, root=None, routes=None, lookup=None):
+    fresh = plan(profile, root, routes, lookup)
     if fresh["approval_fingerprint"] != fingerprint:
         raise ValueError("the approved knowledge setup changed; rerun plan and approve the new fingerprint")
     if not fresh["ready"]:
@@ -216,18 +261,30 @@ def main():
     parser.add_argument("--root", help="the absolute knowledge-root location to record")
     parser.add_argument("--wiki-followup", help="the route for wiki-maintenance follow-ups")
     parser.add_argument("--artifact-followup", help="the route for source-derived actions")
+    parser.add_argument("--lookup-addition", action="append", default=[], metavar="PATH[=NOTE]",
+                        help="a user search addition inside the knowledge root, in search order; repeat for each")
+    parser.add_argument("--lookup-tool", help="the user's preferred search tool for the knowledge lookup")
+    parser.add_argument("--lookup-clear", action="store_true", help="remove every user search addition and the tool")
+    parser.add_argument("--lookup-prompt-reminder", choices=("on", "off"),
+                        help="turn the lookup prompt reminder of both tools on or off")
     parser.add_argument("--approval-fingerprint", help="fingerprint printed by the approved plan")
     args = parser.parse_args()
+    lookup = None
+    if args.lookup_clear and (args.lookup_addition or args.lookup_tool):
+        parser.error("--lookup-clear cannot be combined with --lookup-addition or --lookup-tool")
+    if args.lookup_clear or args.lookup_addition or args.lookup_tool or args.lookup_prompt_reminder:
+        lookup = {"additions": args.lookup_addition, "tool": args.lookup_tool, "clear": args.lookup_clear,
+                  "prompt_reminder": args.lookup_prompt_reminder}
     profile = policy.compose.profile_path()  # The one profile every knowledge reader reads.
     routes = {"wiki_followup_destination": args.wiki_followup,
               "artifact_followup_destination": args.artifact_followup}
     try:
         if args.command == "plan":
-            result = plan(profile, args.root, routes)
+            result = plan(profile, args.root, routes, lookup)
         else:
             if not args.approval_fingerprint:
                 parser.error("apply requires --approval-fingerprint from the approved plan")
-            result = apply(profile, args.approval_fingerprint, args.root, routes)
+            result = apply(profile, args.approval_fingerprint, args.root, routes, lookup)
     except (OSError, ValueError, policy.compose.ComposeError) as exc:
         print(f"knowledge-setup: {exc}", file=sys.stderr)
         return 1

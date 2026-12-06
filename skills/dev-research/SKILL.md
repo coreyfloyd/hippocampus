@@ -7,7 +7,7 @@ description: "Quick developer research for implementation or bug diagnosis, with
 
 Fast, inline research for implementation questions and bug diagnosis. No new notebooks, no knowledge-store writes, no artifact generation — targeted source scraping, synthesis, and solution proposals delivered in the conversation.
 
-If `~/.config/hippocampus/profile.md` exists, read its free-form body for local knowledge search locations and rules. Search only the declared locations relevant to the question and report useful matches; when no locations are declared, skip local search. This optional policy adds no frontmatter fields and does not require setup for an inline response. This skill remains an inline response.
+Before external research, run `knowledge-lookup` for the question's named references, or reuse its result when this task already ran it for the same question. A hit is cited local evidence, not current verification; a miss or access error does not stop this skill, which owns the external research that follows. This skill remains an inline response.
 
 For a supplied recording, conference talk, or video demonstration relevant to the diagnosis, invoke `transcribe` to obtain source text before continuing.
 
@@ -31,7 +31,7 @@ Ask these questions upfront in a single message. Don't proceed until you have en
    - What has already been tried or ruled out
    - Which library or repo is involved (for GitHub issue searches)
 
-3. **Check local knowledge.** Apply any local knowledge search locations and rules declared in the profile body as described above; report useful matches before external research.
+3. **Check local knowledge.** Run `knowledge-lookup` as described above, or reuse its result; report a hit with its files and dates before external research.
 
 4. **Check NotebookLM for existing notebooks when the CLI is installed.** Run `notebooklm list --json` and scan for topic matches. If one exists, query it:
    ```

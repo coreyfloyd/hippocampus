@@ -94,6 +94,38 @@ installed tool's final rules target and memory value in the profile. The helper
 reads and validates the profile through `validate_profile.py` before replacing
 only its rules section.
 
+## Configure knowledge lookup additions
+
+`knowledge-lookup` searches the knowledge root's built-in locations (`wiki/`,
+`docs/`, `output/`, `raw/`) for every user. Only the user's own extra
+locations are configured here. Every `plan` reports `lookup`: `detected`
+(folders in the knowledge root beyond the built-in ones and not yet listed),
+`current` (the additions and search-tool preference in the profile's
+`## Knowledge lookup` section) and `proposed`.
+
+Show the detected folders and ask which to add, in what order, with an optional
+note on what each holds, and whether the user prefers a search tool. A Markdown
+index file inside the root may also be added. With no answer, plan without
+lookup options: the section stays exactly as it is.
+
+Plan the answer with one `--lookup-addition <path>[=<note>]` per entry in search
+order, an optional `--lookup-tool <tool>`, or `--lookup-clear` to remove the
+additions and the tool. Each option changes only its own part of the section:
+passing additions replaces the whole list, so pass every entry the user keeps; a
+repeated entry is kept once. A path outside the root, a built-in
+location, or a path that is not a folder or Markdown file is a conflict. Show the
+exact `profile_diff`, then `apply` with the same options and the plan's
+`approval_fingerprint`. A rerun with the same answer, or with none, changes
+nothing.
+
+Offer the lookup prompt reminder. Both tools' prompt hook, installed with the
+package, stays silent until it is on. Once on, a prompt that looks for something
+already recorded (where is, is there already, did we already, find the note)
+gets a short reminder naming the session cache path from the profile and
+`knowledge-lookup`; other prompts get nothing. Plan `--lookup-prompt-reminder on`,
+show the exact `profile_diff` and apply only on approval. Rerunning it adds
+nothing. To remove it, plan and apply `--lookup-prompt-reminder off`.
+
 ## Configure policy: auto-apply and lesson routing
 
 The knowledge profile is the one home for policy: its `auto_apply` field and its

@@ -85,9 +85,15 @@ The installer validates this structure but does not create it.
 
 ```text
 question
+  -> knowledge-lookup (local files only; a hit is cited, a miss names what was searched)
   -> quick-research or dev-research
   -> cited answer in the conversation
 ```
+
+The knowledge lookup reads the session cache, then the master index, the topic
+indexes and the pages they name (the output catalog for reports). Only as a
+fallback does it search `wiki/`, `docs/`, `output/`, `raw/` and your search
+additions, and it never searches the web. Session start and compaction remind each session to use it.
 
 Inline research does not automatically create a notebook, file, or knowledge
 capture task.

@@ -43,6 +43,11 @@ _location_spec = importlib.util.spec_from_file_location(
 )
 _location = importlib.util.module_from_spec(_location_spec)
 _location_spec.loader.exec_module(_location)
+_lookup_spec = importlib.util.spec_from_file_location(
+    "knowledge_lookup", Path(__file__).with_name("knowledge_lookup.py")
+)
+_lookup = importlib.util.module_from_spec(_lookup_spec)
+_lookup_spec.loader.exec_module(_lookup)
 
 
 DEFAULT_STATE_DIR = "~/.local/state/hippocampus/handoffs"
@@ -2001,11 +2006,26 @@ def ledger_record(payload: Mapping[str, Any]) -> None:
             handle.write(json.dumps(record, separators=(",", ":")) + "\n")
 
 
-def _emit_hook_context(text: str) -> None:
-    print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}))
+# Reaches every interactive session at start and after compaction; it names the skill, it cannot force a call.
+LOOKUP_REMINDER = ("Before asking what an unfamiliar named reference means, or beginning external research, "
+                   "use the knowledge-lookup skill: it reads the configured knowledge locations, cites useful "
+                   "matches and reports a miss or access error. It never searches the web.")
+
+
+def _with_reminder(text: str) -> str:
+    return LOOKUP_REMINDER + ("\n\n" + text if text else "")
+
+
+def _emit_hook_context(text: str = "") -> None:
+    context = _with_reminder(text)
+    # The restore wins: a fallback that fits only alone goes out without the reminder.
+    if len(context.encode()) > POST_COMPACT_CONTEXT_BYTES:
+        context = text
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": context}}))
 
 
 def _context_fits(text: str) -> bool:
+    # The raw limit: the reminder never downgrades a restore that fits alone.
     return len(text.encode()) <= POST_COMPACT_CONTEXT_BYTES
 
 
@@ -2059,9 +2079,12 @@ def post_compact(payload: Mapping[str, Any]) -> None:
         if count:
             noun = "handoff exists" if count == 1 else "handoffs exist"
             _emit_hook_context(f"{count} {noun} for this repository; pickup lists {'it' if count == 1 else 'them'}.")
+        else:
+            _emit_hook_context()
         return
     path = resolve_path(cwd, str(payload.get("session_id") or ""))
     if not path or not os.path.isfile(path):
+        _emit_hook_context()
         return
     try:
         data = read_json(path)
@@ -2128,10 +2151,13 @@ def transcript_usage(transcript: str, codex: bool) -> tuple[int, int] | None:
 
 
 def context_guard(payload: Mapping[str, Any]) -> None:
-    """Emit the deterministic high-context handoff nudge, if applicable."""
+    """Emit the lookup prompt reminder and the deterministic high-context handoff nudge, if applicable."""
     if not is_interactive(payload):
         return
     remember_transcript(payload)
+    reminder = _lookup.prompt_reminder(payload.get("prompt"))
+    if reminder:
+        print(reminder)
     if maintenance_only(str(payload.get("session_id") or ""), payload):
         return
     transcript = str(payload.get("transcript_path") or "")

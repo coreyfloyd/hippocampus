@@ -234,6 +234,18 @@ A minimal configuration retaining the default handoff location is:
 Create the configuration only if you want overrides; no file is needed for the
 defaults. Avoid putting shared storage inside a tool's uninstall area.
 
+### Knowledge lookup prompt reminder
+
+The prompt-submit hook both tools install also carries an optional lookup prompt
+reminder. It is off until set-up turns it on with your approval
+(`knowledge_setup.py plan|apply --lookup-prompt-reminder on`), which writes
+`Prompt reminder: on` in the knowledge profile's `## Knowledge lookup` section.
+When on, a prompt that looks for something already recorded (where is, is there
+already, did we already, find the note) gets a short reminder naming your session
+cache path from the profile and the `knowledge-lookup` skill; other prompts get
+nothing, and without a profile the hook adds nothing. Turn it off with
+`--lookup-prompt-reminder off`.
+
 ### Checklist profiles
 
 A profile is separate from the shared configuration. The user profile is

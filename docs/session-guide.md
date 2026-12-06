@@ -18,7 +18,7 @@ own data area, and survive adapter removal.
 
 ## Skills
 
-Both installers register **28 skills**. Claude Code uses plugin-namespaced
+Both installers register **29 skills**. Claude Code uses plugin-namespaced
 commands; in Codex, invoke the skill by its name, for example `Use checkpoint`.
 
 | Skill name in Codex | Claude Code command | Role |
@@ -40,6 +40,7 @@ commands; in Codex, invoke the skill by its name, for example `Use checkpoint`.
 | `feature-research` | `/hippocampus:feature-research` | See the feature-research skill. |
 | `feedback-research` | `/hippocampus:feedback-research` | See the feedback-research skill. |
 | `knowledge-capture` | `/hippocampus:knowledge-capture` | See the knowledge-capture skill. |
+| `knowledge-lookup` | `/hippocampus:knowledge-lookup` | See the knowledge-lookup skill. |
 | `meeting-capture` | `/hippocampus:meeting-capture` | See the meeting-capture skill. |
 | `quick-research` | `/hippocampus:quick-research` | See the quick-research skill. |
 | `research-absorb` | `/hippocampus:research-absorb` | See the research-absorb skill. |

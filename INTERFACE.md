@@ -472,13 +472,13 @@ command and exits 0. An adapter registers each in its tool's own format.
 |---|---|---|
 | Session start | `scripts/post-compact-restore.sh` | `handoff.py post-compact` |
 | Before compaction | `scripts/pre-compact.sh` | `handoff.py pre-compact` |
-| Prompt submit | `scripts/context-guard.sh` | `handoff.py context-guard` |
+| Prompt submit (context guard and lookup prompt reminder) | `scripts/context-guard.sh` | `handoff.py context-guard` |
 | After a tool call | `hooks/handoff-ledger.sh` | `handoff.py ledger-record` |
 | Stop | `hooks/handoff-staleness-guard.sh` | `handoff.py guard-decide` |
 | After a tool call (shell) | `hooks/checklist-nudge.sh` | `checklist.py wrap-cadence` |
 
 The payload fields the engine reads: `session_id`, `cwd`, `source` (session start;
-`compact` after a compaction), `transcript_path` (prompt submit), `tool_input` and
+`compact` after a compaction), `transcript_path` and `prompt` (prompt submit), `tool_input` and
 `tool_response` (after a tool call), `stop_hook_active` (stop), and `agent_id` (present only
 for a subagent). Hooks act only for an interactive session: a payload with `agent_id`, or an
 entry point in `sdk-cli`, `sdk-py`, `sdk-ts`, `sdk`, `mcp`, or `headless`
@@ -758,7 +758,7 @@ A slim's ask has `choices: []`, `applied: true` and no default or deadline. Its 
 
 ## 7. Skills
 
-28 skills, each a directory with a `SKILL.md`. An adapter installs them where its tool
+29 skills, each a directory with a `SKILL.md`. An adapter installs them where its tool
 looks for skills. Each resolves its scripts from its own real directory, never from a
 tool-specific home directory.
 
@@ -781,6 +781,7 @@ tool-specific home directory.
 | `feature-research` | `/hippocampus:feature-research` | See the feature-research skill. |
 | `feedback-research` | `/hippocampus:feedback-research` | See the feedback-research skill. |
 | `knowledge-capture` | `/hippocampus:knowledge-capture` | See the knowledge-capture skill. |
+| `knowledge-lookup` | `/hippocampus:knowledge-lookup` | See the knowledge-lookup skill. |
 | `meeting-capture` | `/hippocampus:meeting-capture` | See the meeting-capture skill. |
 | `quick-research` | `/hippocampus:quick-research` | See the quick-research skill. |
 | `research-absorb` | `/hippocampus:research-absorb` | See the research-absorb skill. |
@@ -804,7 +805,7 @@ repository. `tests/test_shipped_surface.py` runs the check over the whole tree w
 ## 10. Codex installation and normalization
 
 `python3 scripts/install-codex.py [--codex-home PATH] [--codex PATH]` installs a
-runtime copy, the 28 skill links, six hippocampus hooks and the optional actor
+runtime copy, the 29 skill links, six hippocampus hooks and the optional actor
 guard. The installer owns only the registrations and links recorded in
 `hippocampus-install.json`; other hooks and configuration survive. Its seven
 handlers must match `hooks/list` with `trustStatus: trusted`, or it restores the

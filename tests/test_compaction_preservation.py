@@ -106,7 +106,8 @@ def test_post_compact_keeps_small_restore_output_unchanged(runtime):
 
     restored = run(runtime, 'post-compact', payload=event(runtime, source='compact'))
 
-    assert context(restored) == (
+    reminder = runpy.run_path(str(ENGINE))['LOOKUP_REMINDER']
+    assert context(restored) == reminder + '\n\n' + (
         'Session handoff — your last checkpoint:\n\n' + raw
         + "\n\nRe-validate before acting: this is a point-in-time pass-forward, not ground truth. "
         "Read any referenced ticket before executing it; query briefs scoped to what you're resuming; "

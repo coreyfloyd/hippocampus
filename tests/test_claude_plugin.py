@@ -22,6 +22,7 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOOKS_FILE = os.path.join(ROOT, "hooks", "hooks.json")
 HANDOFF = os.path.join(ROOT, "scripts", "lib", "handoff.py")
+LOOKUP_REMINDER = __import__("runpy").run_path(HANDOFF)["LOOKUP_REMINDER"]
 TRANSCRIPT_FIXTURE = os.path.join(ROOT, "tests", "fixtures", "pickup-session.jsonl")
 SKILLS = sorted(p for p in os.listdir(os.path.join(ROOT, 'skills')) if os.path.isfile(os.path.join(ROOT, 'skills', p, 'SKILL.md')))
 CLAUDE = shutil.which("claude")
@@ -204,10 +205,11 @@ def test_a_session_that_compacts_gets_its_handoff_back(tmp_path, home):
     assert "Re-validate before acting" in context_of(after[0])
 
 
-def test_a_new_session_hears_nothing_when_the_repository_has_no_handoff(tmp_path, home):
+def test_a_new_session_hears_only_the_lookup_reminder_when_the_repository_has_no_handoff(tmp_path, home):
     env = clean_env(home)
     repo = new_repo(tmp_path / "work")
-    assert fire("SessionStart", dict(base("SessionStart", "session-two", repo, home), source="startup"), env) == []
+    start = dict(base("SessionStart", "session-two", repo, home), source="startup")
+    assert [context_of(out) for out in fire("SessionStart", start, env)] == [LOOKUP_REMINDER]
 
 
 def test_the_startup_count_names_pickup_for_one_handoff_and_for_several(tmp_path, home):
@@ -216,10 +218,10 @@ def test_the_startup_count_names_pickup_for_one_handoff_and_for_several(tmp_path
     start = dict(base("SessionStart", "session-three", repo, home), source="startup")
     checkpoint(repo, "session-one", env, "First thread")
     assert [context_of(out) for out in fire("SessionStart", start, env)] == [
-        "1 handoff exists for this repository; pickup lists it."]
+        LOOKUP_REMINDER + "\n\n1 handoff exists for this repository; pickup lists it."]
     checkpoint(repo, "session-two", env, "Second thread")
     assert [context_of(out) for out in fire("SessionStart", start, env)] == [
-        "2 handoffs exist for this repository; pickup lists them."]
+        LOOKUP_REMINDER + "\n\n2 handoffs exist for this repository; pickup lists them."]
 
 
 def test_a_session_at_half_its_context_window_is_told_to_checkpoint(tmp_path, home):
