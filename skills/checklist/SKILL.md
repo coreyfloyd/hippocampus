@@ -173,6 +173,19 @@ With no configured knowledge root, report `not configured`, name
 `hippocampus-set-up`, and keep carried knowledge. An invalid configuration or
 capture error is `failed`, with its error. A refusal is `declined`, with its reason.
 
+Then refresh the session cache and operation log if the knowledge root changed this session:
+
+```bash
+python3 <checklist-module> knowledge-refresh --session-id <current-session-id>
+```
+
+On `refresh: needed`, rewrite the session cache (`files.hot_file`) whole by the
+[session cache rule](../../contracts/karpathy-wiki.md#session-cache) and append one
+operation log entry (`files.operation_log_file`) naming the `changed` files, without
+waiting for approval, attended or unattended; list both in the step's `writes`. On
+`done` (a compile this session already wrote both after the last change), `none` or
+`not configured`, write nothing.
+
 ### 3. Fold in lessons — native `lessons`
 
 Always run this package's improve-harness, presenting carried lessons first and

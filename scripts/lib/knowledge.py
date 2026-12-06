@@ -272,3 +272,99 @@ def apply(handoff: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], module:
     module.retain_session_items(list(annotated.values()), session_id)
     result["knowledge_outcomes"] = outcomes(module, session_id)
     return result
+
+
+# The files the knowledge step refreshes after the knowledge root changed: the session cache
+# (absent from a released wiki-disabled profile) and the operation log.
+REFRESH_FILES = ("hot_file", "operation_log_file")
+
+
+def _git_changes(root: Path, since: int, module: Any) -> dict[Path, int]:
+    """Files under a Git knowledge root this session changed: commits since it started, and
+    uncommitted files written since then."""
+    top = module._run_git(str(root), "rev-parse", "--show-toplevel")
+    if top is None:
+        return {}
+    top_path = Path(top).resolve()
+    changes: dict[Path, int] = {}
+    log = module._run_git(str(root), "log", f"--since=@{since}", "--format=commit %ct", "--name-only", "--", ".")
+    if log is None:
+        raise ValueError(f"knowledge-refresh: cannot read the Git history of {root}")
+    stamp = since
+    for line in log.splitlines():
+        if line.startswith("commit "):
+            stamp = int(line.split()[1])
+        elif line.strip():
+            path = top_path / line
+            changes[path] = max(changes.get(path, 0), stamp)
+    dirty = module._dirty_paths(str(top_path))
+    if dirty is None:
+        raise ValueError(f"knowledge-refresh: cannot read the Git status of {root}")
+    for candidate, _ in dirty:
+        # shortcut: an uncommitted deletion has no time, so only a commit or the ledger counts it.
+        if os.path.isfile(candidate) and int(os.path.getmtime(candidate)) >= since:
+            path = Path(candidate)
+            changes[path] = max(changes.get(path, 0), int(os.path.getmtime(candidate)))
+    return changes
+
+
+def _walk_changes(root: Path, since: int) -> dict[Path, int]:
+    """Files under a knowledge root outside Git written since the session started.
+    shortcut: any writer counts, including another session or a sync tool; hidden folders are skipped."""
+    changes: dict[Path, int] = {}
+    for folder, names, files in os.walk(root):
+        names[:] = [name for name in names if not name.startswith(".")]
+        for name in files:
+            path = Path(folder) / name
+            if not name.startswith(".") and int(path.stat().st_mtime) >= since:
+                changes[path] = int(path.stat().st_mtime)
+    return changes
+
+
+def refresh_state(module: Any, session_id: str, profile: Path) -> dict[str, Any]:
+    """Whether the checklist's knowledge step must rewrite the session cache and append an
+    operation log entry: `needed` when the knowledge root changed this session after the last
+    write of either file, `done` when both were written after the latest change (a compile
+    did it), `none` with no change, `not configured` with no knowledge profile.
+
+    Changes are the files this session's ledger records under the root, plus the root's Git
+    commits and uncommitted files since the session's first ledger row, or, outside Git, the
+    files written since then. The two refreshed files themselves never count as a change.
+    """
+    if not session_id:
+        raise ValueError("knowledge-refresh requires a session id")
+    if not profile.is_file():
+        return {"refresh": "not configured", "reason": f"no knowledge profile at {profile}; run hippocampus-set-up"}
+    root, values = _script("validate_profile").validate(profile)
+    root = Path(root).resolve()
+    rows = module._ledger_records(module.ledger_path(session_id))
+    stamps = [int(datetime.fromisoformat(row["ts"].replace("Z", "+00:00")).timestamp())
+              for row in rows if isinstance(row.get("ts"), str)]
+    if not stamps:
+        raise ValueError("knowledge-refresh: the session ledger has no rows; run the checklist's plan first")
+    since = min(stamps)
+    targets: dict[str, Path] = {}
+    for key in REFRESH_FILES:
+        if values.get(key):
+            path = (root / values[key]).resolve()
+            if root not in path.parents:
+                raise ValueError(f"knowledge-refresh: the profile's {key} ({values[key]}) is outside the knowledge root")
+            targets[key] = path
+    changes = (_git_changes(root, since, module) if module._run_git(str(root), "rev-parse", "--show-toplevel")
+               else _walk_changes(root, since))
+    for row in rows:
+        if row.get("kind") == "file" and row.get("path") and row.get("ts"):
+            path = Path(row["path"])
+            stamp = int(datetime.fromisoformat(row["ts"].replace("Z", "+00:00")).timestamp())
+            changes[path] = max(changes.get(path, 0), stamp)
+    changes = {path: stamp for path, stamp in changes.items()
+               if root in path.parents and path not in targets.values()}
+    result: dict[str, Any] = {"knowledge_root": str(root),
+                              "files": {key: str(path.relative_to(root)) for key, path in targets.items()},
+                              "changed": sorted(str(path.relative_to(root)) for path in changes)}
+    if not changes:
+        return {"refresh": "none", **result}
+    latest = max(changes.values())
+    # Whole seconds: a compile writes its articles and the two files within moments of each other.
+    stale = [key for key, path in targets.items() if not path.is_file() or int(path.stat().st_mtime) < latest]
+    return {"refresh": "needed" if stale else "done", "stale": stale, **result}
