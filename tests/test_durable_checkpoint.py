@@ -63,19 +63,21 @@ def test_ordinary_checkpoint_does_not_file(tmp_path):
     assert json.loads((tmp_path / 'handoff.json').read_text())['resume']['open_loops']
 
 
-def test_schedule_contract_requires_each_nodes_catchup_before_enablement(tmp_path):
+def test_schedule_request_needs_no_catchup_report(tmp_path):
     import durable_checkpoint
-    reports = [dict(node=n, cutoff='2026-11-19T12:00:00Z', mode='run', errors=[],
-        unfiled_before_cutoff=0, ready_for_durable_filing=True) for n in ('one', 'two')]
-    with pytest.raises(ValueError):
-        durable_checkpoint.schedule_request('fixture', str(tmp_path), ['one', 'two'], reports[:1])
-    request = durable_checkpoint.schedule_request('fixture', str(tmp_path), ['one', 'two'], reports)
+    request = durable_checkpoint.schedule_request('fixture', str(tmp_path))
+    assert request['operation'] == 'ensure_job' and request['job_key'] == 'FILE-4H:fixture'
     assert request['interval_seconds'] == 14400
     assert request['target_session'] == 'fixture'
     assert request['checkpoint_option'] == 'durable'
-    reports[1]['unfiled_before_cutoff'] = 1
+    assert 'catchup_reports' not in request
+
+
+@pytest.mark.parametrize('session', [None, '', ' ', 12])
+def test_schedule_refuses_a_missing_session(session):
+    import durable_checkpoint
     with pytest.raises(ValueError):
-        durable_checkpoint.schedule_request('fixture', str(tmp_path), ['one', 'two'], reports)
+        durable_checkpoint.schedule_request(session, '/fixture')
 
 
 @pytest.mark.parametrize('provider', ['claude', 'codex'])
@@ -175,28 +177,29 @@ def test_unplaceable_scope_asks_the_user_through_the_ask_writer(tmp_path):
 
 
 def test_explicit_schedule_uses_only_configured_fixture_adapter(tmp_path):
-    report = tmp_path / 'catchup.json'
-    data = dict(node='fixture-node', cutoff='2026-11-19T12:00:00Z', mode='run',
-                errors=[], unfiled_before_cutoff=0, ready_for_durable_filing=True)
-    report.write_text(json.dumps(data))
     adapter = tmp_path / 'scheduler.py'
     adapter.write_text("import json,sys; from pathlib import Path; r=json.load(sys.stdin); "
         "Path(__file__).with_suffix('.json').write_text(json.dumps(r)); "
         "print(json.dumps({'status':'saved','receipt':{'job_key':r['job_key'],'destination':'Scheduled:fixture'}}))")
     command = [sys.executable, str(ROOT / 'scripts/lib/durable_checkpoint.py'),
-        '--session-id', 'fixture', '--cwd', str(tmp_path), '--required-node', 'fixture-node',
-        '--catchup-report', str(report), '--adapter', f'{sys.executable} {adapter}']
+        '--session-id', 'fixture', '--cwd', str(tmp_path), '--adapter', f'{sys.executable} {adapter}']
     result = subprocess.run(command, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     request = json.loads(adapter.with_suffix('.json').read_text())
     assert request['target_session'] == 'fixture'
     assert request['interval_seconds'] == 14400
     assert json.loads(result.stdout)['receipt']['job_key'] == 'FILE-4H:fixture'
-    adapter.with_suffix('.json').unlink()
-    data['ready_for_durable_filing'] = False
-    report.write_text(json.dumps(data))
-    assert subprocess.run(command, capture_output=True, text=True).returncode == 1
-    assert not adapter.with_suffix('.json').exists()
+
+
+@pytest.mark.parametrize('removed', ['--required-node', '--catchup-report'])
+def test_removed_readiness_options_are_refused_before_scheduler(tmp_path, removed):
+    adapter = tmp_path / 'scheduler.py'
+    adapter.write_text("from pathlib import Path; Path(__file__).with_suffix('.called').touch()")
+    result = subprocess.run([sys.executable, str(ROOT / 'scripts/lib/durable_checkpoint.py'),
+        '--session-id', 'fixture', '--cwd', str(tmp_path), removed, 'fixture',
+        '--adapter', f'{sys.executable} {adapter}'], capture_output=True, text=True)
+    assert result.returncode != 0
+    assert not adapter.with_suffix('.called').exists()
 
 
 def owned_ask_profile(binding):
@@ -429,51 +432,6 @@ def test_deferred_new_ticket_and_approved_decision_do_not_write(tmp_path, provid
     assert report['unfiled'] == [source] and report['items'][0]['status'] == status
 
 
-@pytest.mark.parametrize('bad', [[], 'ok', None, 12, {},
-    {'node': []}, {'node': 'fixture', 'cutoff': []},
-    {'node': 'fixture', 'cutoff': None}])
-def test_malformed_catchup_report_refuses_before_scheduler(tmp_path, bad):
-    path = tmp_path / 'catchup.json'
-    path.write_text(json.dumps(bad))
-    adapter = tmp_path / 'scheduler.py'
-    adapter.write_text("from pathlib import Path; Path(__file__).with_suffix('.called').touch()")
-    result = subprocess.run([sys.executable, str(ROOT / 'scripts/lib/durable_checkpoint.py'),
-        '--session-id', 'fixture', '--cwd', str(tmp_path), '--required-node', 'fixture',
-        '--catchup-report', str(path), '--adapter', f'{sys.executable} {adapter}'],
-        capture_output=True, text=True)
-    assert result.returncode == 1
-    assert result.stderr.strip() and 'Traceback' not in result.stderr
-    assert not adapter.with_suffix('.called').exists()
-
-
-@pytest.mark.parametrize('change', [dict(node='other'), dict(cutoff='bad'), dict(mode='inspect'),
-    dict(ready_for_durable_filing=False), dict(unfiled_before_cutoff=1), dict(errors=['failed']),
-    dict(unfiled_before_cutoff=False), dict(unfiled_before_cutoff=0.0)])
-def test_schedule_requires_valid_matching_proof(change):
-    import durable_checkpoint
-    proof = dict(node='fixture', cutoff='2026-11-19T12:00:00Z', mode='run',
-                 ready_for_durable_filing=True, unfiled_before_cutoff=0, errors=[])
-    proof.update(change)
-    with pytest.raises(ValueError):
-        durable_checkpoint.schedule_request('fixture', '/fixture', ['fixture'], [proof])
-
-
-@pytest.mark.parametrize('nodes', [None, [], '', [''], [None], [[]], ['fixture', 'fixture']])
-def test_schedule_refuses_malformed_required_nodes(nodes):
-    import durable_checkpoint
-    with pytest.raises(ValueError):
-        durable_checkpoint.schedule_request('fixture', '/fixture', nodes, [])
-
-
-def test_schedule_requires_same_cutoff_for_all_nodes():
-    import durable_checkpoint
-    reports = [dict(node=node, cutoff=cutoff, mode='run', ready_for_durable_filing=True,
-                    unfiled_before_cutoff=0, errors=[])
-               for node, cutoff in [('one', '2026-11-19T12:00:00Z'), ('two', '2026-11-19T13:00:00Z')]]
-    with pytest.raises(ValueError):
-        durable_checkpoint.schedule_request('fixture', '/fixture', ['one', 'two'], reports)
-
-
 @pytest.mark.parametrize('provider', ['claude', 'codex'])
 def test_rows_for_two_equal_loops_each_reach_their_own_loop(tmp_path, provider):
     loop = {'context': 'Untyped legacy loop', 'disposition': 'Drop at the next filing pass'}
@@ -583,80 +541,3 @@ def test_unattended_decision_ask_reaches_the_ask_writer(tmp_path, monkeypatch, p
     assert write['item']['decision_record'] == decision['decision_record']
     assert requests(tmp_path) == []
     assert report['unfiled'] == [decision]
-
-
-CUTOFF = '2026-11-19T12:00:00Z'
-
-
-def catchup(node, cutoff=CUTOFF, **change):
-    report = dict(node=node, cutoff=cutoff, mode='run', ready_for_durable_filing=True,
-                  unfiled_before_cutoff=0, errors=[])
-    report.update(change)
-    return report
-
-
-def refusal(nodes, reports):
-    import durable_checkpoint
-    with pytest.raises(ValueError) as error:
-        durable_checkpoint.schedule_request('s1', '/fixture', nodes, reports)
-    return str(error.value)
-
-
-def test_refusal_names_the_inspect_only_node_and_not_the_ready_one():
-    message = refusal(['node-ready', 'node-inspect'], [catchup('node-ready'), catchup(
-        'node-inspect', mode='inspect', ready_for_durable_filing=False,
-        unfiled_before_cutoff=12, errors=['unreadable'])])
-    assert 'node-inspect' in message and 'inspect' in message.replace('node-inspect', '')
-    assert '12' in message
-    assert 'node-ready' not in message
-
-
-def test_refusal_names_every_failing_node_with_its_counts():
-    message = refusal(['node-ready', 'node-unfiled', 'node-errors'], [
-        catchup('node-ready'), catchup('node-unfiled', unfiled_before_cutoff=37),
-        catchup('node-errors', errors=['store unreadable', 'two', 'three', 'four'])])
-    assert 'node-unfiled' in message and '37' in message
-    assert 'node-errors' in message and '4' in message and 'store unreadable' in message
-    assert 'node-ready' not in message
-
-
-def test_refusal_names_a_missing_node_and_mismatched_cutoffs():
-    message = refusal(['node-present', 'node-missing'], [catchup('node-present')])
-    assert 'node-missing' in message and 'node-present' not in message
-    other = '2026-11-20T12:00:00Z'
-    message = refusal(['node-first', 'node-second'],
-                      [catchup('node-first'), catchup('node-second', cutoff=other)])
-    assert CUTOFF in message and other in message
-
-
-def schedule_cli(tmp_path, nodes, reports):
-    adapter = tmp_path / 'scheduler.py'
-    adapter.write_text("import json,sys; from pathlib import Path; r=json.load(sys.stdin); "
-        "Path(__file__).with_suffix('.called').write_text(json.dumps(r)); "
-        "print(json.dumps({'status':'saved','receipt':{'job_key':'FILE-4H:s1','destination':'Scheduled'}}))")
-    command = [sys.executable, str(ROOT / 'scripts/lib/durable_checkpoint.py'),
-               '--session-id', 's1', '--cwd', str(tmp_path), '--adapter', f'{sys.executable} {adapter}']
-    for node in nodes:
-        command += ['--required-node', node]
-    for number, report in enumerate(reports):
-        path = tmp_path / f'catchup-{number}.json'
-        path.write_text(json.dumps(report))
-        command += ['--catchup-report', str(path)]
-    return subprocess.run(command, capture_output=True, text=True), adapter.with_suffix('.called')
-
-
-def test_cli_refusal_names_the_node_and_never_reaches_the_adapter(tmp_path):
-    result, marker = schedule_cli(tmp_path, ['node-inspect'], [catchup(
-        'node-inspect', mode='inspect', ready_for_durable_filing=False)])
-    assert result.returncode == 1
-    assert 'node-inspect' in result.stderr and 'Traceback' not in result.stderr
-    assert not marker.exists()
-
-
-def test_cli_enables_ready_nodes_through_the_adapter(tmp_path):
-    result, marker = schedule_cli(tmp_path, ['node-a', 'node-b'], [catchup('node-a'), catchup('node-b')])
-    assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout)['receipt']['job_key'] == 'FILE-4H:s1'
-    request = json.loads(marker.read_text())
-    assert request['operation'] == 'ensure_job' and request['job_key'] == 'FILE-4H:s1'
-    assert request['interval_seconds'] == 14400

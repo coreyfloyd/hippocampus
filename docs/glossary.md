@@ -308,8 +308,8 @@ latest required loaded sessions. Preambles and prose-only sections stay loaded;
 each removal awaits its own chief-owned ask and the user's answer before merge.
 
 **Catch-up pass**:
-A one-time per-node filing of carried handoff items strictly older than a fixed
-cutoff, before periodic durable filing starts. It preserves source handoffs,
+An optional per-node filing of carried handoff items strictly older than a fixed
+cutoff, for draining an old backlog; periodic durable filing does not require it. It preserves source handoffs,
 deduplicates by producing session, time and text, and reports each destination
 with its receipt. An item the settled-identity store already settles, read as the
 carry step reads it, is reported as already settled, never filed or counted as

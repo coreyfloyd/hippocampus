@@ -160,57 +160,14 @@ def run(module, supplied, args):
     return module.CheckpointResult(path, code, output + f'Durable filing report: {args.report}\n', report['errors'])
 
 
-def not_ready(report):
-    """Name each condition that keeps one node's catch-up report from enabling filing."""
-    problems = []
-    if report.get('mode') != 'run':
-        problems.append(f"mode {report.get('mode')!r}, not 'run'")
-    if report.get('ready_for_durable_filing') is not True:
-        problems.append(f"ready_for_durable_filing {report.get('ready_for_durable_filing')!r}")
-    unfiled = report.get('unfiled_before_cutoff')
-    if type(unfiled) is not int:
-        problems.append(f'unfiled_before_cutoff {unfiled!r}')
-    elif unfiled:
-        problems.append(f'{unfiled} unfiled before the cutoff')
-    errors = report.get('errors')
-    if not isinstance(errors, list):
-        problems.append(f'errors {errors!r}')
-    elif errors:
-        problems.append(f"{len(errors)} error{'s' if len(errors) > 1 else ''}, first: {errors[0]}")
-    return problems
-
-
-def schedule_request(session_id, cwd, required_nodes, reports):
-    """Require successful per-node catch-up before asking a scheduler to enable."""
-    if (not isinstance(session_id, str) or not session_id.strip()
-            or not isinstance(required_nodes, list) or not required_nodes
-            or not all(isinstance(node, str) and node.strip() for node in required_nodes)
-            or len(set(required_nodes)) != len(required_nodes)):
-        raise ValueError('schedule requires a session and distinct required nodes')
-    if not isinstance(reports, list) or not all(isinstance(report, dict) for report in reports):
-        raise ValueError('catch-up reports must be an array of objects')
-    for report in reports:
-        if not isinstance(report.get('node'), str) or not report['node'].strip():
-            raise ValueError('catch-up report requires a node identifier')
-        filing_catchup.sweep.timestamp(report.get('cutoff'))
-    failures = []
-    for node in required_nodes:
-        found = [r for r in reports if r['node'] == node]
-        problems = not_ready(found[0]) if len(found) == 1 else [
-            'no catch-up report' if not found else f'{len(found)} catch-up reports']
-        if problems:
-            failures.append(f"{node}: {', '.join(problems)}")
-    failures += [f"{node}: not a required node" for node in
-                 dict.fromkeys(r['node'] for r in reports) if node not in required_nodes]
-    if len({r['cutoff'] for r in reports}) > 1:
-        failures.append('cutoffs differ: ' + ', '.join(f"{r['node']} {r['cutoff']}" for r in reports))
-    if failures:
-        raise ValueError('catch-up is not ready; periodic filing remains disabled: ' + '; '.join(failures))
+def schedule_request(session_id, cwd):
+    """Build the scheduler adapter's request to enable FILE-4H for one running session."""
+    if not isinstance(session_id, str) or not session_id.strip():
+        raise ValueError('schedule requires a session')
     return dict(operation='ensure_job', kind='durable_checkpoint',
                 job_key='FILE-4H:' + session_id, target_session=session_id,
                 working_directory=cwd, interval_seconds=4 * 60 * 60,
-                checkpoint_option='durable', report_surface='Scheduled',
-                catchup_reports=reports)
+                checkpoint_option='durable', report_surface='Scheduled')
 
 
 def main():
@@ -218,13 +175,10 @@ def main():
     parser = argparse.ArgumentParser(description='Explicitly enable FILE-4H through a configured scheduler adapter')
     parser.add_argument('--session-id', required=True)
     parser.add_argument('--cwd', required=True)
-    parser.add_argument('--required-node', action='append', required=True)
-    parser.add_argument('--catchup-report', type=Path, action='append', required=True)
     parser.add_argument('--adapter', required=True)
     args = parser.parse_args()
     try:
-        request = schedule_request(args.session_id, args.cwd, args.required_node,
-                                   [json.loads(p.read_text()) for p in args.catchup_report])
+        request = schedule_request(args.session_id, args.cwd)
         response = checklist.record_write.invoke({'command': args.adapter}, request)
         receipt = response.get('receipt')
         if (response.get('status') != 'saved' or not isinstance(receipt, dict)
