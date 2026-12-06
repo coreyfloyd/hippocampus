@@ -23,7 +23,7 @@ Claude Code and Codex use the same skills, helpers and hooks. Handoff and ledger
 
 Each change passed CI on its pull request before merge. The runbook checks were run against the preparation commit in an isolated home; results are in the release-session evidence.
 
-Not yet signed, tagged or published. The release operation records the exact commit, the immutable unsigned asset digests and the maintainer's SIGN before publication.
+Signed after the maintainer's SIGN on 2026-12-06 and published at 17:19:45Z as [v0.16.10](https://github.com/coreyfloyd/hippocampus/releases/tag/v0.16.10): annotated tag at commit `62f81c32b7562c1a9aa83c95ab655b55010c272b`, six assets (the archive, its checksum and detached signature, the public key, `install-release.sh` and `verify-release.sh`). Archive SHA256 `b590bbc4fb6ace01aee806897d2715e797bdde2083144ae483750295e3e0fe84`; checksum-file SHA256 `c3202b4dd72f55da8b84eb4687aad23274bf96023e8a7f197e8771e2a0ce8c6a`. A fresh download of the public assets matched the frozen candidate and passed `verify-release.sh` against the pinned fingerprint.
 
 ## Release-note draft
 
