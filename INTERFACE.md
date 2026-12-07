@@ -257,6 +257,24 @@ new one) and `approval_fingerprint`, and writes nothing. `hook apply --approval-
 refuses (exit 1) a changed plan; otherwise it installs exactly the previewed hook. An
 installed hook makes `apply` a no-op.
 
+### Wiki check
+
+`python3 scripts/wiki_check.py` checks the configured wiki read-only and prints a JSON
+report: `scanned` counts; `links` from wiki pages, each with `source`, `line` and `target`,
+sorted into `missing` (with up to three `near_miss` wiki pages), `stale_path` (a path link that
+resolves only by basename, with `resolves_to`), `ambiguous` (with `candidates`) and
+`outside_root` (`file:`, absolute and escaping Markdown links); `names`
+(`duplicate_basenames` in the wiki except index and agent-instruction files,
+`alias_collisions`, `normalization_collisions`); `orphans` (articles no note links);
+`index` (`topics_without_index`, `topics_missing_from_master`, `missing_entries` from index
+files, `not_in_index` with `reachable_via`); `session_cache` (`words` against a `cap` of 500);
+and `frontmatter` (`missing`, `unparseable`). Links in code are skipped, `\|` in tables is
+unescaped and percent-encoding is decoded before splitting. Names compare in NFC form,
+case-folded. Resolution tries the path from the root, the path relative to the page, a unique
+path suffix, then the basename; among several candidates it drops `raw/` and the editor's
+ignored folders, then prefers a single wiki page. A run that finds no wiki article exits 1 with
+`error`.
+
 ### Policy in the knowledge profile
 
 The knowledge profile (`${XDG_CONFIG_HOME:-~/.config}/hippocampus/profile.md`) is the one

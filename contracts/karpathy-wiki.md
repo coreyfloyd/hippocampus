@@ -151,7 +151,9 @@ It cannot modify articles, raw sources, frontmatter, indexes, or operation logs.
 
 Most checks in this contract are agent instructions: the skills tell the agent
 what to verify, and nothing outside the agent re-checks it. `wiki-audit` is one
-of them; no deterministic structure checker ships yet.
+of them, except its first step: `scripts/wiki_check.py` reports link, name,
+orphan, index, session cache and frontmatter structure deterministically and
+read-only, and the audit judges each finding against local policy.
 
 Code enforces less, and only in absorption. `skills/absorb/scripts/distribution.py`
 locks the distribution record, replaces it atomically, ties approval to a hash of
