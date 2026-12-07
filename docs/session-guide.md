@@ -156,7 +156,10 @@ A wrap then no longer shows the lesson table and waits, attended or unattended:
 
 A lesson routing line `lesson-policy: propose` turns lesson applying off, over-limit records included, and the report says so.
 `lesson-pull-requests:` with `- owner/name` list lines sends a repository's lessons through a
-pull request every time. The attended slim review is unchanged.
+pull request every time. `lesson-protected-targets:` with `- /absolute/path/glob` list lines
+names files whose lessons are never written or committed: each such lesson becomes an ask
+for the file's owner and stays carried until it is applied or skipped. The attended slim
+review is unchanged.
 
 ### Let over-limit files slim themselves
 

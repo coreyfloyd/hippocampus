@@ -1105,10 +1105,12 @@ three is removed, and an offered item ending in one of them has its offer counte
 `complete-undo` removes the items of every handoff it restores. A malformed record
 fails `inspect` and `run` with exit 1 and names the file. Watch-only never writes
 the record. At most
-`sweep.apply_limit` (default 10) lessons are planned as `apply_lesson` per run;
-the rest stay `carried` with `apply_limited: true` and keep their handoffs. Each
+`sweep.apply_limit` (default 10) items, lessons and knowledge together and oldest
+first, are planned for applying per run; the rest stay `carried` with
+`apply_limited: true` and keep their handoffs. Each
 `run` report has `batch`: `batch_size`, `items_offered`, `items_judged_earlier`,
-`items_left`, `apply_limit`, `apply_limit_reached` and `lessons_over_limit`.
+`items_left`, `apply_limit`, `apply_limit_reached`, `items_over_limit` (every kind)
+and `lessons_over_limit` (lessons only).
 
 The global new-ticket limit (default 10) reserves a place for each planned
 creation across all directories. Excess items stay unfiled and one ask names
