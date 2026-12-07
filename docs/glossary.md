@@ -225,7 +225,7 @@ The file beside the sweep reports that keeps each judged item's decision by item
 _Avoid_: cursor, checkpoint (a checkpoint is a session's handoff write)
 
 **Apply limit**:
-`sweep.apply_limit`, default 10: the most lessons one sweep run applies with the auto-apply setting on. Lessons beyond it stay carried, are reported, and a later run applies them.
+`sweep.apply_limit`, default 10: the most items, lessons and knowledge together, one sweep run applies with the auto-apply setting on. Items beyond it stay carried, are reported, and a later run applies them.
 _Avoid_: cap, quota
 
 **Filing rules**:

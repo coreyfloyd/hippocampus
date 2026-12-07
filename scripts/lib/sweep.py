@@ -722,7 +722,7 @@ def build_report(discovery, decisions, plan, ask, checks, interactive, started, 
             if auto_apply and binding in APPLY_OPERATIONS and row['outcome'] == 'carried':
                 if auto_apply[binding] == 'apply':
                     plan_apply(section, row, candidate['session_id'], indexes[binding], candidate['directory'], ask)
-                    if row['outcome'] == 'would apply' and binding == 'lessons':
+                    if row['outcome'] == 'would apply':
                         applying.append((section, row))
                 else:
                     row['reason'] = auto_apply['reason']
@@ -751,7 +751,7 @@ def build_report(discovery, decisions, plan, ask, checks, interactive, started, 
             'destination': str(Path(candidate['path']).parent / 'archive' / Path(candidate['path']).name),
             'reason': 'all items would be filed or dropped' if archive else 'unfiled items, unbound ask, or uncommitted files',
             **settled_loops(candidate)})
-    # The oldest lessons are applied first; the rest wait for a later run.
+    # The oldest items, lessons and knowledge alike, are applied first; the rest wait for a later run.
     applying.sort(key=lambda entry: (produced(entry[1]['identity']), entry[1]['source_handoff']))
     for section, row in applying[batch['apply_limit']:]:
         section['would_apply'].remove(row)
@@ -779,10 +779,11 @@ def build_report(discovery, decisions, plan, ask, checks, interactive, started, 
                             section['handoffs_kept'].append(row)
     if 'batch' in discovery:
         rows = [row for section in report['directories'].values() for row in section['filing_outcomes']]
-        over = sum(1 for row in rows if row.get('apply_limited'))
+        over = [row for row in rows if row.get('apply_limited')]
         report['batch'] = dict(discovery['batch'],
                                items_left=sum(1 for row in rows if row['outcome'] in (*REOFFERED, 'not offered')),
-                               apply_limit_reached=over > 0, lessons_over_limit=over)
+                               apply_limit_reached=bool(over), items_over_limit=len(over),
+                               lessons_over_limit=sum(1 for row in over if row.get('binding') == 'lessons'))
     report['nothing_to_do'] = not report['directories'] and not report['errors']
     report['ended_at'] = datetime.now(timezone.utc).isoformat()
     return report
