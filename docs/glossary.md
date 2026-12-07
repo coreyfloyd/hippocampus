@@ -117,8 +117,11 @@ _Avoid_: configuration (shared settings are separate from checklist profiles)
 The existing `~/.config/hippocampus/profile.md` file that configures the knowledge root and knowledge workflows. Its format and free-form policy body are preserved. It is the one owner of policy: the auto-apply setting and the lesson routing. Checklist bindings stay in the checklist profile; runtime settings stay in the configuration.
 
 **Lesson routing**:
-The `## Lesson routing` section of the knowledge profile: where lessons go (it replaces the default routing table when present), memory policy, produced surfaces with their regeneration commands or automatic regeneration, `lesson-policy`, lesson pull-request repositories and command, and proposal destinations. Set-up moves a retired standalone routing file into it only with the user's approval.
+The `## Lesson routing` section of the knowledge profile: where lessons go (it replaces the default routing table when present), memory policy, produced surfaces with their regeneration commands or automatic regeneration, `lesson-policy`, lesson pull-request repositories and command, protected targets, and proposal destinations. Set-up moves a retired standalone routing file into it only with the user's approval.
 _Avoid_: routing file
+
+**Protected target**:
+A path the lesson routing's `lesson-protected-targets` list matches: absolute path globs whose `*`, `?` and `[...]` match within one path segment. A lesson whose target, or the source it traces to, matches one is never written or committed by auto-apply; its exact proposed change goes to one ask (outcome `asked`), and it stays carried until its owner applies the change through that repository's own authorization and a later assessment drops it. Use it for a repository whose commits need a separate authorization the package cannot give.
 
 **Automatic regeneration**:
 An optional declaration on a produced surface in the lesson routing, naming the step that already regenerates it (a hook, a sync job). slim-harness and improve-harness name that step in the review instead of asking about the surface or running a regeneration command; the surface's limits are still checked.

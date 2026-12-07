@@ -1168,7 +1168,10 @@ def apply_lesson(report, row, assessment):
     """Write one assessed lesson through the wrap's module."""
     item, payload = single_item(row)
     done = checklist.lessons.apply(payload, [dict(assessment, index=0)], handoff, row['ledger_session'])
-    if done['new_skill_asked']:
+    if done['protected_asked']:
+        raise_item_ask(report, row, done['resume']['open_loops'][0], 'lesson', PROTECTED_REASON)
+        row['reason'] = PROTECTED_CARRIED
+    elif done['new_skill_asked']:
         raise_item_ask(report, row, done['resume']['open_loops'][0], 'lesson',
                        'New-skill lesson: no skill is created without the user')
     elif done['skill_creator_handoffs'] or done['skill_creator_waiting']:
@@ -1188,8 +1191,14 @@ def apply_lesson(report, row, assessment):
                               + row['source_handoff'])
     elif new_skill_open(item, done):
         carry_new_skill(row)
+        if (outcome_for(item, done['lesson_outcomes']) or {}).get('protected'):
+            row['reason'] = PROTECTED_CARRIED
     else:
         settle_lesson(row, required_outcome(item, done['lesson_outcomes']))
+
+
+PROTECTED_REASON = 'Protected target: the proposed change goes to an ask; nothing is written or committed'
+PROTECTED_CARRIED = 'Protected target: carried until its proposed change is applied through its own authorization'
 
 
 def new_skill_open(item, done):
