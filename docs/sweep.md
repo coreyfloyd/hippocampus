@@ -90,7 +90,7 @@ integer, default 10) and `archive_retention_days` (default null, retention off)
 control creation capacity and optional archive deletion respectively.
 `batch_size` (a positive integer, default 50) is the sweep batch: how many
 items a run offers for judgment. `apply_limit` (a non-negative integer, default
-10) is the apply limit: how many lessons one run applies. See
+10) is the apply limit: how many items, lessons and knowledge together, one run applies. See
 [Sweep batch and re-offer record](#sweep-batch-and-re-offer-record).
 Retention runs only through the separate `retention` command described below. Watch-only creates no ticket and
 deletes nothing, regardless of these values. Act mode never deletes a
@@ -203,15 +203,16 @@ repair it, or delete it to have every item offered again. A run over
 Watch-only reads the record and never writes it, so repeated watch-only runs
 show the same batch. The same holds whichever scheduler starts the run.
 
-With the auto-apply setting on, at most `apply_limit` lessons a run would apply
-are planned. Each lesson beyond the limit stays `carried` with `apply_limited:
-true` and a reason, its handoff is kept, and a later run applies it.
+With the auto-apply setting on, at most `apply_limit` items a run would apply,
+lessons and knowledge together and oldest first, are planned. Each item beyond the
+limit stays `carried` with `apply_limited: true` and a reason, its handoff is kept,
+and a later run applies it.
 
 Every report from `run` has a `batch` object: `batch_size`, `items_offered`,
 `items_judged_earlier`, `items_left` (items still to judge: not offered,
 offered and left undecided, or offered again; judged items held by the new-ticket
-limit or the apply limit are not counted, as later runs file them without judgment), `apply_limit`, `apply_limit_reached` and
-`lessons_over_limit`. A store with every item judged reports `items_left: 0`.
+limit or the apply limit are not counted, as later runs file them without judgment), `apply_limit`, `apply_limit_reached`,
+`items_over_limit` (every kind) and `lessons_over_limit` (lessons only). A store with every item judged reports `items_left: 0`.
 
 ## Sweep report
 

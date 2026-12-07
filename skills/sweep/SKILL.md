@@ -75,7 +75,7 @@ R1 only with evidence from a successful read. With the auto-apply setting off, k
 items, apply nothing, and keep their source handoffs. Native proposals do not
 become an ask receipt that consumes their source items. With it on, act mode
 applies them; see [Apply lessons and knowledge](#apply-lessons-and-knowledge).
-At most the configured apply limit of lessons is applied per run; the rest stay
+At most the configured apply limit of items, lessons and knowledge together, is applied per run; the rest stay
 carried with `apply_limited: true` and a later run applies them.
 For an untyped legacy item going to a native step under R4, set `destination` to
 `"lessons"` or `"knowledge"`. That choice supplies its type for validation;

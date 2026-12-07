@@ -7,7 +7,7 @@ import pytest
 from test_auto_apply_lessons import clone_pair
 from test_sweep import assert_readable_report, bound_profile, command, read_run, sandbox, source  # noqa: F401
 from test_sweep_results import complete
-from test_sweep_apply import PRODUCER, agent, assessment, configure, fail_with, finish, in_process, lesson, profile, section, tool  # noqa: F401
+from test_sweep_apply import PRODUCER, agent, assessment, configure, fail_with, finish, in_process, knowledge, knowledge_root, lesson, profile, section, tool  # noqa: F401
 
 
 def configure_sweep(sandbox, **values):
@@ -157,6 +157,33 @@ def test_lessons_beyond_the_apply_limit_stay_carried_and_a_later_run_applies_the
     assert [row['identity']['text'] for row in section(sandbox, run)['lessons_applied']] == ['Read the brief before building.']
     assert not run['batch']['apply_limit_reached']
     assert not list(sandbox[1].glob('*.json'))
+
+
+def test_the_apply_limit_counts_knowledge_items_as_well_as_lessons(sandbox, tool):
+    _, extra = knowledge_root(sandbox)
+    source(sandbox, PRODUCER, directory=sandbox[0], loops=[
+        lesson('Run the suite before reporting ready.', produced_at='2026-11-01T12:00:00Z'),
+        knowledge('Pickup reads sibling worktrees first.', produced_at='2026-11-02T12:00:00Z'),
+        knowledge('Reports name their run identity.', produced_at='2026-11-03T12:00:00Z')])
+    configure(sandbox)
+    configure_sweep(sandbox, apply_limit=1)
+
+    rows = offered(inspect(sandbox))
+    path = sandbox[0] / 'decisions.json'
+    path.write_text(json.dumps([dict(handoff=handoff, identity=row['identity'], rule='R4',
+                                     destination='lessons' if row['identity']['text'].startswith('Run') else 'knowledge')
+                                for handoff, row in rows]))
+    payload = json.loads(command(sandbox, 'run', '--scope', 'all', '--decisions', str(path),
+                                 '--user-profile', str(profile(sandbox)), *extra).stdout)
+    planned = read_run(Path(payload['report']))
+    applying = [w for w in planned['work'] if w['operation'] in ('apply_lesson', 'apply_knowledge')]
+    assert [w['identity']['text'] for w in applying] == ['Run the suite before reporting ready.']
+    over = [row for row in section(sandbox, planned)['filing_outcomes'] if row.get('apply_limited')]
+    assert sorted(row['identity']['text'] for row in over) == ['Pickup reads sibling worktrees first.',
+                                                               'Reports name their run identity.']
+    assert all(row['outcome'] == 'carried' for row in over)
+    assert planned['batch']['apply_limit_reached'] and planned['batch']['items_over_limit'] == 2
+    assert planned['batch']['lessons_over_limit'] == 0
 
 
 def record_path(sandbox):
