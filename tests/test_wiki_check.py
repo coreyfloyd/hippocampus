@@ -168,3 +168,32 @@ def test_a_scan_with_no_articles_fails():
     result = run()
     assert result.returncode == 1
     assert json.loads(result.stdout)['error'] == 'scanned zero wiki articles'
+
+
+def test_a_link_to_a_folder_heading_is_missing_not_resolved_by_basename():
+    root = knowledge_root()
+    page(root, 'wiki/topic-a/alpha.md', '[[wiki/topic-a/#Heading]]\n')
+    page(root, 'raw/topic-a.md', 'retained source\n')
+    found = report()
+    assert found['links']['stale_path'] == []
+    assert found['links']['missing'] == [
+        {'source': 'wiki/topic-a/alpha.md', 'line': 4, 'target': 'wiki/topic-a/#Heading', 'near_miss': []}]
+
+
+def test_a_parent_path_that_does_not_resolve_inside_the_root_is_outside_it():
+    root = knowledge_root()
+    page(root, 'wiki/alpha.md', '[doc](../elsewhere/doc.md)\n')
+    page(root, 'raw/doc.md', 'retained source\n')
+    found = report()
+    assert found['links']['missing'] == [] and found['links']['stale_path'] == []
+    assert found['links']['outside_root'] == [{'source': 'wiki/alpha.md', 'line': 4, 'target': '../elsewhere/doc.md'}]
+
+
+def test_near_miss_hints_name_only_wiki_pages():
+    root = knowledge_root()
+    page(root, 'wiki/alpha.md', '[[sigma-notes]]\n')
+    page(root, 'wiki/sigma-notes-guide.md', '[[alpha]]\n')
+    page(root, 'raw/sigma-notes-archive.md', 'retained source\n')
+    found = report()
+    assert found['links']['missing'] == [
+        {'source': 'wiki/alpha.md', 'line': 4, 'target': 'sigma-notes', 'near_miss': ['wiki/sigma-notes-guide.md']}]
