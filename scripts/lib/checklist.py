@@ -367,12 +367,13 @@ def filing_binding(rule: str, item: Mapping[str, Any], row: Mapping[str, Any]) -
 def validate_ask_payload(ask: Mapping[str, Any]) -> None:
     """Require complete text and usable choices for both new and stored asks.
 
-    An ask about an applied lesson reports what happened, so it has no choices. A fact
+    An ask about an applied lesson reports what happened, and a protected target's proposed
+    lesson names the change its owner applies, so neither has choices. A fact
     about the user is an ordinary ask: it keeps its choices and never has a default.
     """
     if not isinstance(ask.get("text"), str) or not ask["text"].strip():
         raise ValueError("an ask requires non-empty text")
-    if ask.get("applied"):
+    if ask.get("applied") or ask.get("proposed"):
         return
     choices = ask.get("choices")
     if not isinstance(choices, list) or not choices or not all(isinstance(c, str) and c.strip() for c in choices):
@@ -384,12 +385,13 @@ def validate_ask_payload(ask: Mapping[str, Any]) -> None:
 def ask_payload(item: Mapping[str, Any], subject: Mapping[str, Any],
                 binding: Mapping[str, str] | None = None) -> dict[str, Any]:
     """Keep the complete proposal and provenance alongside the ask's text and choices."""
-    text = item["ask_text"] if item.get("applied") or item.get("user_fact") else item.get("context", str(item))
+    text = (item["ask_text"] if item.get("applied") or item.get("user_fact") or item.get("proposed")
+            else item.get("context", str(item)))
     ask = {**copy.deepcopy(dict(item)), "text": text,
            "session_id": item.get("session_id") or subject.get("session_id"),
            "directory": subject.get("working_directory"),
            "ticket": (item.get("anchor") or {}).get("ticket"),
-           "choices": [] if item.get("applied") else copy.deepcopy(item.get("choices", []))}
+           "choices": [] if item.get("applied") or item.get("proposed") else copy.deepcopy(item.get("choices", []))}
     validate_ask_payload(ask)
     return owned_ask(ask, binding)
 
@@ -1507,6 +1509,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                         output["new_skill_asks"].append(ask_payload(item, output.get("subject", {}), ask))
                     except ValueError as error:
                         output["new_skill_ask_errors"].append({"context": item.get("context"), "error": str(error)})
+                # A protected target's lesson is proposed, never written: its ask carries the exact change.
+                output["protected_asks"], output["protected_ask_errors"] = [], []
+                for item in output.pop("protected_asked"):
+                    try:
+                        output["protected_asks"].append(ask_payload(item, output.get("subject", {}), ask))
+                    except ValueError as error:
+                        output["protected_ask_errors"].append({"context": item.get("context"), "error": str(error)})
             else:
                 persist = next(step for step in plan if step["id"] == "persist").get("binding")
                 rows = lessons.deliver(module, session_id, bool(persist), lessons.routing_rules())

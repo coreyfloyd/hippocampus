@@ -163,7 +163,8 @@ def policy() -> Any:
 
 
 def routing_rules() -> dict[str, Any]:
-    """The lesson routing's delivery keys: `lesson-policy`, `lesson-pull-requests` and the command.
+    """The lesson routing's delivery keys: `lesson-policy`, `lesson-pull-requests`, the command and
+    `lesson-protected-targets`.
 
     A malformed Lesson routing section is a ValueError, which every caller reports as an error.
     """
@@ -176,7 +177,8 @@ def routing_rules() -> dict[str, Any]:
     except compose.ComposeError as error:
         raise ValueError(str(error)) from None
     return {"path": str(current.path), "propose": parsed["policy"] == "propose",
-            "pull_requests": parsed["pull_requests"], "command": parsed["command"]}
+            "pull_requests": parsed["pull_requests"], "command": parsed["command"],
+            "protected_targets": parsed["protected_targets"]}
 
 
 def forbidden_reason(rules: Mapping[str, Any]) -> str | None:
@@ -401,7 +403,8 @@ def new_skill(row: Mapping[str, Any], item: Mapping[str, Any]) -> bool:
 
 # The new-skill ask's choice that approves creating the skill; any other answer drops the lesson.
 CREATE = "create the skill"
-NO_ASK = {"asked": False, "delivered": False, "approved": False, "handed_off": False, "choices": [], "outcome": None}
+NO_ASK = {"asked": False, "delivered": False, "approved": False, "handed_off": False, "protected": False,
+          "choices": [], "outcome": None}
 
 
 def ask_record(module: Any, identity: Sequence[str]) -> dict[str, Any]:
@@ -419,12 +422,14 @@ def ask_record(module: Any, identity: Sequence[str]) -> dict[str, Any]:
     # The fullest record, so a new row keeps its delivery and the user's yes.
     fullest = max(found, key=lambda outcome: (outcome.get("creator_handed_off") is True,
                                               outcome.get("approved") is True, outcome.get("ask_delivered") is True))
-    return {"asked": True, **flags, "choices": list(choices), "outcome": fullest}
+    return {"asked": True, **flags, "protected": any(outcome.get("protected") is True for outcome in found),
+            "choices": list(choices), "outcome": fullest}
 
 
 def _is_new_skill(row: Mapping[str, Any], item: Mapping[str, Any], record: Mapping[str, Any]) -> bool:
-    """A new-skill lesson: flagged on its row or item, or its ask was already raised."""
-    return new_skill(row, item) or record["asked"]
+    """A new-skill lesson: flagged on its row or item, or its ask was already raised (a protected
+    target's ask is not a new-skill ask)."""
+    return new_skill(row, item) or (record["asked"] and not record["protected"])
 
 
 def _asks(row: Mapping[str, Any], item: Mapping[str, Any], record: Mapping[str, Any]) -> bool:
@@ -462,6 +467,36 @@ def deliver_ask(module: Any, session_id: str, outcome: Mapping[str, Any], receip
     _record(module, session_id, {**outcome, "ask_delivered": True, "receipt": receipt})
 
 
+def _protected(row: Mapping[str, Any]) -> str | None:
+    """The path a lesson would edit, when it or the source it traces to matches a protected glob."""
+    globs = routing_rules()["protected_targets"]
+    target = Path(row["target"]).expanduser()
+    if not globs or not target.is_absolute():
+        return None
+    paths = [target.resolve()]
+    try:
+        paths.append(_source(target)[0].resolve())
+    except LessonError:
+        pass  # Several sources or a generated copy: _apply_one would refuse it anyway.
+    return next((str(path) for path in paths if _compose_rules().protected_target(path, globs)), None)
+
+
+def proposal_text(item: Mapping[str, Any], outcome: Mapping[str, Any]) -> str:
+    """A protected target's ask: the exact change, proposed and not applied, with no choices."""
+    return (f"Lesson proposed, not applied: {outcome['target']} is a protected target, so it was not written "
+            "or committed. Apply it through that repository's own authorized workflow; once it is in the file, "
+            f"the next assessment drops the lesson. Change: {outcome['change']} "
+            f"Edits: {json.dumps(outcome['edits'])} Evidence: {outcome['evidence']} "
+            f"Lesson as recorded: {item.get('context')}")
+
+
+def proposing(item: Mapping[str, Any], outcome: Mapping[str, Any]) -> dict[str, Any]:
+    """A protected lesson stays carried, whole, with its proposed change and its ask text."""
+    kept = {key: value for key, value in copy.deepcopy(dict(item)).items() if key != "approved"}
+    proposed = {key: copy.deepcopy(outcome[key]) for key in ("identity", "target", "change", "edits", "evidence")}
+    return {**kept, "proposed": proposed, "ask_text": proposal_text(item, outcome)}
+
+
 def _with_ask(item: Mapping[str, Any], outcome: Mapping[str, Any]) -> dict[str, Any]:
     """Mark a carried lesson as applied, so no later wrap or successor applies it again.
 
@@ -484,7 +519,9 @@ def apply(handoff: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], module:
     handed off (`creator_handed_off`). Once marked, it is never handed off again: it stays carried
     and every later call lists it in `skill_creator_waiting`, until a `skip` reports the skill
     written, whatever answer a later row repeats. Any other answer drops it with that reason. A skip,
-    dictated or not, drops it with its reason.
+    dictated or not, drops it with its reason. A lesson whose target matches the lesson routing's
+    `lesson-protected-targets` is never written either: it is `asked` with its exact change, listed
+    in `protected_asked` until its ask is delivered, and reuses its recorded ask on every later call.
     """
     if not session_id:
         raise ValueError("apply-lessons requires a session id")
@@ -514,7 +551,8 @@ def apply(handoff: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], module:
         item, prior = items[index], prior_of(items[index])
         identity = module.session_item_identity(item)
         records[index] = (ask_record(module, identity) if identity and (
-            new_skill(row, item) or "answer" in row or (prior or {}).get("status") == "asked") else dict(NO_ASK))
+            new_skill(row, item) or "answer" in row or "proposed" in item
+            or (prior or {}).get("status") == "asked") else dict(NO_ASK))
         record = records[index]
         skill = _is_new_skill(row, item, record)
         if "answer" in row:
@@ -549,6 +587,7 @@ def apply(handoff: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], module:
     dropped: list[Mapping[str, Any]] = []
     annotated: dict[int, dict[str, Any]] = {}
     asked: list[int] = []
+    proposals: list[int] = []
     creators: list[int] = []
     waiting: list[int] = []
     handed: set[tuple[str, ...]] = set()
@@ -596,7 +635,7 @@ def apply(handoff: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], module:
                                                      "choices": _offered(row, item, record)})
                 continue  # A delivered ask still open: unchanged until the user answers.
             # A skip drops it below, with its reason.
-        elif prior and prior["status"] != "failed":
+        elif prior and prior["status"] not in ("failed", "asked"):
             if prior.get("ask"):
                 annotated[row["index"]] = _with_ask(item, prior)
             else:
@@ -613,11 +652,25 @@ def apply(handoff: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], module:
             outcome.update(change=row["change"], added=added, dictated=bool(row.get("dictated")),
                            edits=[{key: edit[key] for key in ("old", "new") if edit.get(key)} for edit in row["edits"]])
             try:
-                outcome.update(_apply_one(row), status="applied")
+                protected = _protected(row)
+                if protected is None:
+                    outcome.update(_apply_one(row), status="applied")
+                else:
+                    outcome.update(status="asked", protected=True, target=protected)
             except (LessonError, OSError, ValueError, subprocess.SubprocessError) as error:
                 outcome.update(status="failed", target=row["target"], error=str(error))
             except _compose_rules().ComposeError as error:  # A malformed Lesson routing section fails one lesson.
                 outcome.update(status="failed", target=row["target"], error=str(error))
+            if outcome["status"] == "asked":
+                # A protected target is never written here: its exact change goes to one ask, reused
+                # from the recorded one when this lesson was asked before.
+                record = records[row["index"]]
+                annotated[row["index"]] = proposing(item, outcome)
+                if not record["delivered"]:
+                    proposals.append(row["index"])
+                if not (prior and prior["status"] == "asked"):
+                    _record(module, session_id, {**outcome, **(record["outcome"] or {})})
+                continue
             if outcome["status"] == "applied":
                 outcome["ask"] = outcome.pop("always_loaded")
                 # The commit stands, so its outcome is kept before anything else can fail.
@@ -645,6 +698,8 @@ def apply(handoff: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], module:
     result["lesson_outcomes"] = outcomes(module, session_id)
     # Only the lessons this call asked about: the caller builds their asks and removes the key.
     result["new_skill_asked"] = [annotated[index] for index in asked]
+    # Protected-target lessons this call proposed in an ask: none was written or committed.
+    result["protected_asked"] = [annotated[index] for index in proposals]
     # Approved new-skill lessons: the agent hands each proposal, unchanged, to the skill creator.
     result["skill_creator_handoffs"] = [annotated[index] for index in creators]
     # Approved lessons already handed off, waiting for the skill, and where each proposal is kept.

@@ -207,6 +207,7 @@ lesson routing forbids applying: run this step as if the setting were off, inclu
 the over-limit and duplicate-rule blocks, which are not recorded. Each
 `new_skill_asks` payload from `apply-lessons` goes to the ask binding through an R4 row
 with `destination: "ask"` and its choices; the new-skill lesson stays carried until the user answers.
+Each `protected_asks` payload goes to the ask binding the same way, with no choices; the lesson is proposed, not applied, and stays carried.
 Hand each `skill_creator_handoffs` proposal to the skill creator; report each `skill_creator_waiting` one as waiting for the skill (improve-harness's `references/new-skill.md`).
 
 Both native steps continue to the next checklist step on failure or refusal.

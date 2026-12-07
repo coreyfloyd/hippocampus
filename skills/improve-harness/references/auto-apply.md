@@ -19,6 +19,9 @@ list ends at the first blank line or non-entry line, and a line in it that start
 but cannot be read is an error.
 `lesson-pull-request-command: <command>` names the user's command that opens one
 (see `INTERFACE.md`); the package opens none itself and never merges.
+`lesson-protected-targets:` followed by `- /absolute/path/glob` list lines, in the same form,
+names protected targets: a lesson for one is never written or committed; it comes back `asked`,
+still carried, with its exact change in `protected_asks` for the ask binding.
 
 Run Procedure steps 1 to 4 of `../SKILL.md` and assess each lesson as in its step 5: grounding, impact and the
 recommendation are unchanged. Add any new lesson to `session_items` in `<remaining-items>`,

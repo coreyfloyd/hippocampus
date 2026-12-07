@@ -294,7 +294,10 @@ assessment each run: give its row `answer` exactly as the ask binding has it, ev
 run; `complete` decides whether it hands off. A `skill_creator` on its result row is
 the proposal to hand to the skill creator; a row marked `skill_creator_waiting` is
 reported waiting for the skill. Once the skill is written, give its next row `skip`
-naming the written skill.
+naming the written skill. A lesson for a protected target (the lesson routing's
+`lesson-protected-targets`) gets the ordinary apply row; `complete` writes nothing for
+it, raises one ask with the exact change and keeps it carried; once the change is in
+the file, give its next row `skip`.
 
 For `apply_knowledge`, follow knowledge-capture's Auto-apply section for the item
 before calling `complete`, and return its row without `index`. Do not run
