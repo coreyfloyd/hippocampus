@@ -394,14 +394,20 @@ def last_activity(session_id: str, harness: str | None = None) -> datetime | Non
     return latest
 
 
+# Quiet minutes before an idle pass, inside each provider's prompt cache lifetime: Claude's
+# is one hour; Codex's was measured warm after 40 minutes idle and cold after 54.
+IDLE_MINUTES = {"claude": 50, "codex": 40}
+
+
 def durable_due(session_id: str, harness: str, enrolled: str, last_pass: str | None = None,
-                idle_minutes: float = 50, active_hours: float = 4) -> dict[str, Any]:
+                idle_minutes: float | None = None, active_hours: float = 4) -> dict[str, Any]:
     """Whether a scheduled durable pass is due now: idle, active, or None.
 
     Due only with activity since the last pass (or enrollment): idle once quiet
     for idle_minutes, active once active_hours have passed since then while the
     session was active within idle_minutes, so a pass never reads a cold cache.
     """
+    idle_minutes = IDLE_MINUTES[harness] if idle_minutes is None else idle_minutes
     since = max(_aware_time(value, name) for value, name in
                 ((enrolled, "--enrolled"), (last_pass, "--last-pass")) if value)
     spec = importlib.util.spec_from_file_location("checklist", Path(__file__).with_name("checklist.py"))
@@ -2401,7 +2407,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     due.add_argument("--harness", choices=("claude", "codex"), required=True)
     due.add_argument("--enrolled", required=True)
     due.add_argument("--last-pass", default="")
-    due.add_argument("--idle-minutes", type=float, default=50)
+    due.add_argument("--idle-minutes", type=float, default=None)
     due.add_argument("--active-hours", type=float, default=4)
     settle = sub.add_parser("settle-identity", help="Record settlement receipts in the machine's settled-identity store")
     settle.add_argument("--receipts", required=True)

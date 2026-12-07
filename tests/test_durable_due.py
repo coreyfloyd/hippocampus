@@ -160,9 +160,10 @@ def test_injected_codex_rows_are_not_prompts(session, injected):
 
 def test_thresholds_are_inclusive(session):
     harness, write, due, *_ = session
-    write(prompt(harness, 'Fix the parser', ago(minutes=50)))
+    idle = {'claude': 50, 'codex': 40}[harness]  # each provider's prompt cache lifetime
+    write(prompt(harness, 'Fix the parser', ago(minutes=idle)))
     assert due(last_pass=ago(hours=1))[1]['due'] == 'idle'
-    write(prompt(harness, 'Fix the parser', ago(minutes=49, seconds=30)))
+    write(prompt(harness, 'Fix the parser', ago(minutes=idle - 1, seconds=30)))
     assert due(last_pass=ago(hours=1))[1]['due'] is None
     assert due(last_pass=ago(hours=4))[1]['due'] == 'active'
     assert due(last_pass=ago(hours=3, minutes=59, seconds=30))[1]['due'] is None

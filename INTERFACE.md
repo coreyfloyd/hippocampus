@@ -108,11 +108,11 @@ Keep the previous filing path until the real durable checkpoint proof passes.
 #### When a scheduled pass is due
 
 The scheduler checks each enrolled session on its own tick (every five minutes keeps an
-idle pass inside a one-hour prompt cache) by running, from the install path:
+idle pass inside the provider's prompt cache) by running, from the install path:
 
 ```bash
 python3 scripts/lib/handoff.py durable-due --session-id ID --harness claude|codex \
-  --enrolled TIME [--last-pass TIME] [--idle-minutes 50] [--active-hours 4]
+  --enrolled TIME [--last-pass TIME] [--idle-minutes M] [--active-hours 4]
 ```
 
 It prints `{"due": "idle"|"active"|null, "excluded": "unattended"|null, "last_activity_at": TIME|null}`
@@ -122,7 +122,7 @@ turns: a turn whose prompt starts with `Scheduled durable checkpoint` (also insi
 `<hc …>` relay wrapper), `Keep-warm wake:` or `Timed checkpoint:` lasts until the next
 other prompt. So the scheduler's prompt must start with `Scheduled durable checkpoint`.
 A pass is due only with activity after the later of `--enrolled` and `--last-pass`:
-`idle` once the session has been quiet for `--idle-minutes`; `active` once
+`idle` once the session has been quiet for `--idle-minutes` (default 50 for Claude Code, whose prompt cache lasts one hour, and 40 for Codex, whose cache was measured warm after 40 minutes idle and cold after 54); `active` once
 `--active-hours` have passed since then while the session was active within
 `--idle-minutes`. Neither reads a cold cache, and a session with nothing new gets no pass.
 An unattended session answers `excluded: "unattended"` and is never enrolled. A transcript
