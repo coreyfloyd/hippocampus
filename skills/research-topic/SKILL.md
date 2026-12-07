@@ -19,7 +19,7 @@ Before choosing sources, a durable output location, or local follow-up policy, r
 
 ## Analyze and improve evidence
 
-Before synthesis, apply [source currency](../research-sources/references/source-currency.md), including when reusing a notebook. Preserve useful older material, exclude claims actually superseded, and improve evidence where needed. Before recommending, check [the recommendation's grounds](../research-sources/references/recommendation-grounds.md): quote any prior user decision cited as a reason with its source and check its scope, and cite the user's rule for adopting external tools before any port, install or build recommendation.
+Before synthesis, apply [source currency](../research-sources/references/source-currency.md), including when reusing a notebook. Preserve useful older material, exclude claims actually superseded, and improve evidence where needed. Before recommending, check [the recommendation's grounds](../research-sources/references/recommendation-grounds.md): quote any prior user decision cited as a reason with its source and check its scope, and cite the user's rule for adopting external tools before any port, install or build recommendation, and report installed capabilities that overlap with each recommendation.
 
 Query the notebook for key findings, source agreement, contradictions, evidence gaps, and support for each actionable claim. Classify claims as verified, unverified, contradicted, or overstated.
 

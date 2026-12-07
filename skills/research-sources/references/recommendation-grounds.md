@@ -21,3 +21,25 @@ rules in their knowledge root. Cite the rule and say which branch applies to thi
 item and why, for example: works unmodified, so install and pin it; needs changes,
 so port the idea. Say there is no such rule only after that search, and then give
 the reason for the recommendation instead.
+
+## Installed overlap before recommending
+
+Before any recommendation, inventory existing capabilities that could cover,
+complement or conflict with it: skills, plugins, scheduled jobs, hooks and rules
+in both Claude Code and Codex. Follow symlinks; inspect runtime catalogs,
+installed sources and enabled configuration. Include bundled capabilities that
+have no skill directory. Distinguish installed, exposed, enabled and invoked;
+record inaccessible surfaces instead of inferring absence.
+
+Write an **Already installed and how it fits** report section. For each relevant
+capability, state its role, provider availability, source, and actual-use evidence
+from transcripts, job runs or retained outputs; say **unmeasured** when usage or
+effectiveness is unknown. Missing invocation counts do not establish disuse.
+Map it to each recommendation as covers, complements, conflicts or no direct
+overlap. State the remaining gap and revise or withdraw recommendations that
+duplicate existing capabilities or conflict with their constraints; prefer
+reusing an existing mechanism when it meets the need. Report searched surfaces
+and errors even when no relevant overlap is found.
+
+Why: recommendations must account for controls the user already has before
+proposing more tools, jobs or guidance.
