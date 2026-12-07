@@ -22,6 +22,21 @@ item and why, for example: works unmodified, so install and pin it; needs change
 so port the idea. Say there is no such rule only after that search, and then give
 the reason for the recommendation instead.
 
+## Weigh a tool by what it would give
+
+Every adopt or decline verdict on a tool or source first states what it is for
+and what it would give the user, then its costs and its overlap with what the
+user has, and only then the verdict. Never decline a tool only because it fails
+a test it was not built for; name the test and say whether the user needs it.
+
+A verdict reused from an earlier report is weighed again against the current
+report's question. Say that it was reused, from where, and whether it still
+holds for this question and why.
+
+A claim that an installed tool covers another names the capability compared on
+each side, for example "Archify draws chosen diagrams; Floorplan maps the whole
+repository", and says whether that capability is what the user needs.
+
 ## Installed overlap before recommending
 
 Before any recommendation, inventory existing capabilities that could cover,
