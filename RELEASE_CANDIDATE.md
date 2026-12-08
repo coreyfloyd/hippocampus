@@ -24,7 +24,11 @@ Claude Code and Codex receive the same shared research instructions and wiki che
 
 ## Verification and publication state
 
-The included changes passed their pull-request CI before merge. Release preparation runs targeted local checks and the full pull-request CI suite against the preparation commit. Final results and frozen candidate digests are retained in the release-session evidence. Publication and fleet installation require the maintainer's approval of the exact immutable candidate through the managed signer. No signing approval is implied by this record.
+Full Linux and macOS pull-request CI passed on the preparation head, whose tree matches release commit `377f4d4d99971ab6fa4480b325427ea188358f2d`. Targeted local tests, release integrity checks and the documentation sweep passed. The preparation PR merged before its queued CI completed; signing was held until both platforms passed, and that timing is recorded on [PR426](https://github.com/coreyfloyd/hippocampus/pull/426).
+
+The managed signer validated the maintainer's approving reaction to the immutable request and published [v0.16.13](https://github.com/coreyfloyd/hippocampus/releases/tag/v0.16.13) at 2026-12-08T22:05:24Z. The annotated tag resolves to `377f4d4d99971ab6fa4480b325427ea188358f2d`. All six assets were downloaded afresh and verified against the approved hashes and pinned signing fingerprint. Archive SHA256: `0ddf2c5a82ece648d5a9c9a554f2df5e8e135629e5a358363f68375fb27bbd93`; checksum-file SHA256: `051190d07334b2c86e6fbcad89a30af5ad408f6b5febe9105993ff971b8435e8`.
+
+The signed release is installed for both clients on all four maintainer nodes. Signed-download verification, both client registration helpers, full package verification and runtime verification passed on each. The persistent installer pin was merged after publication and public-asset verification. The separate live Codex warm-cache idle proof remains tracked by [hippocampus#395](https://github.com/coreyfloyd/hippocampus/issues/395).
 
 ## Release-note draft
 
