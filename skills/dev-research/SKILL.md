@@ -7,6 +7,15 @@ description: "Quick developer research for implementation or bug diagnosis, with
 
 Fast, inline research for implementation questions and bug diagnosis. No new notebooks, no knowledge-store writes, no artifact generation — targeted source scraping, synthesis, and solution proposals delivered in the conversation.
 
+## Search plan
+
+Before any search, follow [the search-plan procedure](../research-sources/references/search-plan.md).
+Write the question and angles, including vendor plugin catalogs, the user's past
+decisions, what is already installed, and user complaints; then search every
+angle and record coverage or an explicit limitation.
+
+Do not dispatch a reviewer for this inline research path.
+
 Before external research, run `knowledge-lookup` for the question's named references, or reuse its result when this task already ran it for the same question. A hit is cited local evidence, not current verification; a miss or access error does not stop this skill, which owns the external research that follows. This skill remains an inline response.
 
 For a supplied recording, conference talk, or video demonstration relevant to the diagnosis, invoke `transcribe` to obtain source text before continuing.
