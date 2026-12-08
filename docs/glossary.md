@@ -344,3 +344,16 @@ stay an error. A commitment files only as a comment on its ticket anchor; withou
 one it stays unfiled. A recount with any unfiled item or
 inventory error blocks cutover. Every node must provide its own successful report
 for the same cutoff.
+
+## Search plan
+
+The researcher's written question, decision context, and angles to search before
+searching. It always includes vendor plugin catalogs, the user's past decisions,
+what is already installed, and user complaints. Coverage records show what each
+search found or why an angle could not be checked.
+
+## Adversarial review
+
+One separate agent's challenge to a research draft's framing, fit to the user's
+work, search coverage, use of past decisions, and decisive claims. The researcher
+records the findings and what changed; it is not a vote among agents.
