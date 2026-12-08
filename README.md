@@ -103,6 +103,10 @@ The wiki is where research ends up when it is worth keeping. It follows
 claims rather than source summaries, with attribution in each article's sources
 and `[[wikilinks]]` between related ideas. Agents read it the same way you do.
 
+`wiki-audit` starts with a read-only JSON structure check for links, names,
+orphans, index completeness, session cache size and frontmatter. The audit
+judges findings against your wiki policy.
+
 Three kinds of index keep it fast to search as it grows. `wiki/hot.md` lists
 what changed recently, so a session starts there instead of reading everything.
 Each topic folder has an `_index.md`, and `wiki/_master-index.md` maps every
@@ -130,6 +134,14 @@ already have with `research-sources`. Both start by settling the **question**:
 what you want to understand or decide, the scope, and the evidence needed. Both
 produce an **answer** in a research report, with citations, a source
 assessment, where the sources agree and disagree, and open gaps.
+
+Quick, developer, feature, feedback and deep research write a search plan
+before searching: vendor plugin catalogs, past decisions, installed capabilities
+and user complaints, with coverage or explicit gaps. Deep, feature and feedback
+research then use one separate adversarial reviewer to challenge the question,
+its fit to your work, search coverage, past-decision scope and decisive claims.
+Their reports record the findings and what changed; quick and developer
+research have no separate reviewer.
 
 All research skills assess source dates, applicable versions and supersession
 before synthesis. They retain useful older evidence, identify claims replaced
