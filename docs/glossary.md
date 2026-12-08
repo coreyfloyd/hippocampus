@@ -96,9 +96,9 @@ moves the activation deadline or replenishes the wake budget.
 **Scheduled durable pass**:
 A checkpoint with `durable` that a scheduler sends to a running interactive session, its
 prompt starting with `Scheduled durable checkpoint`. It is due only when the session has
-activity since its last pass: once the session has been quiet for 50 minutes (40 for Codex), or 4 hours
-after its last pass while the session was active within that time, so it reads
-cached context. Its own turns are never activity. Unattended sessions get none.
+activity since its last pass: once the session has been quiet for 50 minutes (20 for Codex), or 4 hours
+after its last pass while the session was active within that time, aiming to reuse
+cached context without guaranteeing a cache hit. Its own turns are never activity. Unattended sessions get none.
 _Avoid_: FILE-4H pass
 
 **Wrap**:

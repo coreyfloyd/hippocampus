@@ -394,9 +394,8 @@ def last_activity(session_id: str, harness: str | None = None) -> datetime | Non
     return latest
 
 
-# Quiet minutes before an idle pass, inside each provider's prompt cache lifetime: Claude's
-# is one hour; Codex's was measured warm after 40 minutes idle and cold after 54.
-IDLE_MINUTES = {"claude": 50, "codex": 40}
+# Earlier Codex passes leave margin for scheduler ticks; cache hits still depend on retention and prefix matching.
+IDLE_MINUTES = {"claude": 50, "codex": 20}
 
 
 def durable_due(session_id: str, harness: str, enrolled: str, last_pass: str | None = None,
@@ -405,7 +404,7 @@ def durable_due(session_id: str, harness: str, enrolled: str, last_pass: str | N
 
     Due only with activity since the last pass (or enrollment): idle once quiet
     for idle_minutes, active once active_hours have passed since then while the
-    session was active within idle_minutes, so a pass never reads a cold cache.
+    session was active within idle_minutes, aiming to reuse cached context without guaranteeing a cache hit.
     """
     idle_minutes = IDLE_MINUTES[harness] if idle_minutes is None else idle_minutes
     since = max(_aware_time(value, name) for value, name in

@@ -39,8 +39,10 @@ python3 <engine> keep-warm-job-deleted --session-id <session> --job-id <deleted-
 
 Keep-warm starts off. Repeated `on` while enabled leaves the original activation
 unchanged. There are at most two wakes, about 55 and 110 minutes from activation,
-then off; with about one hour of cache lifetime after the last activity, cached
-life is at most three hours. Checkpoints, ordinary activity, compaction, restore,
+then off. This bounds wake attempts, not cache lifetime. The 55-minute spacing
+does not establish warm-cache retention for Codex: a first request can be cold.
+Claude retention also depends on the client and usage mode. Do not promise cache
+hits or three hours of cached context from this schedule. Checkpoints, ordinary activity, compaction, restore,
 and timer turns never renew the deadline or the wake budget.
 
 At a wake, run its exact `keep-warm-wake` command. Only `checkpoint: true`
