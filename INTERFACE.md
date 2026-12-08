@@ -108,7 +108,7 @@ Keep the previous filing path until the real durable checkpoint proof passes.
 #### When a scheduled pass is due
 
 The scheduler checks each enrolled session on its own tick (every five minutes keeps an
-idle pass inside the provider's prompt cache) by running, from the install path:
+idle pass intended to reuse the provider's prompt cache) by running, from the install path:
 
 ```bash
 python3 scripts/lib/handoff.py durable-due --session-id ID --harness claude|codex \
@@ -122,9 +122,9 @@ turns: a turn whose prompt starts with `Scheduled durable checkpoint` (also insi
 `<hc …>` relay wrapper), `Keep-warm wake:` or `Timed checkpoint:` lasts until the next
 other prompt. So the scheduler's prompt must start with `Scheduled durable checkpoint`.
 A pass is due only with activity after the later of `--enrolled` and `--last-pass`:
-`idle` once the session has been quiet for `--idle-minutes` (default 50 for Claude Code, whose prompt cache lasts one hour, and 40 for Codex, whose cache was measured warm after 40 minutes idle and cold after 54); `active` once
+`idle` once the session has been quiet for `--idle-minutes` (default 50 for Claude Code and 20 for Codex); `active` once
 `--active-hours` have passed since then while the session was active within
-`--idle-minutes`. Neither reads a cold cache, and a session with nothing new gets no pass.
+`--idle-minutes`. These thresholds aim to reuse cached context, but retention, prefix matching and scheduler delays can still produce a cold first request. A session with nothing new gets no pass.
 An unattended session answers `excluded: "unattended"` and is never enrolled. A transcript
 that cannot be found or read prints `due: null` with an `error` and exits 1: report it,
 never send. A malformed time exits 2. Claude Code and Codex transcripts are both read; the
