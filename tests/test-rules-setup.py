@@ -489,6 +489,38 @@ class RulesSetupTests(unittest.TestCase):
         self.assertFalse((self.homes["codex"] / "AGENTS.md").exists())
         self.assertFalse((self.homes["claude-code"] / "settings.json").exists())
 
+    def test_configured_rules_document_paths_are_composed_and_kept(self):
+        helper = load_helper()
+        root, profile = self.configured_profile()
+        for name in ("rules.md", "development-rules.md"):
+            (root / "context" / name).unlink()
+        (root / "rules").mkdir()
+        (root / "rules" / "shared.md").write_text("custom shared rule\n")
+        (root / "rules" / "development.md").write_text("custom development rule\n")
+        profile.write_text(profile.read_text().replace("---\npolicy", "rules:\n  preset: thin\n"
+            "  cross_tool_document: rules/shared.md\n"
+            "  development_document: rules/development.md\n"
+            "  tools:\n---\npolicy"))
+        first = helper.plan(self.describe(), "thin", profile=profile)
+        helper.apply(first, profile, approved=True, approval_fingerprint=first["approval_fingerprint"],
+                     trust_approved=True)
+        self.assertIn("custom shared rule", (self.homes["codex"] / "AGENTS.md").read_text())
+        rules = helper.profile_reader().parse(profile)["rules"]
+        self.assertEqual((rules["cross_tool_document"], rules["development_document"]),
+                         ("rules/shared.md", "rules/development.md"))
+        self.assertEqual(helper.plan(self.describe(), "thin", profile=profile)["mutation_list"], [])
+
+    def test_missing_rules_source_is_a_clear_cli_error(self):
+        root, profile = self.configured_profile()
+        (root / "context" / "rules.md").unlink()
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "plan", "--preset", "thin", "--profile", str(profile),
+             "--homes", json.dumps({k: str(v) for k, v in self.homes.items()})],
+            capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("context/rules.md", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_approved_apply_composes_selected_targets_and_records_profile_choices(self):
         helper = load_helper()
         root = self.base / "knowledge"

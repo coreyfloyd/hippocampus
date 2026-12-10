@@ -51,6 +51,7 @@ CLAUDE_IMPORT = "@AGENTS.md"
 # The rules guard: a PreToolUse hook on each tool's file edits (hooks/rules-guard.sh).
 GUARD_HOOKS = {"claude-code": ("settings.json", "Edit|Write|MultiEdit|NotebookEdit"), "codex": ("hooks.json", "apply_patch")}
 SETTINGS_KINDS = ("memory setting", "rules guard", "rules guard trust")
+DEFAULT_DOCUMENTS = {"cross_tool_document": "context/rules.md", "development_document": "context/development-rules.md"}
 # An import of the sibling AGENTS.md anywhere in a line, outside code spans.
 IMPORT_TOKEN = re.compile(r"(?<!\S)@(?:\./)?AGENTS\.md(?!\S)")
 
@@ -376,10 +377,11 @@ def plan(rows, preset, development_root=None, overrides=None, profile=None):
         current = None
         if profile.exists():
             current = profile_reader().parse(profile).get("rules")
+        # Keep the user's configured rules documents; default only the ones not set.
+        result["documents"] = {key: (current or {}).get(key) or default for key, default in DEFAULT_DOCUMENTS.items()}
         expected = {
             "preset": result["preset"],
-            "cross_tool_document": "context/rules.md",
-            "development_document": "context/development-rules.md",
+            **result["documents"],
             "tools": [{"tool": row["tool"], "rules_target": row["rules_target"], "memory": row["memory"]} for row in result["tools"]],
         }
         if result["development_root"]:
@@ -543,8 +545,7 @@ def rules_section(plan_value):
     lines = [
         "rules:",
         f"  preset: {plan_value['preset']}",
-        "  cross_tool_document: context/rules.md",
-        "  development_document: context/development-rules.md",
+        *(f"  {key}: {value}" for key, value in documents(plan_value).items()),
         "  tools:",
     ]
     if plan_value.get("development_root"):
@@ -579,6 +580,10 @@ def replace_rules_section(profile, plan_value):
     return "".join([lines[0], *rewritten, *replacement, *lines[end:]])
 
 
+def documents(plan_value):
+    return plan_value.get("documents", DEFAULT_DOCUMENTS)
+
+
 def digest(content):
     return "absent" if content is None else hashlib.sha256(content).hexdigest()
 
@@ -589,13 +594,13 @@ def target_plan(plan_value, knowledge_root):
     for row in plan_value["tools"]:
         if row["rules_target"] != "none":
             targets.append({"tool": TOOLS[row["tool"]]["composer"], "scope": "user",
-                            "file": row["rules_target"], "sources": ["context/rules.md"]})
+                            "file": row["rules_target"], "sources": [documents(plan_value)["cross_tool_document"]]})
     # A development root receives only the entries of the installed tools in the plan.
     for row in plan_value["tools"]:
         if row.get("development_delivery"):
             targets.append({"tool": TOOLS[row["tool"]]["composer"], "scope": "development",
                             "file": row["development_delivery"]["file"],
-                            "sources": ["context/development-rules.md"]})
+                            "sources": [documents(plan_value)["development_document"]]})
     if not targets:
         return composer, []
     with tempfile.TemporaryDirectory(prefix="hippocampus-rules-plan-") as temporary:
@@ -698,7 +703,10 @@ def main():
         except ValueError as exc:
             parser.error(str(exc))
         return
-    value = rows if args.command == "inspect" else plan(rows, args.preset, args.development_root, overrides, args.profile)
+    try:
+        value = rows if args.command == "inspect" else plan(rows, args.preset, args.development_root, overrides, args.profile)
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.command == "plan":
         value["recommendation"] = recommend_preset(rows, args.portable)
     if args.command == "apply":
