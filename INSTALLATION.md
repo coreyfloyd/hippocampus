@@ -55,9 +55,10 @@ registers its hooks without replacing the versioned `current` symlink.
 
 ## Prerequisites
 
-`install.sh` requires `bash`, `python3`, and `tar` on `PATH`; it refuses to run
-without `python3` rather than leaving a partial install behind. Cloning the
-checkout also requires `git`. The signed-release route
+`install.sh` requires `bash`, `python3` (3.9 or newer; rules set-up needs 3.11
+or newer), and `tar` on `PATH`; it refuses to run without `python3` rather than
+leaving a partial install behind. Cloning the checkout also requires `git`. The
+Claude Code hooks need `jq` on either route. The signed-release route
 (`scripts/install-release.sh`) additionally requires `gpg` and `shasum`.
 GnuPG verifies that the checksum file was signed by the expected maintainer
 before `shasum` checks the archive and the installer extracts it.
@@ -66,23 +67,23 @@ macOS includes `bash`, `tar`, and `shasum`. With Homebrew, install the remaining
 prerequisites for the route you choose:
 
 ```bash
-brew install git python3       # checkout
-brew install python3 gnupg     # signed release
+brew install git python3 jq       # checkout
+brew install python3 jq gnupg     # signed release
 ```
 
 On Debian or Ubuntu:
 
 ```bash
 sudo apt-get update
-sudo apt-get install bash git python3 tar                       # checkout
-sudo apt-get install bash python3 tar gnupg libdigest-sha-perl # signed release
+sudo apt-get install bash git python3 jq tar                       # checkout
+sudo apt-get install bash python3 jq tar gnupg libdigest-sha-perl # signed release
 ```
 
 On Fedora:
 
 ```bash
-sudo dnf install bash git python3 tar                    # checkout
-sudo dnf install bash python3 tar gnupg2 perl-Digest-SHA # signed release
+sudo dnf install bash git python3 jq tar                    # checkout
+sudo dnf install bash python3 jq tar gnupg2 perl-Digest-SHA # signed release
 ```
 
 On another Linux distribution, install packages that provide the commands
