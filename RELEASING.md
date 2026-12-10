@@ -235,8 +235,8 @@ the source of truth.
 
 5. **Stale links and paths.** Confirm every relative link still resolves after
    any file moves in this release. Install [uv](https://github.com/astral-sh/uv#installation)
-   to run the check with its pinned Markdown parser. Missing files or heading
-   anchors produce diagnostics and a nonzero exit status.
+   to run the check with its pinned Markdown parser. Missing files, heading
+   anchors or custom anchors produce diagnostics and a nonzero exit status.
 
    ```bash
    uv run --quiet scripts/check-doc-links.py README.md RELEASE_CANDIDATE.md INSTALLATION.md

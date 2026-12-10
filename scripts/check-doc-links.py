@@ -3,7 +3,7 @@
 # requires-python = ">=3.10"
 # dependencies = ["markdown-it-py==4.0.0"]
 # ///
-"""Check relative documentation links and GitHub heading fragments.
+"""Check relative documentation links, GitHub heading fragments and <a name> anchors.
 
 Run with uv so the pinned Markdown parser is available. CommonMark block and
 inline tokens keep examples out of the check and formatting out of heading text.
@@ -18,15 +18,18 @@ from markdown_it import MarkdownIt
 
 
 class RenderedContent(HTMLParser):
-    """Read rendered text and link destinations, including raw HTML."""
+    """Read rendered text, link destinations and named anchors, including raw HTML."""
 
     def __init__(self, rendered):
         super().__init__(convert_charrefs=True)
         self.parts = []
         self.links = []
+        self.anchors = []
         self.feed(rendered)
 
     def handle_starttag(self, tag, attrs):
+        if tag == 'a':
+            self.anchors += [value for name, value in attrs if name == 'name' and value is not None]
         attribute = {'a': 'href', 'img': 'src'}.get(tag)
         if attribute:
             for name, value in attrs:
@@ -58,8 +61,9 @@ def document(path):
             anchors.add(anchor)
     # Rendering escapes code examples while preserving actual HTML links.
     # One collector therefore handles both Markdown and raw HTML destinations.
-    rendered = parser.renderer.render(tokens, parser.options, {})
-    return anchors, RenderedContent(rendered).links
+    # Custom anchors join after the heading loop so they never shift its -N suffixes.
+    content = RenderedContent(parser.renderer.render(tokens, parser.options, {}))
+    return anchors | set(content.anchors), content.links
 
 
 def main(sources):
