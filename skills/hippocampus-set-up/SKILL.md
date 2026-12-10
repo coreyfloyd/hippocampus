@@ -392,8 +392,9 @@ manual deletion instructions, including when changing an unrelated slot.
 The helper uses the profile resolution above; `--profile <path>` explicitly
 selects the same resolved user profile. Omit `--record-read` if preserving an
 existing read binding. If the user declines writing a read skill, do not invent
-one: preserve their other choices and report record-read setup incomplete.
-A user without a binding can still use pickup from handoffs alone.
+one: preserve their other choices and leave the record read unbound. List it
+under outstanding user choices; it does not block set-up success. A user
+without a binding can still use pickup from handoffs alone.
 
 Run the public composer on the written profile with the actual session id:
 
@@ -407,11 +408,15 @@ On any composition error report setup incomplete; keep existing content intact.
 
 ## Report
 
-State the knowledge setup `status` from a final `plan`; set-up is complete only when it is `complete`.
-Name the user profile and user-owned read skill; list the record-write choices, persist and the ask binding,
-including unbound destinations. Include the request kind, validator verdict and exit
-code, composer result, and outstanding access or user decisions. Report success
-only after the new skill ran successfully, its response passed validation, and
-the written profile passed the composer. When a tracked setup task requires a
+State the knowledge setup `status` from a final `knowledge_setup.py plan`; set-up is complete only when it is `complete`.
+Name the user profile; list the record-write choices, persist and the ask binding,
+including unbound destinations. Include the composer result and outstanding access
+or user decisions. Report success once the final `knowledge_setup.py plan` reports
+status `complete` and the written profile passed the composer. When the user chose
+to write a new read skill, name it and include the request kind, validator verdict
+and exit code; success also needs that skill to have run successfully and its
+response to have passed validation. Otherwise report that the record read is
+unbound, as an outstanding user choice, or that the existing binding was kept;
+neither needs proof. When a tracked setup task requires a
 manual clean-home run, retain the actual interview answers, commands and verdicts
 outside the package and give the caller the evidence for its ticket.

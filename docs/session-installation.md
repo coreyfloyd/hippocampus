@@ -387,6 +387,8 @@ already have. It runs that skill with a real request and shows the package
 validator's verdict before binding it, then checks the written profile with
 the profile composer. No particular work-tracking tool is required or supplied.
 Missing access or invalid output leaves setup incomplete with an explanation.
+You can decline the read skill without blocking setup: the record read stays
+unbound and pickup works from handoffs alone.
 
 Run setup while present to answer its questions. Unattended setup stops without
 writes. Setup changes neither shared configuration nor repository profiles.
