@@ -831,7 +831,7 @@ def test_unattended_codex_session_refuses_an_approved_decision_without_the_flag(
     assert result.returncode == 1
     out = json.loads(result.stdout)
     saved = out['filing']['items'][0]
-    assert saved['status'] == 'failed' and 'unattended' in saved['error']
+    assert saved['status'] == 'pending' and 'unattended' in saved['reason']
     asks = [a for group in out['filing']['asks'].values() for a in group]
     assert len(asks) == 1 and asks[0]['owner_agent'] == 'durable-agent'
     assert out['resume']['open_loops'] == [codex_decision()]
