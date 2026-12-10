@@ -9,6 +9,11 @@ without an explicit mapping receive the user's conventional tool homes.
 import argparse
 import copy
 import re
+import sys
+
+if sys.version_info < (3, 11):
+    sys.exit(f"rules set-up needs Python 3.11 or newer (tomllib); this is Python {sys.version_info[0]}.{sys.version_info[1]}")
+
 import tomllib
 import hashlib
 import importlib.util
@@ -17,7 +22,6 @@ import os
 import pathlib
 import shlex
 import shutil
-import sys
 import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))

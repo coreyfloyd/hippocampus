@@ -322,7 +322,9 @@ For published-release upgrades and migration boundaries, see
 ## Verify a checkout
 
 Run the shell contract, installation, and signed-release round-trip suites,
-then test the optional Apple Speech package:
+then test the optional Apple Speech package. The rules set-up checks need
+Python 3.11 or newer as the first `python3` on `PATH`; confirm with
+`python3 --version`. On an older Python they stop with a one-line message.
 
 ```bash
 python3 tests/test-profile-meetings.py

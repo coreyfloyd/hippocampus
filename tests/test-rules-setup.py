@@ -7,6 +7,10 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+
+if sys.version_info < (3, 11):
+    sys.exit(f"rules set-up needs Python 3.11 or newer (tomllib); this is Python {sys.version_info[0]}.{sys.version_info[1]}")
+
 import tomllib
 import unittest
 from unittest import mock
