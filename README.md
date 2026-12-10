@@ -283,12 +283,13 @@ and the setting that moves it.
 
 Hippocampus runs on macOS and Linux (and WSL). It needs Python 3.9 or newer
 (3.11 or newer for rules set-up) and `git`; the Claude Code hooks also need
-`jq`. From a checkout or a signature-verified release, run the installer for
-each tool you use:
+`jq`. From the root of a checkout or a signature-verified release, install the
+versioned runtime, then run the installer for each tool you use:
 
 ```bash
-python3 scripts/install-claude.py   # Claude Code plugin, skills and hooks
-python3 scripts/install-codex.py    # Codex skills and trusted hooks
+bash install.sh                                                        # runtime in ~/.local/share/hippocampus
+python3 ~/.local/share/hippocampus/current/scripts/install-claude.py   # Claude Code plugin, skills and hooks
+python3 ~/.local/share/hippocampus/current/scripts/install-codex.py    # Codex skills and trusted hooks
 ```
 
 Then run set-up with your agent:
@@ -300,7 +301,8 @@ Then run set-up with your agent:
 
 Set-up explains the storage model, configures your knowledge root with its
 wiki, checklist bindings and rule targets, and shows every change before it
-writes. Set-up is complete once the knowledge root is configured.
+writes. Set-up is complete once the knowledge root is configured. Check the
+install with `bash ~/.local/share/hippocampus/current/install.sh --verify`.
 Both installers undo themselves with `--uninstall`; your handoffs, profiles and
 knowledge root stay.
 

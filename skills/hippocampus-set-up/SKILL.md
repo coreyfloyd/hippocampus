@@ -408,7 +408,7 @@ On any composition error report setup incomplete; keep existing content intact.
 ## Report
 
 State the knowledge setup `status` from a final `plan`; set-up is complete only when it is `complete`.
-Name the user profile and user-owned read skill; list the four record-write choices, persist and the ask binding,
+Name the user profile and user-owned read skill; list the record-write choices, persist and the ask binding,
 including unbound destinations. Include the request kind, validator verdict and exit
 code, composer result, and outstanding access or user decisions. Report success
 only after the new skill ran successfully, its response passed validation, and

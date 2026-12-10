@@ -125,16 +125,13 @@ git clone https://github.com/coreyfloyd/hippocampus.git
 cd hippocampus
 ```
 
-For Claude Code, install from that checkout:
+Install the versioned runtime from that checkout, then run the helper for each
+tool you use from the runtime, so `install.sh --verify` can check the result:
 
 ```bash
-python3 scripts/install-claude.py
-```
-
-For Codex:
-
-```bash
-python3 scripts/install-codex.py
+bash install.sh
+python3 ~/.local/share/hippocampus/current/scripts/install-claude.py   # Claude Code
+python3 ~/.local/share/hippocampus/current/scripts/install-codex.py    # Codex
 ```
 
 The Claude helper wraps the native plugin CLI from either tree. It removes only
@@ -282,8 +279,8 @@ claude plugin list
 
 Confirm `hippocampus@hippocampus` is enabled. Start a new interactive session in
 the installed tool and request `Use pickup to list what I can resume here`.
-Claude Code should expose `/hippocampus:pickup` and the other six names in the
-README's table. An empty candidate list is valid when no prior handoff exists.
+Claude Code should expose `/hippocampus:pickup` and the other `/hippocampus:`
+skills. An empty candidate list is valid when no prior handoff exists.
 
 For Codex, the installer has already verified seven trusted handlers through
 `hooks/list`. Start a new interactive Codex session and request `Use pickup to
