@@ -459,6 +459,30 @@ def test_project_scope_install_is_reported_before_the_move(tmp_path):
     assert json.loads(registry.read_text()) == value
 
 
+@CLIS
+@pytest.mark.parametrize('scopes', [['project'], ['local'], ['user', 'project']])
+def test_project_scope_install_is_reported_before_a_stable_source_upgrade(tmp_path, cli, scopes):
+    """Issue 158: the stable-source upgrade would add a user install and leave the other stale."""
+    releases = releases_for(tmp_path, cli)
+    releases.activate('9.0.0')
+    releases.helper()
+    plugins = releases.config / 'plugins'
+    registry = plugins / 'installed_plugins.json'
+    value = json.loads(registry.read_text())
+    [row] = value['plugins']['hippocampus@hippocampus']
+    value['plugins']['hippocampus@hippocampus'] = [
+        dict(row, scope=scope, **({} if scope == 'user' else {'projectPath': str(tmp_path / 'project')}))
+        for scope in scopes]
+    registry.write_text(json.dumps(value))
+    files = [registry, plugins / 'known_marketplaces.json', releases.config / 'settings.json']
+    before = [path.read_bytes() for path in files]
+    releases.activate('9.0.1')
+    result = releases.helper(check=False)
+    assert result.returncode != 0
+    assert f'--keep-data --scope {scopes[-1]}' in result.stderr
+    assert [path.read_bytes() for path in files] == before
+
+
 def test_real_claude_conflict_is_caught_and_the_printed_command_resolves_it(tmp_path):
     cli = shutil.which('claude')
     if not cli:
