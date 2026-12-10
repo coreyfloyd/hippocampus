@@ -1,6 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 
+USAGE="usage: install-release.sh ARCHIVE KEYRING EXPECTED_FINGERPRINT"
+case "${1:-}" in -h|--help) echo "$USAGE"; exit 0 ;; esac
+[ "$#" -eq 3 ] || { echo "$USAGE" >&2; exit 2; }
+
 ARCHIVE="${1:?usage: install-release.sh ARCHIVE KEYRING EXPECTED_FINGERPRINT}"
 KEYRING="${2:?usage: install-release.sh ARCHIVE KEYRING EXPECTED_FINGERPRINT}"
 EXPECTED_FINGERPRINT="${3:?usage: install-release.sh ARCHIVE KEYRING EXPECTED_FINGERPRINT}"
