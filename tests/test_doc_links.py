@@ -99,3 +99,36 @@ def test_raw_html_in_comments_and_code_is_not_a_rendered_link(tmp_path):
                    '`<a href="inline.md">inline</a>`\n\n'
                    '    <img src="indented.svg">\n')
     assert result.stdout == ''
+
+
+CUSTOM = '<a name="release-detail"></a>\n\nText <a name="inline-detail"></a> here.\n'
+
+
+def test_custom_anchors_resolve(tmp_path):
+    links = ['[x](RELEASE_CANDIDATE.md#release-detail)', '[x](RELEASE_CANDIDATE.md#inline-detail)',
+             '<a href="RELEASE_CANDIDATE.md#release-detail">x</a>']
+    result = check(tmp_path, CUSTOM, '\n\n'.join(links))
+    assert result.stdout == ''
+    assert result.returncode == 0
+
+
+def test_missing_custom_anchors_still_fail(tmp_path):
+    result = check(tmp_path, CUSTOM, '[x](RELEASE_CANDIDATE.md#absent)\n'
+                   '[x](RELEASE_CANDIDATE.md#Release-Detail)')
+    assert result.stdout.splitlines() == ['missing anchor: RELEASE_CANDIDATE.md#absent',
+                                          'missing anchor: RELEASE_CANDIDATE.md#Release-Detail']
+
+
+def test_custom_anchors_in_code_and_comments_are_not_destinations(tmp_path):
+    target = ('```html\n<a name="fenced"></a>\n```\n\n    <a name="indented"></a>\n\n'
+              '`<a name="inline"></a>`\n\n<!-- <a name="comment"></a> -->\n')
+    names = ['fenced', 'indented', 'inline', 'comment']
+    result = check(tmp_path, target, '\n'.join(f'[x](RELEASE_CANDIDATE.md#{n})' for n in names))
+    assert result.stdout.splitlines() == [f'missing anchor: RELEASE_CANDIDATE.md#{n}' for n in names]
+
+
+def test_custom_anchor_does_not_shift_heading_numbering(tmp_path):
+    result = check(tmp_path, '<a name="scope"></a>\n# Scope\n# Scope\n',
+                   '[x](RELEASE_CANDIDATE.md#scope)\n[x](RELEASE_CANDIDATE.md#scope-1)\n'
+                   '[x](RELEASE_CANDIDATE.md#scope-2)')
+    assert result.stdout.splitlines() == ['missing anchor: RELEASE_CANDIDATE.md#scope-2']
