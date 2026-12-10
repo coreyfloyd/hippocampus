@@ -58,7 +58,7 @@ registers its hooks without replacing the versioned `current` symlink.
 `install.sh` requires `bash`, `python3` (3.9 or newer; rules set-up needs 3.11
 or newer), and `tar` on `PATH`; it refuses to run without `python3` rather than
 leaving a partial install behind. Cloning the checkout also requires `git`. The
-Claude Code hooks need `jq` on either route. The signed-release route
+Claude Code checklist reminder needs `jq`; Codex does not. The signed-release route
 (`scripts/install-release.sh`) additionally requires `gpg` and `shasum`.
 GnuPG verifies that the checksum file was signed by the expected maintainer
 before `shasum` checks the archive and the installer extracts it.
@@ -67,8 +67,8 @@ macOS includes `bash`, `tar`, and `shasum`. With Homebrew, install the remaining
 prerequisites for the route you choose:
 
 ```bash
-brew install git python3 jq       # checkout
-brew install python3 jq gnupg     # signed release
+brew install git python3 jq       # checkout (jq: Claude Code only)
+brew install python3 jq gnupg     # signed release (jq: Claude Code only)
 ```
 
 On Debian or Ubuntu:
@@ -85,6 +85,9 @@ On Fedora:
 sudo dnf install bash git python3 jq tar                    # checkout
 sudo dnf install bash python3 jq tar gnupg2 perl-Digest-SHA # signed release
 ```
+
+Distribution packages can be older than these minimums (Debian 11 ships
+Python 3.9); check `python3 --version` after installing.
 
 On another Linux distribution, install packages that provide the commands
 required by the route you choose.
