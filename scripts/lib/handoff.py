@@ -867,7 +867,9 @@ def lint_data(data: Any) -> tuple[list[str], list[str]]:
             except ValueError:
                 problems.append(f"{prefix}.produced_at must be an ISO timestamp with timezone")
             if loop["type"] == "decision":
-                for field in ("author", "location"):
+                # An agent decision log entry names no source location (record skill contract; record_write agrees).
+                fields = ("author",) if loop.get("entry") == "agent_log" else ("author", "location")
+                for field in fields:
                     if not isinstance(loop.get(field), str) or not loop[field].strip():
                         problems.append(f"{prefix}.{field} is required for a decision")
             if loop["type"] == "artifact":
