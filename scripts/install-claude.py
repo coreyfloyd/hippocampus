@@ -44,6 +44,9 @@ def install(claude, plan, source, config):
         subprocess.run([claude, 'plugin', *command], check=True)
 
     add = ('install', 'hippocampus', '--marketplace', str(source))
+    settings = config / 'settings.json'
+    # Install enables the plugin, so a disabled plugin is disabled again after any plan.
+    disabled = read_object(settings).get('enabledPlugins', {}).get(PLUGIN) is False
     if plan == 'registered':
         # A moved `current` is the same source: install is a no-op, update records it.
         cli(*add)
@@ -51,21 +54,18 @@ def install(claude, plan, source, config):
         cli('update', PLUGIN)
     elif plan == 'earlier-release':
         # The CLI cannot change a marketplace's source, and uninstalling clears
-        # the plugin's options and enablement, so those are carried across.
-        settings = config / 'settings.json'
-        value = read_object(settings)
-        options = value.get('pluginConfigs', {}).get(PLUGIN)
-        disabled = value.get('enabledPlugins', {}).get(PLUGIN) is False
+        # the plugin's options, so they are carried across.
+        options = read_object(settings).get('pluginConfigs', {}).get(PLUGIN)
         if PLUGIN in read_object(config / 'plugins/installed_plugins.json').get('plugins', {}):
             cli('uninstall', PLUGIN, '--keep-data')
         cli('marketplace', 'remove', 'hippocampus')
         cli(*add)
         if options is not None:
             recovery.write_plugin_options(settings, options)
-        if disabled:
-            cli('disable', PLUGIN)
     else:
         cli(*add)
+    if disabled:
+        cli('disable', PLUGIN)
 
 
 def rollback(paths, links, backup):

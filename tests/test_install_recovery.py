@@ -405,6 +405,23 @@ def test_move_to_the_stable_source_keeps_a_disabled_plugin_disabled(tmp_path, cl
     assert releases.plugin()['enabled'] is False
 
 
+@CLIS
+@pytest.mark.parametrize('disabled', [True, False])
+@pytest.mark.parametrize('upgrade', [False, True])
+def test_rerun_and_upgrade_keep_the_plugin_enablement(tmp_path, cli, disabled, upgrade):
+    releases = releases_for(tmp_path, cli)
+    releases.activate('9.0.0')
+    releases.helper()
+    if disabled:
+        releases.run(releases.cli, 'plugin', 'disable', 'hippocampus@hippocampus')
+    if upgrade:
+        releases.activate('9.0.1')
+    releases.helper()
+    row = releases.plugin()
+    assert row['enabled'] is not disabled
+    assert row['version'] == ('9.0.1' if upgrade else '9.0.0')
+
+
 @pytest.mark.parametrize('failing', ['install', 'update'])
 @pytest.mark.parametrize('start', ['stable-source', 'release-folder'])
 def test_failed_upgrade_restores_the_registration(tmp_path, start, failing):
