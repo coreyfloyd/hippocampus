@@ -18,7 +18,7 @@ own data area, and survive adapter removal.
 
 ## Skills
 
-Both installers register **28 skills**. Claude Code uses plugin-namespaced
+Both installers register **29 skills**. Claude Code uses plugin-namespaced
 commands; in Codex, invoke the skill by its name, for example `Use checkpoint`.
 
 | Skill name in Codex | Claude Code command | Role |
@@ -40,6 +40,7 @@ commands; in Codex, invoke the skill by its name, for example `Use checkpoint`.
 | `feature-research` | `/hippocampus:feature-research` | See the feature-research skill. |
 | `feedback-research` | `/hippocampus:feedback-research` | See the feedback-research skill. |
 | `knowledge-capture` | `/hippocampus:knowledge-capture` | See the knowledge-capture skill. |
+| `knowledge-lookup` | `/hippocampus:knowledge-lookup` | See the knowledge-lookup skill. |
 | `meeting-capture` | `/hippocampus:meeting-capture` | See the meeting-capture skill. |
 | `quick-research` | `/hippocampus:quick-research` | See the quick-research skill. |
 | `research-absorb` | `/hippocampus:research-absorb` | See the research-absorb skill. |
@@ -69,14 +70,15 @@ you check its pointers against the record before continuing.
 
 ### Turn on periodic durable checkpoints
 
-Periodic durable filing is off until you turn it on for each running session. First
-run the [catch-up pass](filing-catchup.md) on every node: `inspect`, then `run`, until
-each node's report is ready. Then ask `checkpoint` to enable periodic durable
-checkpoints for the session; it runs the
-[enablement command](../INTERFACE.md#durable-checkpoint-and-file-4h) with every node's
-report and your scheduler adapter, and reports the receipt or names each node that
-blocks it. Periodic filing is on for that session once enablement returns a receipt
-with its `job_key` and destination.
+Periodic durable filing is off until you turn it on for each running session. Ask
+`checkpoint` to enable periodic durable checkpoints for the session; it runs the
+[enablement command](../INTERFACE.md#durable-checkpoint-and-file-4h) with your
+scheduler adapter and reports the receipt or the adapter's refusal. To drain an old
+backlog of carried items, you can run the [catch-up pass](filing-catchup.md) on each
+node at any time; enablement does not require it. Periodic filing is on for that session once enablement returns a receipt
+with its `job_key` and destination. Passes are timed to the prompt cache: one after 50
+quiet minutes, and one every 4 hours only while you keep working, never when nothing
+changed since the last pass ([when a pass is due](../INTERFACE.md#when-a-scheduled-pass-is-due)).
 
 ### Finish a task with a profile bound
 
@@ -97,7 +99,11 @@ receipt to save it. Run `record` on its own mid-session or through checklist.
 Commitments follow these same filing rules; timed or recurring commitments use
 the scheduled-job write when bound, otherwise tickets. Profiles bind `persist`,
 the only **slot**, and can add steps without removing the spine.
-Knowledge and lessons always run the package’s knowledge-capture and improve-harness. Before writing the handoff, apply the
+Knowledge and lessons always run the package’s knowledge-capture and improve-harness.
+When the knowledge root changed during the session (hand edits, research outputs, or
+anything outside a compile), the knowledge step then rewrites the session cache and
+appends one operation log entry; a session whose compile already wrote both after its
+last change, or that changed nothing there, writes neither. Before writing the handoff, apply the
 filing rules: file or drop each remaining item, and send user decisions to the
 profile's one `ask` command. An unbound destination warns and retains its item. The checklist engine composes and checks the plan; the skill runs
 it. Wrap fails on an invalid handoff, a stale bound record, a failed bound
@@ -150,7 +156,10 @@ A wrap then no longer shows the lesson table and waits, attended or unattended:
 
 A lesson routing line `lesson-policy: propose` turns lesson applying off, over-limit records included, and the report says so.
 `lesson-pull-requests:` with `- owner/name` list lines sends a repository's lessons through a
-pull request every time. The attended slim review is unchanged.
+pull request every time. `lesson-protected-targets:` with `- /absolute/path/glob` list lines
+names files whose lessons are never written or committed: each such lesson becomes an ask
+for the file's owner and stays carried until it is applied or skipped. The attended slim
+review is unchanged.
 
 ### Let over-limit files slim themselves
 

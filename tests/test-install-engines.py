@@ -67,6 +67,19 @@ class InstalledSkills(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             for relative in ('hooks/hooks.json', 'INTERFACE.md'):
                 self.assertTrue((runtime / relative).is_file(), relative)
+            # Both clients must receive the shared research procedures and be
+            # able to resolve their links from the installed skill directory.
+            for client in ('.claude', '.codex'):
+                for name in ('quick-research', 'dev-research', 'feature-research',
+                             'feedback-research', 'research-topic'):
+                    skill = home / client / 'skills' / name
+                    self.assertEqual((skill / 'SKILL.md').read_bytes(),
+                                     (ROOT / 'skills' / name / 'SKILL.md').read_bytes())
+                    for link in re.findall(r'\]\(([^)]+\.md)\)', (skill / 'SKILL.md').read_text()):
+                        reference = skill.resolve() / link
+                        self.assertTrue(reference.is_file(), f'{client}/{name}: {link}')
+                        self.assertEqual(reference.read_bytes(),
+                                         (ROOT / 'skills' / name / link).read_bytes())
             engine = runtime / 'scripts/lib/handoff.py'
             engine.write_text(engine.read_text() + '\n# modified installed engine\n')
             result = subprocess.run(['bash', str(ROOT / 'install.sh'), '--verify'],

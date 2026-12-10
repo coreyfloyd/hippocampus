@@ -1137,3 +1137,22 @@ def test_delivered_new_skill_ask_answered_decline_drops_the_lesson(sandbox, tool
     row = lesson_row(sandbox, run)
     assert row['outcome'] == 'dropped' and 'decline' in row['reason']
     assert archived(sandbox, PRODUCER)
+
+
+def test_a_protected_target_becomes_one_ask_and_no_commit_and_a_delivered_ask_is_not_raised_again(sandbox, tool):
+    checkout, _, _ = clone_pair(sandbox[0])
+    head, before = git(checkout, 'rev-parse', 'HEAD'), (checkout / 'rules.md').read_text()
+    path = source(sandbox, PRODUCER, loops=[lesson()])
+    configure(sandbox)
+    write_policy(True, f'lesson-protected-targets:\n  - {checkout}/*.md\n')
+    run, rounds = finish(sandbox, start(sandbox), agent(assessment(checkout / 'rules.md')))
+    ask, = rounds[1]
+    assert ask['operation'] == 'ask' and ask['choices'] == [] and 'not applied' in ask['ask']['text']
+    assert 'Run the suite first.' in ask['ask']['text'] and ask['ask']['proposed']['edits'] == [{'new': 'Run the suite first.\n'}]
+    row = lesson_row(sandbox, run)
+    assert row['outcome'] == 'carried' and row['reason'].startswith('Protected target')
+    assert not section(sandbox, run)['lessons_applied'] and path.exists() and not archived(sandbox, PRODUCER)
+    assert git(checkout, 'rev-parse', 'HEAD') == head and (checkout / 'rules.md').read_text() == before
+    run, rounds = finish(sandbox, start(sandbox), agent(assessment(checkout / 'rules.md')))
+    assert [work['operation'] for work in rounds[0]] == ['apply_lesson'] and not section(sandbox, run)['asks_raised']
+    assert lesson_row(sandbox, run)['outcome'] == 'carried' and git(checkout, 'rev-parse', 'HEAD') == head

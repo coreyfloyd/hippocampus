@@ -27,6 +27,7 @@ same operation: refresh is the stable entry point for synchronizers.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import hashlib
 import json
 import os
@@ -358,7 +359,8 @@ def load_surfaces(policy: Policy) -> dict[pathlib.Path, list[dict[str, str]]]:
     return parse_surfaces(lesson_routing(policy), policy.path.parent, str(policy.path))
 
 
-LESSON_KEYS = ("lesson-policy", "lesson-pull-request-command", "lesson-pull-requests")
+LESSON_KEYS = ("lesson-policy", "lesson-pull-request-command", "lesson-pull-requests", "lesson-protected-targets")
+LESSON_LISTS = {"lesson-pull-requests": "pull_requests", "lesson-protected-targets": "protected_targets"}
 
 
 def _without_comment(value: str) -> str:
@@ -379,15 +381,16 @@ def parse_lesson_delivery(lines: list[str], label: str) -> dict:
 
     Each key is an unindented `key: value` line outside fenced code blocks;
     `lesson-pull-requests:` takes `- owner/name` entries, indented with spaces or tabs
-    or not at all, one per line directly below it. The list ends at the first blank
-    line or at the first line that is not an entry, so prose after it is never a
-    repository. Prose and fenced examples are ignored. Malformed values, and a line
+    or not at all, one per line directly below it. `lesson-protected-targets:` takes
+    `- /absolute/path/glob` entries in the same form. A list ends at the first blank
+    line or at the first line that is not an entry, so prose after it is never an
+    entry. Prose and fenced examples are ignored. Malformed values, and a line
     in the list that starts like an entry but cannot be read, fail closed, like
     Produced surfaces.
     """
-    rules: dict = {"policy": None, "command": None, "pull_requests": []}
+    rules: dict = {"policy": None, "command": None, "pull_requests": [], "protected_targets": []}
     fence = None
-    listing = False
+    listing: str | bool = False
     seen: set = set()
     for line in lines:
         opened, fence = fence, fence_after(line, fence)
@@ -400,8 +403,10 @@ def parse_lesson_delivery(lines: list[str], label: str) -> dict:
         if listing and line.lstrip().startswith("-"):
             entry = re.fullmatch(r"\s*-\s+(.+)", line)
             if not entry:
-                fail(f"routing {label}: invalid lesson-pull-requests entry: {line.strip()}")
-            rules["pull_requests"].append(routing_scalar(_without_comment(entry[1])).lower())
+                fail(f"routing {label}: invalid {listing} entry: {line.strip()}")
+            value = routing_scalar(_without_comment(entry[1]))
+            value = value.lower() if listing == "lesson-pull-requests" else protected_glob(value, label)
+            rules[LESSON_LISTS[listing]].append(value)
             continue
         listing = False
         if line[0] in " \t":
@@ -413,10 +418,11 @@ def parse_lesson_delivery(lines: list[str], label: str) -> dict:
             fail(f"routing {label}: duplicate {key}")
         seen.add(key)
         value = _without_comment(value)
-        if key == "lesson-pull-requests":
+        if key in LESSON_LISTS:
             if value:
-                fail(f"routing {label}: lesson-pull-requests takes `- owner/name` lines, not a value")
-            listing = True
+                entry = "owner/name" if key == "lesson-pull-requests" else "/absolute/path/glob"
+                fail(f"routing {label}: {key} takes `- {entry}` lines, not a value")
+            listing = key
         elif key == "lesson-policy":
             if value not in ("apply", "propose"):
                 fail(f"routing {label}: lesson-policy must be apply or propose")
@@ -424,6 +430,34 @@ def parse_lesson_delivery(lines: list[str], label: str) -> dict:
         else:
             rules["command"] = routing_scalar(value)
     return rules
+
+
+GLOB_CHARACTERS = re.compile(r"[*?[]")
+
+
+def protected_glob(value: str, label: str) -> str:
+    """An absolute path glob, its literal leading directories resolved like any routing path.
+
+    `*`, `?` and `[...]` match within one path segment (see `protected_target`).
+    """
+    path = pathlib.Path(os.path.expandvars(value)).expanduser()
+    if not path.is_absolute():
+        fail(f"routing {label}: lesson-protected-targets entries must be absolute path globs: {value}")
+    parts = path.parts
+    literal = next((index for index, part in enumerate(parts) if GLOB_CHARACTERS.search(part)), len(parts))
+    head = pathlib.Path(*parts[:literal]).resolve() if literal else pathlib.Path(parts[0])
+    return str(head.joinpath(*parts[literal:]))
+
+
+def protected_target(path: pathlib.Path, globs: list[str]) -> str | None:
+    """The first glob matching a resolved path, segment by segment, else None."""
+    parts = path.parts
+    for pattern in globs:
+        segments = pathlib.Path(pattern).parts
+        if len(segments) == len(parts) and all(fnmatch.fnmatchcase(part, segment)
+                                               for part, segment in zip(parts, segments)):
+            return pattern
+    return None
 
 
 def load_lesson_delivery(policy: Policy) -> dict:
@@ -498,6 +532,16 @@ def has_ownership_header(content: bytes) -> bool:
     if not all(isinstance(source, str) and os.path.isabs(source) for source in sources):
         return False
     return ownership_header([pathlib.Path(source) for source in sources], generated=True).rstrip(b"\n") == header
+
+
+def owned_sources(content: bytes) -> list[str] | None:
+    """The sources a composer-owned file names in its header or import lines; None for any other file."""
+    if not has_ownership_header(content):
+        return None
+    lines = content.splitlines()
+    if lines[0] == CLAUDE_OWNERSHIP_HEADER:
+        return [line[1:].decode("utf-8", "replace") for line in lines[1:] if line.startswith(b"@")]
+    return json.loads(lines[0][len(GENERATED_HEADER_PREFIX):-len(OWNERSHIP_HEADER_SUFFIX)].decode("ascii"))
 
 
 def block_markers(path: pathlib.Path) -> tuple[bytes, bytes]:

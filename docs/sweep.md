@@ -30,7 +30,9 @@ Add a `sweep` object to the existing hippocampus configuration file resolved by
     "open_session_checks": [],
     "new_ticket_limit": 10,
     "report_location": "~/sweep-reports",
-    "archive_retention_days": null
+    "archive_retention_days": null,
+    "batch_size": 50,
+    "apply_limit": 10
   }
 }
 ```
@@ -86,6 +88,10 @@ nonzero so sweep prevents sessions from counting as abandoned. Session managers
 can implement the same command contract. `new_ticket_limit` (a non-negative
 integer, default 10) and `archive_retention_days` (default null, retention off)
 control creation capacity and optional archive deletion respectively.
+`batch_size` (a positive integer, default 50) is the sweep batch: how many
+items a run offers for judgment. `apply_limit` (a non-negative integer, default
+10) is the apply limit: how many items, lessons and knowledge together, one run applies. See
+[Sweep batch and re-offer record](#sweep-batch-and-re-offer-record).
 Retention runs only through the separate `retention` command described below. Watch-only creates no ticket and
 deletes nothing, regardless of these values. Act mode never deletes a
 handoff; it can remove eligible linked worktrees and their local branches. `binding_timeout_seconds` defaults to 30; it
@@ -169,6 +175,44 @@ planning or validation failure also stays in the report: its outcome is `failed`
 with the source item, unchanged identity, chosen rule/destination and error. Its
 handoff is kept, and the run continues with other items and handoffs. Exit 0 means
 the report was written; read its outcomes to distinguish failures from proposals.
+
+## Sweep batch and re-offer record
+
+A run offers at most `batch_size` items for judgment: items offered fewer times
+first, then oldest first by the time each item was produced, so items that keep
+failing never crowd out items not yet offered. Only unambiguous items of abandoned sessions count.
+`inspect` marks each item `offered` or `judged`, and its `batch` object
+names the batch size, the items offered and the items judged in earlier runs.
+The agent judges only offered items. An item neither offered nor decided has the
+outcome `not offered`, and its handoff is kept for a later run.
+
+An act run records each decision it held in the re-offer record,
+`judged-items.json` beside the reports, keyed by item identity. A judged item is
+never offered again: a later run plans its recorded decision once more, so an
+item held back by the new-ticket limit or the apply limit is filed or applied
+by a later run without a new judgment, and an identity lookup still precedes
+every write. An item whose read failed, whose decision failed validation, or that
+was offered and left undecided, is not recorded as judged; the record counts the
+offer, and the item is offered again behind items offered fewer times. A recorded
+decision that no longer validates is removed, so its item is judged again. An
+undo that restores a handoff removes its items from the record, so they are judged
+again; a handoff left in the archive by a conflict keeps its records. A record
+that cannot be read stops `inspect` and `run` with an error naming the file:
+repair it, or delete it to have every item offered again. A run over
+`all` with no discovery errors drops identities no handoff carries any more.
+Watch-only reads the record and never writes it, so repeated watch-only runs
+show the same batch. The same holds whichever scheduler starts the run.
+
+With the auto-apply setting on, at most `apply_limit` items a run would apply,
+lessons and knowledge together and oldest first, are planned. Each item beyond the
+limit stays `carried` with `apply_limited: true` and a reason, its handoff is kept,
+and a later run applies it.
+
+Every report from `run` has a `batch` object: `batch_size`, `items_offered`,
+`items_judged_earlier`, `items_left` (items still to judge: not offered,
+offered and left undecided, or offered again; judged items held by the new-ticket
+limit or the apply limit are not counted, as later runs file them without judgment), `apply_limit`, `apply_limit_reached`,
+`items_over_limit` (every kind) and `lessons_over_limit` (lessons only). A store with every item judged reports `items_left: 0`.
 
 ## Sweep report
 
@@ -443,6 +487,7 @@ intent saved before deletion. Retention removes the ability to restore deleted
 handoffs; it never deletes reports or changes record destinations.
 
 
-## One-time catch-up before periodic filing
+## Catch-up
 
-Use the separate [catch-up pass](filing-catchup.md) before enabling periodic filing.
+To drain an old backlog of carried items, use the separate
+[catch-up pass](filing-catchup.md); enabling periodic filing does not require it.

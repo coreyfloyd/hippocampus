@@ -43,6 +43,11 @@ _location_spec = importlib.util.spec_from_file_location(
 )
 _location = importlib.util.module_from_spec(_location_spec)
 _location_spec.loader.exec_module(_location)
+_lookup_spec = importlib.util.spec_from_file_location(
+    "knowledge_lookup", Path(__file__).with_name("knowledge_lookup.py")
+)
+_lookup = importlib.util.module_from_spec(_lookup_spec)
+_lookup_spec.loader.exec_module(_lookup)
 
 
 DEFAULT_STATE_DIR = "~/.local/state/hippocampus/handoffs"
@@ -228,8 +233,9 @@ def remember_transcript(payload: Mapping[str, Any]) -> None:
             "harness": "codex" if os.environ.get("HIPPOCAMPUS_HARNESS") == "codex" else "claude"})
 
 
-def transcript_for_session(session_id: str) -> tuple[str, bool]:
-    codex = os.environ.get("HIPPOCAMPUS_HARNESS") == "codex" or bool(os.environ.get("CODEX_THREAD_ID"))
+def transcript_for_session(session_id: str, harness: str | None = None) -> tuple[str, bool]:
+    codex = harness == "codex" if harness else (
+        os.environ.get("HIPPOCAMPUS_HARNESS") == "codex" or bool(os.environ.get("CODEX_THREAD_ID")))
     try:
         context = read_json(str(timer_file(session_id, ".context.json")))
         path = context["transcript_path"]
@@ -250,6 +256,27 @@ def transcript_for_session(session_id: str) -> tuple[str, bool]:
     return (str(paths[0]) if paths else ""), codex
 
 
+def incoming_text(row: Any, codex: bool) -> str | None:
+    """A transcript row's incoming prompt text, or None for tools, usage and summaries."""
+    if not isinstance(row, dict) or row.get("isCompactSummary"):
+        return None
+    if codex:
+        event = row.get("payload", {})
+        if row.get("type") == "event_msg" and event.get("type") == "user_message":
+            text = event.get("message")
+        elif row.get("type") == "response_item" and event.get("type") == "message" and event.get("role") == "user":
+            # Codex 0.172+ writes prompts only as user response items.
+            text = "\n".join(part.get("text", "") for part in event.get("content") or []
+                             if isinstance(part, dict) and part.get("type") == "input_text")
+        else:
+            text = None
+    else:
+        content = row.get("message", {}).get("content") if row.get("type") == "user" else None
+        text = content if isinstance(content, str) else "\n".join(
+            part.get("text", "") for part in content or [] if isinstance(part, dict) and part.get("type") == "text")
+    return text.strip() if isinstance(text, str) and text.strip() else None
+
+
 def incoming_events(session_id: str) -> list[dict[str, str]] | None:
     """Read substantive incoming text, never count tools/usage as incoming work."""
     transcript, codex = transcript_for_session(session_id)
@@ -263,16 +290,8 @@ def incoming_events(session_id: str) -> list[dict[str, str]] | None:
                     row = json.loads(line)
                 except ValueError:
                     continue
-                if not isinstance(row, dict) or row.get("isCompactSummary"):
-                    continue
-                if codex:
-                    event = row.get("payload", {})
-                    text = event.get("message") if row.get("type") == "event_msg" and event.get("type") == "user_message" else None
-                else:
-                    content = row.get("message", {}).get("content") if row.get("type") == "user" else None
-                    text = content if isinstance(content, str) else "\n".join(
-                        part.get("text", "") for part in content or [] if isinstance(part, dict) and part.get("type") == "text")
-                if isinstance(text, str) and text.strip():
+                text = incoming_text(row, codex)
+                if text:
                     messages.append({"text": text.strip(), "identity": str(row.get("uuid") or row.get("timestamp") or "")})
     except (OSError, ValueError, TypeError, AttributeError):
         return None
@@ -288,17 +307,124 @@ def maintenance_message(text: str) -> bool:
     return text.startswith(("Keep-warm wake:", "Timed checkpoint:"))
 
 
+# Text the tools inject as incoming messages; none of it is the user's prompt.
+INJECTED_PREFIXES = ("<environment_context>", "# AGENTS.md instructions", "<permissions instructions>",
+                     "<user_instructions>", "<turn_aborted>", "<subagent_notification>", "<hook_prompt", "<skill>")
+# A scheduled durable pass's turns are never activity, but unlike timer turns
+# they must still write the handoff, so they stay out of maintenance_message.
+PASS_PROMPT = re.compile(r"(?:<hc\b[^>]*>\s*)?Scheduled durable checkpoint")  # optionally relayed by hc send
+
+
 def activity_key(session_id: str) -> str | None:
     events = incoming_events(session_id)
     if events is None:
         return None
     events = [event for event in events if not maintenance_message(event["text"])
-              and not event["text"].startswith(("<environment_context>", "# AGENTS.md instructions", "<permissions instructions>"))
+              and not event["text"].startswith(INJECTED_PREFIXES)
               and not re.fullmatch(r"(?:use\s+)?(?:/hippocampus:|\$)?keep-warm\s+(?:on|off)[.!]?", event["text"], re.I)
               and "<command-name>/hippocampus:keep-warm</command-name>" not in event["text"]]
     # Compaction may discard the prefix. Compare the last incoming event, not a
     # digest of the entire transcript that would change on prefix truncation.
     return hashlib.sha256(json.dumps(events[-1]).encode()).hexdigest() if events else None
+
+
+def _aware_time(value: Any, name: str) -> datetime:
+    try:
+        when = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (AttributeError, ValueError):
+        when = None
+    if when is None or when.tzinfo is None:
+        raise ValueError(f"{name} must be an ISO time with a timezone: {value!r}")
+    return when
+
+
+def _turn_output(row: Mapping[str, Any], codex: bool) -> bool:
+    """A model reply, tool call or tool result: written inside a turn, never before its prompt."""
+    if not codex:
+        return row.get("type") in ("assistant", "user")
+    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    if row.get("type") == "response_item":
+        return payload.get("role") not in ("user", "developer", "system")
+    return row.get("type") == "event_msg" and payload.get("type") not in ("task_started", "user_message")
+
+
+def last_activity(session_id: str, harness: str | None = None) -> datetime | None:
+    """Newest transcript entry outside pass and timer turns; None when there is none.
+
+    A turn runs from its prompt to the next prompt, and also owns the rows
+    written just before its prompt that are not turn output. Raises ValueError when the
+    transcript cannot be found or read, so unknown activity is never 'quiet'.
+    """
+    transcript, codex = transcript_for_session(session_id, harness)
+    if not transcript:
+        raise ValueError(f"activity unknown: no transcript found for session {session_id}")
+    latest, in_pass, pending = None, False, None
+    newest = lambda *times: max((when for when in times if when is not None), default=None)
+    try:
+        with open(transcript, encoding="utf-8") as stream:
+            for line in stream:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(row, dict):
+                    continue
+                try:
+                    when = _aware_time(row.get("timestamp"), "timestamp")
+                except ValueError:
+                    when = None
+                text = incoming_text(row, codex)
+                if text and not text.startswith(INJECTED_PREFIXES):
+                    # Rows written just before a prompt (turn start, injected
+                    # context, a queued prompt) belong to that prompt's turn.
+                    in_pass = bool(PASS_PROMPT.match(text)) or maintenance_message(text)
+                    if not in_pass:
+                        latest = newest(latest, pending, when)
+                    pending = None
+                elif _turn_output(row, codex):
+                    if not in_pass:
+                        latest = newest(latest, pending, when)
+                    pending = None
+                else:
+                    pending = newest(pending, when)
+    except (OSError, UnicodeDecodeError) as error:
+        raise ValueError(f"activity unknown: {transcript}: {error}") from error
+    if not in_pass:
+        latest = newest(latest, pending)
+    return latest
+
+
+# Earlier Codex passes leave margin for scheduler ticks; cache hits still depend on retention and prefix matching.
+IDLE_MINUTES = {"claude": 50, "codex": 20}
+
+
+def durable_due(session_id: str, harness: str, enrolled: str, last_pass: str | None = None,
+                idle_minutes: float | None = None, active_hours: float = 4) -> dict[str, Any]:
+    """Whether a scheduled durable pass is due now: idle, active, or None.
+
+    Due only with activity since the last pass (or enrollment): idle once quiet
+    for idle_minutes, active once active_hours have passed since then while the
+    session was active within idle_minutes, aiming to reuse cached context without guaranteeing a cache hit.
+    """
+    idle_minutes = IDLE_MINUTES[harness] if idle_minutes is None else idle_minutes
+    since = max(_aware_time(value, name) for value, name in
+                ((enrolled, "--enrolled"), (last_pass, "--last-pass")) if value)
+    spec = importlib.util.spec_from_file_location("checklist", Path(__file__).with_name("checklist.py"))
+    checklist = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(checklist)
+    if checklist.session_unattended(session_id):
+        return {"due": None, "excluded": "unattended", "last_activity_at": None}
+    latest = last_activity(session_id, harness)
+    result = {"due": None, "excluded": None,
+              "last_activity_at": latest and latest.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")}
+    if latest is None or latest <= since:
+        return result
+    now = datetime.now(timezone.utc)
+    if now - latest >= timedelta(minutes=idle_minutes):
+        result["due"] = "idle"
+    elif now - since >= timedelta(hours=active_hours):
+        result["due"] = "active"
+    return result
 
 
 def maintenance_only(session_id: str, payload: Mapping[str, Any] | None = None) -> bool:
@@ -2001,11 +2127,26 @@ def ledger_record(payload: Mapping[str, Any]) -> None:
             handle.write(json.dumps(record, separators=(",", ":")) + "\n")
 
 
-def _emit_hook_context(text: str) -> None:
-    print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}))
+# Reaches every interactive session at start and after compaction; it names the skill, it cannot force a call.
+LOOKUP_REMINDER = ("Before asking what an unfamiliar named reference means, or beginning external research, "
+                   "use the knowledge-lookup skill: it reads the configured knowledge locations, cites useful "
+                   "matches and reports a miss or access error. It never searches the web.")
+
+
+def _with_reminder(text: str) -> str:
+    return LOOKUP_REMINDER + ("\n\n" + text if text else "")
+
+
+def _emit_hook_context(text: str = "") -> None:
+    context = _with_reminder(text)
+    # The restore wins: a fallback that fits only alone goes out without the reminder.
+    if len(context.encode()) > POST_COMPACT_CONTEXT_BYTES:
+        context = text
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": context}}))
 
 
 def _context_fits(text: str) -> bool:
+    # The raw limit: the reminder never downgrades a restore that fits alone.
     return len(text.encode()) <= POST_COMPACT_CONTEXT_BYTES
 
 
@@ -2059,9 +2200,12 @@ def post_compact(payload: Mapping[str, Any]) -> None:
         if count:
             noun = "handoff exists" if count == 1 else "handoffs exist"
             _emit_hook_context(f"{count} {noun} for this repository; pickup lists {'it' if count == 1 else 'them'}.")
+        else:
+            _emit_hook_context()
         return
     path = resolve_path(cwd, str(payload.get("session_id") or ""))
     if not path or not os.path.isfile(path):
+        _emit_hook_context()
         return
     try:
         data = read_json(path)
@@ -2128,10 +2272,13 @@ def transcript_usage(transcript: str, codex: bool) -> tuple[int, int] | None:
 
 
 def context_guard(payload: Mapping[str, Any]) -> None:
-    """Emit the deterministic high-context handoff nudge, if applicable."""
+    """Emit the lookup prompt reminder and the deterministic high-context handoff nudge, if applicable."""
     if not is_interactive(payload):
         return
     remember_transcript(payload)
+    reminder = _lookup.prompt_reminder(payload.get("prompt"))
+    if reminder:
+        print(reminder)
     if maintenance_only(str(payload.get("session_id") or ""), payload):
         return
     transcript = str(payload.get("transcript_path") or "")
@@ -2254,6 +2401,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             match.add_argument("--job-id", default="")
             match.add_argument("--record", default="")
     sub.add_parser("keep-warm-wait").add_argument("path")
+    due = sub.add_parser("durable-due", help="Print whether a scheduled durable pass is due for a session")
+    due.add_argument("--session-id", required=True)
+    due.add_argument("--harness", choices=("claude", "codex"), required=True)
+    due.add_argument("--enrolled", required=True)
+    due.add_argument("--last-pass", default="")
+    due.add_argument("--idle-minutes", type=float, default=None)
+    due.add_argument("--active-hours", type=float, default=4)
     settle = sub.add_parser("settle-identity", help="Record settlement receipts in the machine's settled-identity store")
     settle.add_argument("--receipts", required=True)
     sub.add_parser("state-dir", help="Print where handoffs are stored")
@@ -2345,6 +2499,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             finally:
                 signal.setitimer(signal.ITIMER_REAL, 0)
                 signal.signal(signal.SIGALRM, previous)
+        elif args.command == "durable-due":
+            try:
+                print(json.dumps(durable_due(args.session_id, args.harness, args.enrolled, args.last_pass,
+                                             args.idle_minutes, args.active_hours)))
+            except ValueError as error:
+                if not str(error).startswith("activity unknown"):
+                    raise
+                print(json.dumps({"due": None, "excluded": None, "last_activity_at": None, "error": str(error)}))
+                return 1
         elif args.command == "state-dir": print(state_dir())
         elif args.command == "config-get":
             value = read_config().get(args.key)

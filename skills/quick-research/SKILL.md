@@ -5,9 +5,18 @@ description: "Fast inline research on non-development topics—products, places,
 
 # Quick Research
 
-Inline research for non-dev questions: check configured local knowledge first, then Reddit plus domain-appropriate authoritative sources, and synthesize in the conversation. No notebooks, no files written.
+Inline research for non-dev questions: run the knowledge lookup first, then Reddit plus domain-appropriate authoritative sources, and synthesize in the conversation. No notebooks, no files written.
 
-If `~/.config/hippocampus/profile.md` exists, read its free-form body for local knowledge search locations and rules. Search only the declared locations relevant to the question and report useful matches; when no locations are declared, skip local search. This optional policy adds no frontmatter fields and does not require setup for an inline response. This skill remains an inline response.
+## Search plan
+
+Before any search, follow [the search-plan procedure](../research-sources/references/search-plan.md).
+Write the question and angles, including vendor plugin catalogs, the user's past
+decisions, what is already installed, and user complaints; then search every
+angle and record coverage or an explicit limitation.
+
+Do not dispatch a reviewer for this inline research path.
+
+Before external research, run `knowledge-lookup` for the question's named references, or reuse its result when this task already ran it for the same question. A hit is cited local evidence, not current verification; a miss or access error does not stop this skill, which owns the external research that follows. This skill remains an inline response.
 
 If a supplied audio or video source is needed as evidence, invoke `transcribe` to acquire its text first. The transcript is input evidence; the response stays inline.
 
@@ -21,7 +30,7 @@ Web search uses the runtime's built-in `WebSearch` tool; pass `allowed_domains` 
 
 ## Phase 0 — Check local knowledge
 
-Before web search, apply any local knowledge search locations and rules declared in the profile body as described above. Report useful matches and their dates; they do not replace current external verification. Without a profile or declared locations, proceed directly to source planning.
+Before web search, run `knowledge-lookup` as described above, or reuse its result. Report a hit with its files and dates; it does not replace current external verification. After a miss or access error, proceed to source planning.
 
 ## Phase 1 — Source Planning
 
@@ -67,7 +76,7 @@ Run all searches in parallel.
 
 ## Output Format
 
-Before synthesis, apply [source currency](../research-sources/references/source-currency.md). Preserve applicable older evidence, replace claims actually superseded, and state material exclusions or unresolved gaps with the inline answer.
+Before synthesis, apply [source currency](../research-sources/references/source-currency.md). Preserve applicable older evidence, replace claims actually superseded, and state material exclusions or unresolved gaps with the inline answer. Before recommending, check [the recommendation's grounds](../research-sources/references/recommendation-grounds.md): quote any prior user decision cited as a reason with its source and check its scope, and cite the user's rule for adopting external tools before any port, install or build recommendation.
 
 Deliver inline in the conversation. No files, no persisted workspace.
 

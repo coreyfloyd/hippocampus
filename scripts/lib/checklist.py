@@ -367,12 +367,13 @@ def filing_binding(rule: str, item: Mapping[str, Any], row: Mapping[str, Any]) -
 def validate_ask_payload(ask: Mapping[str, Any]) -> None:
     """Require complete text and usable choices for both new and stored asks.
 
-    An ask about an applied lesson reports what happened, so it has no choices. A fact
+    An ask about an applied lesson reports what happened, and a protected target's proposed
+    lesson names the change its owner applies, so neither has choices. A fact
     about the user is an ordinary ask: it keeps its choices and never has a default.
     """
     if not isinstance(ask.get("text"), str) or not ask["text"].strip():
         raise ValueError("an ask requires non-empty text")
-    if ask.get("applied"):
+    if ask.get("applied") or ask.get("proposed"):
         return
     choices = ask.get("choices")
     if not isinstance(choices, list) or not choices or not all(isinstance(c, str) and c.strip() for c in choices):
@@ -384,12 +385,13 @@ def validate_ask_payload(ask: Mapping[str, Any]) -> None:
 def ask_payload(item: Mapping[str, Any], subject: Mapping[str, Any],
                 binding: Mapping[str, str] | None = None) -> dict[str, Any]:
     """Keep the complete proposal and provenance alongside the ask's text and choices."""
-    text = item["ask_text"] if item.get("applied") or item.get("user_fact") else item.get("context", str(item))
+    text = (item["ask_text"] if item.get("applied") or item.get("user_fact") or item.get("proposed")
+            else item.get("context", str(item)))
     ask = {**copy.deepcopy(dict(item)), "text": text,
            "session_id": item.get("session_id") or subject.get("session_id"),
            "directory": subject.get("working_directory"),
            "ticket": (item.get("anchor") or {}).get("ticket"),
-           "choices": [] if item.get("applied") else copy.deepcopy(item.get("choices", []))}
+           "choices": [] if item.get("applied") or item.get("proposed") else copy.deepcopy(item.get("choices", []))}
     validate_ask_payload(ask)
     return owned_ask(ask, binding)
 
@@ -614,9 +616,8 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
                 continue
             report["asks"].setdefault(payload["directory"] or "unknown directory", []).append(payload)
             report["items"].append({**copy.deepcopy(dict(row)), "item": copy.deepcopy(item), "binding": binding,
-                                    "status": "failed", "error": UNATTENDED_DECISION, "ask": payload,
+                                    "status": "pending", "reason": UNATTENDED_DECISION, "ask": payload,
                                     "ask_source": "unattended"})
-            report["failures"].append(f"{item.get('context', str(item))}: {UNATTENDED_DECISION}")
             kept.append(copy.deepcopy(item))
             continue
         if binding in record_write.KINDS and status in ("pending", "filed"):
@@ -1376,7 +1377,7 @@ def _handoff_session(path: Path) -> str | None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("plan", "settle", "apply-lessons", "deliver-lessons", "apply-knowledge",
+    parser.add_argument("operation", choices=("plan", "settle", "apply-lessons", "deliver-lessons", "apply-knowledge", "knowledge-refresh",
                                                       "file", "record", "record-over-limit", "over-limit-records",
                                                       "wrap-check", "report", "wrap-cadence", "actor-guard",
                                                       "is-completion-command"))
@@ -1388,7 +1389,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--lessons", type=Path, help="apply-lessons: the assessment of each lesson")
     parser.add_argument("--knowledge", type=Path, help="apply-knowledge: what was captured for each knowledge item")
     parser.add_argument("--knowledge-profile", type=Path,
-                        help="apply-knowledge: the knowledge profile (default ~/.config/hippocampus/profile.md)")
+                        help="apply-knowledge, knowledge-refresh: the knowledge profile (default ~/.config/hippocampus/profile.md)")
     parser.add_argument("--measure", type=Path, help="record-over-limit: the slim helper's measure output")
     parser.add_argument("--duplicates", type=Path, help="record-over-limit: the slim helper's duplicates output")
     parser.add_argument("--written-handoff", type=Path, help="wrap-check: the handoff step 5 wrote")
@@ -1507,6 +1508,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                         output["new_skill_asks"].append(ask_payload(item, output.get("subject", {}), ask))
                     except ValueError as error:
                         output["new_skill_ask_errors"].append({"context": item.get("context"), "error": str(error)})
+                # A protected target's lesson is proposed, never written: its ask carries the exact change.
+                output["protected_asks"], output["protected_ask_errors"] = [], []
+                for item in output.pop("protected_asked"):
+                    try:
+                        output["protected_asks"].append(ask_payload(item, output.get("subject", {}), ask))
+                    except ValueError as error:
+                        output["protected_ask_errors"].append({"context": item.get("context"), "error": str(error)})
             else:
                 persist = next(step for step in plan if step["id"] == "persist").get("binding")
                 rows = lessons.deliver(module, session_id, bool(persist), lessons.routing_rules())
@@ -1531,6 +1539,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                      *(item for item in output.get("session_items", []) if item.get("recorded") is not True)]
             output["knowledge_asks"] = [ask_payload(item, output.get("subject", {}), ask)
                                         for item in items if item.get("user_fact")]
+        elif args.operation == "knowledge-refresh":
+            output = knowledge.refresh_state(module, session_id, knowledge.profile_path(args.knowledge_profile))
         elif args.operation == "record-over-limit":
             state = auto_apply_state()
             if not state:

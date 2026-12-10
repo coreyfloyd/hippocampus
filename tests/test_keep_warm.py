@@ -505,3 +505,25 @@ def test_productive_rearm_failure_disables_but_preserves_checkpoint(runtime, ses
     incoming('keep-warm on')
     assert enable(runtime)['enabled']  # a fresh explicit activation can recover
     assert state()['activation'] != first['activation']
+
+
+def test_codex_prompts_written_only_as_response_items_count_as_incoming(runtime, monkeypatch):
+    """Codex 0.172+ writes prompts only as user response items; injected context is not a prompt."""
+    monkeypatch.setenv('HIPPOCAMPUS_HARNESS', 'codex')
+    transcript = runtime / 'session.jsonl'
+
+    def user(text):
+        return {'type': 'response_item', 'payload': {'type': 'message', 'role': 'user',
+                                                     'content': [{'type': 'input_text', 'text': text}]}}
+    rows = [{'type': 'session_meta', 'payload': {'id': 'test', 'source': 'cli'}},
+            user('<environment_context>cwd</environment_context>'), user('Implement the parser')]
+    transcript.write_text(''.join(json.dumps(row) + '\n' for row in rows))
+    h.remember_transcript({'session_id': 'test', 'transcript_path': str(transcript)})
+    assert h.incoming_messages('test')[-1] == 'Implement the parser'
+    first = h.activity_key('test')
+    with transcript.open('a') as stream:
+        stream.write(json.dumps(user('<turn_aborted>')) + '\n')
+    assert h.activity_key('test') == first
+    with transcript.open('a') as stream:
+        stream.write(json.dumps(user('Now fix the reported error')) + '\n')
+    assert h.activity_key('test') not in (None, first)

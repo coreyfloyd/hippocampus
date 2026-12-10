@@ -70,7 +70,14 @@ describe it, flag an `off` selection for the user, and propose no change.
 
 Use `scripts/rules_setup.py plan --profile <profile>` to prepare the complete proposed mutation
 list. It names every target file that will change and every memory setting with
-its current and proposed value. Also show the four useful context documents —
+its current and proposed value. For each installed tool it also proposes the rules
+guard, a hook refusing edits to composed rules files: `rules guard` (and, for
+Codex, `rules guard trust`) rows carry the whole resulting file as
+`desired_contents`; show it. A row's `rules_guard: off` override leaves it out.
+Codex trust is its own step: show the trust row's exact `command`, ask whether
+to trust it in Codex, and add `--approve-codex-hook-trust` to `apply` only on an
+explicit yes; otherwise Codex asks the user to review it through its own hook review, and a
+later plan offers the trust row again. Also show the four useful context documents —
 devices, file locations, people and preferences — as optional guidance only;
 do not include them in the mutation list. Record the returned
 `approval_fingerprint` with that exact review.
@@ -86,6 +93,38 @@ preset, both context document locations, optional development root, and each
 installed tool's final rules target and memory value in the profile. The helper
 reads and validates the profile through `validate_profile.py` before replacing
 only its rules section.
+
+## Configure knowledge lookup additions
+
+`knowledge-lookup` searches the knowledge root's built-in locations (`wiki/`,
+`docs/`, `output/`, `raw/`) for every user. Only the user's own extra
+locations are configured here. Every `plan` reports `lookup`: `detected`
+(folders in the knowledge root beyond the built-in ones and not yet listed),
+`current` (the additions and search-tool preference in the profile's
+`## Knowledge lookup` section) and `proposed`.
+
+Show the detected folders and ask which to add, in what order, with an optional
+note on what each holds, and whether the user prefers a search tool. A Markdown
+index file inside the root may also be added. With no answer, plan without
+lookup options: the section stays exactly as it is.
+
+Plan the answer with one `--lookup-addition <path>[=<note>]` per entry in search
+order, an optional `--lookup-tool <tool>`, or `--lookup-clear` to remove the
+additions and the tool. Each option changes only its own part of the section:
+passing additions replaces the whole list, so pass every entry the user keeps; a
+repeated entry is kept once. A path outside the root, a built-in
+location, or a path that is not a folder or Markdown file is a conflict. Show the
+exact `profile_diff`, then `apply` with the same options and the plan's
+`approval_fingerprint`. A rerun with the same answer, or with none, changes
+nothing.
+
+Offer the lookup prompt reminder. Both tools' prompt hook, installed with the
+package, stays silent until it is on. Once on, a prompt that looks for something
+already recorded (where is, is there already, did we already, find the note)
+gets a short reminder naming the session cache path from the profile and
+`knowledge-lookup`; other prompts get nothing. Plan `--lookup-prompt-reminder on`,
+show the exact `profile_diff` and apply only on approval. Rerunning it adds
+nothing. To remove it, plan and apply `--lookup-prompt-reminder off`.
 
 ## Configure policy: auto-apply and lesson routing
 
@@ -160,6 +199,10 @@ A released profile with `wiki_enabled: false` stays readable, but its knowledge 
 On approval of that exact plan, run `apply` with the same options and `--approval-fingerprint <approval_fingerprint>`. It recomputes the plan and refuses if anything changed, so a changed answer or a path that appeared after the review needs a new plan and approval. It creates only missing directories and empty files, never truncating one, validates the result with `scripts/validate_profile.py --require-wiki`, and writes the profile atomically. If validation fails, it removes what it created, leaves the profile unchanged and exits 1 with the failure: report it and propose the smallest repair.
 
 Rerunning `plan` on a complete setup reports `status` `complete` with no changes. Report the knowledge setup complete only then; summarize the configured root and routes, and teach the user one short first workflow appropriate to their goal.
+
+## Offer the commit-time index hook
+
+The package skills that write the wiki or `output/` regenerate the master index block and the output catalog when they finish. To catch writes made outside them, offer a commit-time Git hook when the knowledge root is inside a Git repository. Run `python3 <package-root>/scripts/knowledge_index.py hook plan`; Claude Code and Codex run the same command. It writes nothing. Its `status` is `not-a-repository` (offer nothing), `installed` (already present; say so and offer nothing) or `proposed`. For `proposed`, show the exact `hook_content` and `hook_path`, and when `chain_path` is set say that the existing hook keeps its bytes, moves to `chain_path` and still runs after the new one. Install only on approval of that preview: run `hook apply --approval-fingerprint <approval_fingerprint>`, which refuses a changed plan. A decline writes nothing. Re-running set-up reports `installed` and never adds a second hook.
 
 Structural validation proves that the required paths and fields exist. It does not prove that the local taxonomy, route descriptions, or operating policy are useful; confirm those meanings conversationally, and propose policy-body edits as their own reviewed change.
 
@@ -365,7 +408,7 @@ On any composition error report setup incomplete; keep existing content intact.
 ## Report
 
 State the knowledge setup `status` from a final `plan`; set-up is complete only when it is `complete`.
-Name the user profile and user-owned read skill; list the four record-write choices, persist and the ask binding,
+Name the user profile and user-owned read skill; list the record-write choices, persist and the ask binding,
 including unbound destinations. Include the request kind, validator verdict and exit
 code, composer result, and outstanding access or user decisions. Report success
 only after the new skill ran successfully, its response passed validation, and

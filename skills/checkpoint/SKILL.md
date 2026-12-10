@@ -60,7 +60,10 @@ Checkpoint errors, invalid handoffs and no-write keep-warm results still produce
 a failed pass report at the supplied writable report path. They never file from
 an older handoff. The report retains supplied and ledger-carried unfiled items
 and the continuation; a reporting adapter failure also remains explicit locally.
-A nonzero exit reports incomplete filing or reporting; retry by original identity.
+Exit 0 means all requested rows succeeded, even when omitted items or items awaiting
+native capture or an unattended decision remain carried after acknowledged ask delivery.
+Exit 1 reports errors or unsuccessful requested filing or reporting, including unbound
+destinations and unresolved writer scope; retry by original identity.
 The report adapter publishes each pass to Scheduled. Without it, the local report
 remains and Scheduled visibility is unproven. See the
 [scheduler contract](../../INTERFACE.md#durable-checkpoint-and-file-4h).
@@ -154,17 +157,18 @@ state; restore reads that handoff without scheduling anything.
 
 Only when the user explicitly asks to enable periodic durable filing for a running
 session, run `<durable_checkpoint.py>`: `../../scripts/lib/durable_checkpoint.py` relative to this
-skill's real installed directory. Supply one `--required-node` and that node's current
-catch-up `run` report for every required node:
+skill's real installed directory:
 
 ```bash
 python3 <durable_checkpoint.py> --session-id <running-session> --cwd <subject> \
-  --required-node <node> --catchup-report <node-report.json> \
   --adapter '<configured-scheduler-adapter-command>'
 ```
 
-Report the adapter's receipt (`job_key` and destination), or the refusal as printed:
-it names each node whose report blocks enablement and why. Produce missing or unready
-reports with the [catch-up pass](../../docs/filing-catchup.md) first. Never enable as
-a side effect of a checkpoint, wrap or catch-up. Claude Code and Codex use the same
+Report the adapter's receipt (`job_key` and destination), or its refusal as printed.
+The scheduler then sends a pass only when `handoff.py durable-due` says one is due: once
+the session has been quiet for 50 minutes (20 for Codex), or 4 hours after its last pass while it is still
+active, and never when nothing happened since the last pass.
+No catch-up report is needed; the [catch-up pass](../../docs/filing-catchup.md) is an
+optional tool for draining an old backlog. Never enable as a side effect of a
+checkpoint, wrap or catch-up. Claude Code and Codex use the same
 command; the [contract](../../INTERFACE.md#durable-checkpoint-and-file-4h) is in INTERFACE.md.

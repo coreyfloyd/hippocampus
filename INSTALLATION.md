@@ -189,10 +189,10 @@ proposed changes before writing. After configuration, verify the result:
 bash ~/.local/share/hippocampus/current/install.sh --verify
 ```
 
-### Earlier helper-only checkout installs
+### Helper-only checkout installs
 
-The 0.13.0 Codex helper, when run directly from a checkout or extracted archive,
-creates `current` as a directory rather than a symlink to `releases/<version>`.
+The Codex helper, when run directly from a checkout or extracted archive
+without `bash install.sh` first, creates `current` as a directory rather than a symlink to `releases/<version>`.
 That is why `install.sh --verify` reports "current pointer" on those installs;
 it is not evidence of a bad knowledge profile. A Claude plugin installed
 straight from that tree can also point outside the versioned runtime.

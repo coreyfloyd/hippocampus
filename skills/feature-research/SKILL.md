@@ -7,11 +7,18 @@ description: "Research competitor UX and established patterns before feature des
 
 Investigate how other products solve the same problem the feature being designed aims to address. Given a set of requirements, research how established products and competitors handle similar features. Identify common patterns, novel approaches, and user expectations.
 
+## Search plan
+
+Before any search, follow [the search-plan procedure](../research-sources/references/search-plan.md).
+Write the question and angles, including vendor plugin catalogs, the user's past
+decisions, what is already installed, and user complaints; then search every
+angle and record coverage or an explicit limitation.
+
 When a supplied demo, talk, or video is material evidence, invoke `transcribe` to obtain it in the appropriate form before comparing patterns. Do not create a separate media-research workflow.
 
 Web search uses the runtime's built-in `WebSearch` tool; pass `allowed_domains` to restrict a search to specific sites. Page extraction uses Defuddle's hosted endpoint, a runtime-detected optional integration — `curl https://defuddle.md/<url>` returns Markdown with YAML frontmatter and requires no install or API key. If a source is blocked for either, use native web tools and state that fallback in the report.
 
-Before writing the document, run `python3` with `../../scripts/validate_profile.py` (resolved relative to this skill) and `~/.config/hippocampus/profile.md`. If the profile is missing or invalid, stop and use `hippocampus-set-up`; do not choose a fallback output path. This skill is read-only except for its required research artifact. Any proposed follow-up task uses `artifact_followup_destination`, never the wiki-maintenance route.
+Before writing the document, run `python3` with `../../scripts/validate_profile.py` (resolved relative to this skill) and `~/.config/hippocampus/profile.md`. If the profile is missing or invalid, stop and use `hippocampus-set-up`; do not choose a fallback output path. This skill is read-only except for its required research artifact. Any proposed follow-up task uses `artifact_followup_destination`, never the wiki-maintenance route. Before external discovery, run `knowledge-lookup` for the question's named references, or reuse its result when this task already ran it for the same question; this skill owns the external research that follows.
 
 ## Execution Modes
 
@@ -37,19 +44,32 @@ Before writing the document, run `python3` with `../../scripts/validate_profile.
 
 ## Research artifact
 
-Before synthesis, apply [source currency](../research-sources/references/source-currency.md). Compare the applicable product versions, retain useful older patterns, and record replaced claims or unresolved gaps alongside the document's Sources and Implications.
+Before synthesis, apply [source currency](../research-sources/references/source-currency.md). Compare the applicable product versions, retain useful older patterns, and record replaced claims or unresolved gaps alongside the document's Sources and Implications. Before recommending, check [the recommendation's grounds](../research-sources/references/recommendation-grounds.md): quote any prior user decision cited as a reason with its source and check its scope, and cite the user's rule for adopting external tools before any port, install or build recommendation.
 
 Write a design input document. It feeds the feature's design and spec and stays
 with the project: write it into the project repo at the path the caller names,
 beside the requirements it answers. When no project path is named, write it to
-`output/YYYY-MM-DD-feature-research-<subject>.md` under the validated knowledge root and say so. A profile-body output naming policy may refine the filename within `output/`. The document itself is not absorbed into a knowledge
+`output/YYYY-MM-DD-feature-research-<subject>.md` under the validated knowledge root and say so. A profile-body output naming policy may refine the filename within `output/`. After writing it there, run `python3 ../../scripts/knowledge_index.py catalog` (resolved relative to this skill) so the output catalog lists it. The document itself is not absorbed into a knowledge
 base; `research-absorb` does not apply to it. When its public sources carry knowledge reusable outside the project, end it with the `## Wiki candidates` section defined in [wiki candidates](../absorb/references/wiki-candidates.md). Report the path, and any Wiki candidates as a proposed distribution, at completion.
+
+## Adversarial review
+
+After drafting and before delivery, run [one separate adversarial reviewer](../research-sources/references/adversarial-review.md).
+Give it the original question, user context, search plan, coverage and draft.
+Resolve its findings and record the findings, what changed and unresolved limits
+in the report as that procedure requires.
 
 ## Artifact body
 
 ```markdown
 # Feature research: [Feature name]
 Requirements: [link or path]   Platform: [iOS / macOS / web]   Researched: [date]
+
+## Answer
+[Answer the user's actual question first, tied to the requirements and setup.]
+
+## Search plan and coverage
+[Planned angles, queries or locations, results and limitations.]
 
 ## Comparison
 
@@ -84,6 +104,9 @@ Requirements: [link or path]   Platform: [iOS / macOS / web]   Researched: [date
 
 ## Implications
 [What this suggests for our design; the text the spec draws on. Each implication that touches a disagreement names the side it takes and why (X1: ...).]
+
+## Adversarial review
+[Reviewer, findings, what changed and unresolved limits.]
 
 ## Sources
 | ID | Product | Type | Link | Date | Version observed |

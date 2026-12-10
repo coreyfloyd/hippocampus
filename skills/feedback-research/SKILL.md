@@ -7,6 +7,13 @@ description: "Research lived community experience before adopting, upgrading, bu
 
 Community-sentiment recon. Answers "what is it actually like to use/run/own this, according to the people doing it right now?" and identifies which communities to watch. It weights lived experience over authority, always checks Reddit, and always surfaces a recommended set of topic-appropriate forums and user groups.
 
+## Search plan
+
+Before any search, follow [the search-plan procedure](../research-sources/references/search-plan.md).
+Write the question and angles, including vendor plugin catalogs, the user's past
+decisions, what is already installed, and user complaints; then search every
+angle and record coverage or an explicit limitation.
+
 Before checking local knowledge or choosing where the memo is written, run `python3` with `../../scripts/validate_profile.py` (resolved relative to this skill) and `~/.config/hippocampus/profile.md`. If the profile is missing or invalid, stop and use `hippocampus-set-up`; do not choose a fallback output path. Any proposed follow-up task uses `artifact_followup_destination`, never the wiki-maintenance route.
 
 When a user supplies an audio or video review, interview, or discussion as evidence, invoke `transcribe` before analysis. It only resolves the input; this skill still owns scope and the durable output.
@@ -25,7 +32,7 @@ Web search uses the runtime's built-in `WebSearch` tool; pass `allowed_domains` 
 
 ## Phase 0 — Check local knowledge
 
-Read the profile’s free-form body for optional local knowledge search locations and rules. Search only declared locations relevant to the subject, report useful matches with their dates, and still verify current community experience. Without declared locations, skip local search; no extra frontmatter field is required.
+Run `knowledge-lookup` for the subject, or reuse its result when this task already ran it for the same question. Report a hit with its files and dates, and still verify current community experience. A miss or access error does not stop this skill; it owns the external research that follows.
 
 ## Phase 1 — Scope (infer; ask at most one question)
 
@@ -68,7 +75,7 @@ Run searches in parallel.
 
 ## Phase 4 — Synthesize (sentiment-weighted)
 
-Before synthesis, apply [source currency](../research-sources/references/source-currency.md). Separate experiences from different releases or conditions; retain older evidence that remains applicable and identify claims actually replaced by newer evidence.
+Before synthesis, apply [source currency](../research-sources/references/source-currency.md). Separate experiences from different releases or conditions; retain older evidence that remains applicable and identify claims actually replaced by newer evidence. Before recommending, check [the recommendation's grounds](../research-sources/references/recommendation-grounds.md): quote any prior user decision cited as a reason with its source and check its scope, and cite the user's rule for adopting external tools before any port, install or build recommendation.
 
 - **Separate consensus from loud minority.** Many threads saying the same thing = signal. One viral complaint = note it, weight it down.
 - **Rank recurring issues** by frequency × severity. Lead with what most affects the user's decision context.
@@ -76,13 +83,20 @@ Before synthesis, apply [source currency](../research-sources/references/source-
 - **Date everything.** For fast-moving topics, tie each finding to the version/build and flag when feedback predates the current release.
 - **Respect hard gates.** If an official requirement blocks the option regardless of sentiment, lead with it.
 
+## Adversarial review
+
+After drafting and before delivery, run [one separate adversarial reviewer](../research-sources/references/adversarial-review.md).
+Give it the original question, user context, search plan, coverage and draft.
+Resolve its findings and record the findings, what changed and unresolved limits
+in the report as that procedure requires.
+
 ## Output
 
 Write a decision memo. It exists to be read once and acted on, not absorbed
 into a knowledge base: `research-absorb` does not apply to the memo. When its public sources carry knowledge reusable beyond the decision, end it with the `## Wiki candidates` section defined in [wiki candidates](../absorb/references/wiki-candidates.md) and report them at completion as a proposed distribution. Placement: when the
 subject is a competitor or the research otherwise serves a project, write the
 memo into that project at the path the caller names; otherwise write it to the
-validated knowledge root’s `output/YYYY-MM-DD-feedback-<subject>.md`; a profile-body naming policy may refine the filename within `output/`. After the decision and authorized actions are complete, retain a knowledge-root memo in `raw/derived/` as an excluded reference artifact rather than deleting it. Project memos stay under that project's retention policy.
+validated knowledge root’s `output/YYYY-MM-DD-feedback-<subject>.md`; a profile-body naming policy may refine the filename within `output/`. After writing it there, run `python3 ../../scripts/knowledge_index.py catalog` (resolved relative to this skill) so the output catalog lists it. After the decision and authorized actions are complete, retain a knowledge-root memo in `raw/derived/` as an excluded reference artifact rather than deleting it. Project memos stay under that project's retention policy.
 Report the path at completion.
 
 ```markdown
@@ -90,6 +104,9 @@ Report the path at completion.
 Scope: [version or date range the feedback covers]   Researched: [date]
 
 🟢/🟡/🔴 **Bottom line**: [verdict tied to the user's decision context]
+
+## Search plan and coverage
+[Planned angles, queries or locations, results and limitations.]
 
 ## Hard constraints
 - [Requirement / compatibility / gate] ([official source](url)) — or "none"
@@ -105,6 +122,9 @@ Scope: [version or date range the feedback covers]   Researched: [date]
 - Agreement: [experience most reports share] — [how many, which venues]
 - Disagreement X1: [question] — [venue or poster]: [position] [lived experience/opinion] ([link](url)); [venue or poster]: [position] ([link](url))
 - Gap: [what nobody reported, such as the user's exact setup] — [follow-up, or none and why]
+
+## Adversarial review
+[Reviewer, findings, what changed and unresolved limits.]
 
 ## Communities to watch
 - [Venue] — [why / what's there] (url)

@@ -1,6 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 
+USAGE="usage: verify-release.sh ARCHIVE KEYRING EXPECTED_FINGERPRINT"
+case "${1:-}" in -h|--help) echo "$USAGE"; exit 0 ;; esac
+[ "$#" -eq 3 ] || { echo "$USAGE" >&2; exit 2; }
+
 ARCHIVE="${1:?archive required}"
 KEYRING="${2:?keyring required}"
 EXPECTED_FINGERPRINT="${3:?expected signing fingerprint required}"

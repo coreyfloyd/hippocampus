@@ -79,6 +79,43 @@ installation. Repeating the install command updates the runtime and owned links.
 `--codex-home PATH` selects another home; `--codex PATH` selects the binary used
 for verification. Restart the Codex session after installing.
 
+### Rules guard
+
+Set-up, not the installer, registers the rules guard (`hooks/rules-guard.sh`): a
+PreToolUse hook that refuses an edit to a rules file the composer generated and
+names its source. In a rules file you own that holds a composed block, it refuses
+only an edit that changes the block (the text between the composer's block
+markers, which the next compose replaces) and names the block's sources; edits
+elsewhere in the file pass. It joins the rules plan for each installed tool, with the exact
+resulting file in the preview, and is written only on approval:
+
+```text
+~/.claude/settings.json       # PreToolUse on Edit|Write|MultiEdit|NotebookEdit
+${CODEX_HOME:-~/.codex}/
+├── hooks.json                # PreToolUse on apply_patch
+└── config.toml               # its trust hash
+```
+
+Re-running set-up finds it and proposes nothing. A plan row's `rules_guard: off`
+leaves it out. It points at `~/.local/share/hippocampus/current` when that exists,
+otherwise at the package set-up ran from.
+
+Codex runs a new hook only once its hash is trusted. Set-up writes that trust
+hash only on its own yes: it shows the user the exact hook command from the plan's
+`rules guard trust` row, asks whether to trust it, and passes
+`--approve-codex-hook-trust` to `apply` only on an explicit yes. Without that
+yes, set-up writes the hook but no trust, and Codex asks the user to review it in
+`/hooks`; re-running set-up offers the trust again. Only the exact command
+`bash <package>/hooks/rules-guard.sh` counts as the guard, so a user's own hook
+that merely names the script is never treated as installed or removed.
+
+Uninstalling either tool removes the guard entry set-up wrote, and for Codex its
+trust hash; other hooks stay. A guard whose package is gone exits 0 and blocks
+nothing.
+
+Known limit: the guard sees only file-edit tools. A shell command that writes a
+composed file (`sed -i`, a redirect) is not refused.
+
 ## Install from a checkout
 
 Start in a clean checkout's root. To obtain one:
@@ -88,16 +125,13 @@ git clone https://github.com/coreyfloyd/hippocampus.git
 cd hippocampus
 ```
 
-For Claude Code, install from that checkout:
+Install the versioned runtime from that checkout, then run the helper for each
+tool you use from the runtime, so `install.sh --verify` can check the result:
 
 ```bash
-python3 scripts/install-claude.py
-```
-
-For Codex:
-
-```bash
-python3 scripts/install-codex.py
+bash install.sh
+python3 ~/.local/share/hippocampus/current/scripts/install-claude.py   # Claude Code
+python3 ~/.local/share/hippocampus/current/scripts/install-codex.py    # Codex
 ```
 
 The Claude helper wraps the native plugin CLI from either tree. It removes only
@@ -173,6 +207,7 @@ These are every key in [INTERFACE.md section 2](../INTERFACE.md#2-configuration)
 | `carry_limit` | positive integer or `false` | Carry size above which checkpoint, pickup and lint report it; default 300, `false` turns it off. |
 | `prune_days` | positive integer | Transcript age in days for `stale_transcript` prune candidates; default 7, overridden by `PICKUP_PRUNE_DAYS`. |
 | `unattended` | object | Optional unattended-mode adapter: `state_module`, `completion_command`, and `completed_by`, described in interface section 6. Absent by default. |
+| `sweep` | object | Sweep settings ([sweep usage](sweep.md#configuration)), including `batch_size` (items one run offers for judgment; default 50) and `apply_limit` (items, lessons and knowledge together, one run applies; default 10). |
 | `slim_checkouts` | object | Maps a repository (`owner/name`) to its checkout on this machine, for the unattended slim. A repository not named is reported and waits. |
 
 Default shared storage sits outside both tools' data areas:
@@ -199,6 +234,18 @@ A minimal configuration retaining the default handoff location is:
 
 Create the configuration only if you want overrides; no file is needed for the
 defaults. Avoid putting shared storage inside a tool's uninstall area.
+
+### Knowledge lookup prompt reminder
+
+The prompt-submit hook both tools install also carries an optional lookup prompt
+reminder. It is off until set-up turns it on with your approval
+(`knowledge_setup.py plan|apply --lookup-prompt-reminder on`), which writes
+`Prompt reminder: on` in the knowledge profile's `## Knowledge lookup` section.
+When on, a prompt that looks for something already recorded (where is, is there
+already, did we already, find the note) gets a short reminder naming your session
+cache path from the profile and the `knowledge-lookup` skill; other prompts get
+nothing, and without a profile the hook adds nothing. Turn it off with
+`--lookup-prompt-reminder off`.
 
 ### Checklist profiles
 
@@ -232,8 +279,8 @@ claude plugin list
 
 Confirm `hippocampus@hippocampus` is enabled. Start a new interactive session in
 the installed tool and request `Use pickup to list what I can resume here`.
-Claude Code should expose `/hippocampus:pickup` and the other six names in the
-README's table. An empty candidate list is valid when no prior handoff exists.
+Claude Code should expose `/hippocampus:pickup` and the other `/hippocampus:`
+skills. An empty candidate list is valid when no prior handoff exists.
 
 For Codex, the installer has already verified seven trusted handlers through
 `hooks/list`. Start a new interactive Codex session and request `Use pickup to

@@ -1,6 +1,14 @@
 #!/bin/bash
 set -euo pipefail
 
+# Parse arguments before any check or write, so --help or a typo never installs.
+USAGE="usage: install.sh [--verify | --verify-runtime]"
+case "$#:${1:-}" in
+  0:|1:--verify|1:--verify-runtime) ;;
+  1:-h|1:--help) echo "$USAGE"; exit 0 ;;
+  *) echo "install.sh: unexpected arguments: $*" >&2; echo "$USAGE" >&2; exit 2 ;;
+esac
+
 if ! command -v python3 >/dev/null 2>&1; then
   echo "install.sh: python3 is required but was not found on PATH" >&2
   exit 1

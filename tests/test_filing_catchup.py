@@ -125,7 +125,6 @@ else:
         rows[0]['ask_delivery'] = 'requested'
     (tmp_path / 'decisions.json').write_text(json.dumps(rows))
     native = item_type in ('lesson', 'knowledge')
-    import durable_checkpoint
     for _ in range(2):
         assert run(tmp_path).returncode == int(native)
         out = report(tmp_path)
@@ -134,10 +133,6 @@ else:
         if native:
             assert out['items'][0]['status'] == 'pending'
             assert out['items'][0]['ask_status'] == 'filed'
-            with pytest.raises(ValueError):
-                durable_checkpoint.schedule_request('fixture', str(tmp_path), ['fixture-node'], [out])
-        else:
-            assert durable_checkpoint.schedule_request('fixture', str(tmp_path), ['fixture-node'], [out])
     assert all(p.read_bytes() == raw for p, raw in before.items())
     saved = report(tmp_path)['items'][0]
     assert saved['receipt'] == json.loads(script.with_suffix('.json').read_text())
@@ -353,9 +348,8 @@ def test_explicit_deferred_judgment_never_writes(tmp_path, status):
 @pytest.mark.parametrize('kind', ['lesson', 'knowledge'])
 @pytest.mark.parametrize('rule', ['R3', 'R4'])
 @pytest.mark.parametrize('mode', ['ok', 'lost'])
-def test_native_approval_retry_cannot_enable_until_capture(tmp_path, provider, kind, rule, mode):
+def test_native_approval_retry_stays_unready_until_capture(tmp_path, provider, kind, rule, mode):
     import record_write
-    import durable_checkpoint
     from test_durable_checkpoint import invoke, owned_ask_profile
     original = {**item('Capture this proposal'), 'type': kind, 'session_id': 'fixture',
                 'disposition': 'Await native capture', 'choices': ['approve', 'defer']}
@@ -380,16 +374,15 @@ def test_native_approval_retry_cannot_enable_until_capture(tmp_path, provider, k
         else:
             assert out['items'][0]['status'] == 'uncertain'
             assert 'ask_status' not in out['items'][0]
-        with pytest.raises(ValueError):
-            durable_checkpoint.schedule_request('fixture', str(tmp_path), ['fixture-node'], [out])
     assert len(json.loads((tmp_path / 'store.json').read_text())) == 1
     assert all(p.read_bytes() == raw for p, raw in before.items())
     live = tmp_path / 'durable'
     live.mkdir()
     row = {k: v for k, v in judgment.items() if k != 'identity'}
     row['index'] = 0
-    assert invoke(live, provider, items=[original], rows=[row], profile=owned_ask_profile).returncode == 1
-    assert json.loads((live / 'report.json').read_text())['unfiled'] == [original]
+    assert invoke(live, provider, items=[original], rows=[row], profile=owned_ask_profile).returncode == 0
+    durable_report = json.loads((live / 'report.json').read_text())
+    assert durable_report['errors'] == [] and durable_report['unfiled'] == [original]
     # Execute a fixture native capture, then pass its actual saved readback through
     # the existing native receipt route. Approval delivery alone never did this.
     capture = tmp_path / 'capture'
@@ -409,7 +402,7 @@ def test_native_approval_retry_cannot_enable_until_capture(tmp_path, provider, k
         path.write_text(json.dumps(checkpoint))
     assert run(tmp_path).returncode == 0
     assert report(tmp_path)['unfiled_before_cutoff'] == 0
-    assert durable_checkpoint.schedule_request('fixture', str(tmp_path), ['fixture-node'], [report(tmp_path)])
+    assert report(tmp_path)['ready_for_durable_filing']
 
 
 def settle(path, *items, lines=()):

@@ -93,6 +93,14 @@ then turns off. The first wake without new incoming work turns it off and writes
 no handoff. Only real work can require a checkpoint. Automatic activity never
 moves the activation deadline or replenishes the wake budget.
 
+**Scheduled durable pass**:
+A checkpoint with `durable` that a scheduler sends to a running interactive session, its
+prompt starting with `Scheduled durable checkpoint`. It is due only when the session has
+activity since its last pass: once the session has been quiet for 50 minutes (20 for Codex), or 4 hours
+after its last pass while the session was active within that time, aiming to reuse
+cached context without guaranteeing a cache hit. Its own turns are never activity. Unattended sessions get none.
+_Avoid_: FILE-4H pass
+
 **Wrap**:
 Finishing a session: running the checklist, which is the spine plus any checklist profile steps, and ending by writing and validating the handoff. Unlike a checkpoint, a wrap fails, and says why, when the handoff fails its validity check.
 _Avoid_: checkpoint
@@ -109,8 +117,11 @@ _Avoid_: configuration (shared settings are separate from checklist profiles)
 The existing `~/.config/hippocampus/profile.md` file that configures the knowledge root and knowledge workflows. Its format and free-form policy body are preserved. It is the one owner of policy: the auto-apply setting and the lesson routing. Checklist bindings stay in the checklist profile; runtime settings stay in the configuration.
 
 **Lesson routing**:
-The `## Lesson routing` section of the knowledge profile: where lessons go (it replaces the default routing table when present), memory policy, produced surfaces with their regeneration commands or automatic regeneration, `lesson-policy`, lesson pull-request repositories and command, and proposal destinations. Set-up moves a retired standalone routing file into it only with the user's approval.
+The `## Lesson routing` section of the knowledge profile: where lessons go (it replaces the default routing table when present), memory policy, produced surfaces with their regeneration commands or automatic regeneration, `lesson-policy`, lesson pull-request repositories and command, protected targets, and proposal destinations. Set-up moves a retired standalone routing file into it only with the user's approval.
 _Avoid_: routing file
+
+**Protected target**:
+A path the lesson routing's `lesson-protected-targets` list matches: absolute path globs whose `*`, `?` and `[...]` match within one path segment. A lesson whose target, or the source it traces to, matches one is never written or committed by auto-apply; its exact proposed change goes to one ask (outcome `asked`), and it stays carried until its owner applies the change through that repository's own authorization and a later assessment drops it. Use it for a repository whose commits need a separate authorization the package cannot give.
 
 **Automatic regeneration**:
 An optional declaration on a produced surface in the lesson routing, naming the step that already regenerates it (a hook, a sync job). slim-harness and improve-harness name that step in the review instead of asking about the surface or running a regeneration command; the surface's limits are still checked.
@@ -121,9 +132,35 @@ The three rules `harness.py edit` checks before applying a slim change: no new p
 **Knowledge root**:
 The configured root containing retained sources in `raw/`, research artifacts in `output/`, operating records in `docs/`, and a compiled `wiki/`.
 
+**Knowledge lookup**:
+A local-only read of the knowledge root, by the `knowledge-lookup` skill, for what is already recorded about a named reference. It walks the indexes down: the session cache, the master index to pick a topic, that topic's indexes to pick articles (the output catalog for reports), then the pages. Only as a fallback does it search the compiled wiki, operating records, research outputs, retained raw sources and the user's search additions, in that order and bounded. It reports a cited hit, a miss or an access error. It never searches the web, asks for a product decision or writes knowledge; research skills run it first and own any external research. A short reminder at session start and after compaction names it, and once set-up turns it on, so does a reminder on prompts that look for something already recorded.
+_Avoid_: knowledge search, vault search
+
+**User search additions**:
+Folders or Markdown index files inside the knowledge root that the user approved for the knowledge lookup, in search order, with an optional search-tool preference. They live in the knowledge profile's `## Knowledge lookup` section; set-up writes them only after the user approves the exact change.
+
 **Knowledge setup**:
 The required set-up of a knowledge root: `raw/`, `output/`, `docs/` and `wiki/`, the session cache `wiki/hot.md`, the operation and decision logs, and the two independent follow-up destinations (wiki maintenance and source-derived actions), recorded in a valid knowledge profile. A released profile with `wiki_enabled: false` still reads, but its knowledge setup is incomplete until the user approves the upgrade. Configuring only the checklist profile leaves it incomplete.
 _Avoid_: launch setup
+
+**Master index**:
+`wiki/_master-index.md`, the map of every wiki topic. Its topic lines are a generated block, rewritten on every write: one line per topic folder with its link, article count and hand-written description, or a `description needed` marker. Text outside the block is never changed.
+
+**Output catalog**:
+The generated list of research reports, `output/catalog.md` unless the knowledge profile's `output_catalog_file` names another path: reports waiting for absorb or a decision first, then absorbed or closed ones (status `absorbed`, `declined` or `superseded`), each with date, title, status and promotion target from its frontmatter. Rewritten on every write; edits to it are replaced.
+_Avoid_: report index
+
+**Session cache**:
+The knowledge root's recent-context file (`hot_file`, by default `wiki/hot.md`), read first by a session and by wiki operations. The package owns its shape: rewritten whole on each refresh, under 500 words, in four sections (last updated, key recent facts, recent changes, active threads), with dated history in the operation log.
+_Avoid_: hot cache
+
+**Knowledge refresh**:
+The checklist knowledge step's rewrite of the session cache and one operation log entry, done when the knowledge root changed during the session and no compile already wrote both after the last change. `checklist.py knowledge-refresh` says whether it is needed.
+_Avoid_: hot refresh
+
+**Wiki check**:
+`scripts/wiki_check.py`, the read-only first step of `wiki-audit`: a JSON report of the wiki's links, names, orphans, index completeness, session cache size and frontmatter. It reports; the audit judges each finding against local policy, and repair is a separate step. A run that finds no wiki article fails.
+_Avoid_: wiki lint, linter
 
 **Slot**:
 A named spine step that a checklist profile binds to a command. Only `persist` is a slot. Record is a package step that calls per-kind record writes. The ask binding is configurable but is not a spine step. A binding names the session-item types it consumes, including carried open loops of those types. An unbound slot carries its items forward in the handoff.
@@ -183,6 +220,18 @@ _Avoid_: filing switch, auto-file
 An unattended-safe pass over the handoffs in one scope: a directory together with every worktree of its repository, or every handoff on the machine. For each abandoned session in scope it applies the filing rules to the handoff's items, removes the session's clean, merged worktrees, archives the handoff once nothing in it is left unhandled, and writes a sweep report. With the auto-apply setting on, in act mode, it applies the session's carried lessons and knowledge by a wrap's rules. A sweep never acts on a session that is still open.
 _Avoid_: cleanup, reconcile, prune (prune is pickup's move of dead handoffs into the archive)
 
+**Sweep batch**:
+The items one sweep run offers for judgment: the oldest unjudged items of abandoned sessions, at most `sweep.batch_size` of them, default 50. An item left out keeps its handoff for a later run.
+_Avoid_: chunk, page
+
+**Re-offer record**:
+The file beside the sweep reports that keeps each judged item's decision by item identity. A judged item is never offered for judgment again; later runs plan its recorded decision until its handoff is archived. Only act mode writes it.
+_Avoid_: cursor, checkpoint (a checkpoint is a session's handoff write)
+
+**Apply limit**:
+`sweep.apply_limit`, default 10: the most items, lessons and knowledge together, one sweep run applies with the auto-apply setting on. Items beyond it stay carried, are reported, and a later run applies them.
+_Avoid_: cap, quota
+
 **Filing rules**:
 The fixed, ordered table that decides what each carried item becomes: dropped with a reason, a comment on the ticket it names, an ask, a lesson or knowledge item for its native step, a document change, a decision record, agent decision log entry or change log entry, or a new ticket. A wrap and a sweep apply the same rules.
 _Avoid_: disposition (an open loop's own instruction), triage
@@ -232,6 +281,10 @@ _Avoid_: stuck file, blocked file
 **Always-loaded rules file**:
 A user-level rules file, a file it imports, a repository's instruction file (`CLAUDE.md` or `AGENTS.md`), or a source composed into one of them. An applied lesson for one also raises an ask.
 
+**Rules guard**:
+A PreToolUse hook, in Claude Code and Codex, that refuses a file edit to a composer-owned rules file (one whose first line is the composer's ownership header) and names the source to edit instead. In a user-owned file holding a composed block, it refuses only an edit that changes the block, markers included, and names the block's sources; the rest of the file is the user's. Set-up registers it for each installed tool on approval of its rules plan.
+_Avoid_: rules lock, edit blocker
+
 **Abandoned session**:
 An interactive session idle for longer than the configured threshold that no open-session check reports as open. Only an abandoned session's handoff is swept.
 _Avoid_: dead session, stale session
@@ -270,8 +323,8 @@ latest required loaded sessions. Preambles and prose-only sections stay loaded;
 each removal awaits its own chief-owned ask and the user's answer before merge.
 
 **Catch-up pass**:
-A one-time per-node filing of carried handoff items strictly older than a fixed
-cutoff, before periodic durable filing starts. It preserves source handoffs,
+An optional per-node filing of carried handoff items strictly older than a fixed
+cutoff, for draining an old backlog; periodic durable filing does not require it. It preserves source handoffs,
 deduplicates by producing session, time and text, and reports each destination
 with its receipt. An item the settled-identity store already settles, read as the
 carry step reads it, is reported as already settled, never filed or counted as
@@ -291,3 +344,16 @@ stay an error. A commitment files only as a comment on its ticket anchor; withou
 one it stays unfiled. A recount with any unfiled item or
 inventory error blocks cutover. Every node must provide its own successful report
 for the same cutoff.
+
+## Search plan
+
+The researcher's written question, decision context, and angles to search before
+searching. It always includes vendor plugin catalogs, the user's past decisions,
+what is already installed, and user complaints. Coverage records show what each
+search found or why an angle could not be checked.
+
+## Adversarial review
+
+One separate agent's challenge to a research draft's framing, fit to the user's
+work, search coverage, use of past decisions, and decisive claims. The researcher
+records the findings and what changed; it is not a vote among agents.

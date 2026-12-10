@@ -25,11 +25,15 @@ The audit is opt-in; it never runs merely because a wiki changed.
 
 ## Procedure
 
-### 1. Scope
+### 1. Structure check
 
-Read the configured session cache and recent operation history. Count articles under canonical `wiki/`, excluding `_index.md` and `_master-index.md`. State the count and the directories in scope before starting.
+Run `python3 ../../scripts/wiki_check.py` (resolved relative to this skill). It reads the configured knowledge root, writes nothing and prints a JSON report: links (`missing` with a `near_miss` hint, `stale_path`, `ambiguous`, `outside_root`), names, orphans, index completeness (`not_in_index` carries `reachable_via` when a hub the index links reaches the article), the session cache against its cap, and missing or unparseable frontmatter. Exit 1 with `scanned zero wiki articles` is a failed audit: report it and stop. Judge each finding against the wiki's local policy (a missing link may be an allowed forward link; whether `reachable_via` satisfies the index is local policy) and use the report's counts in the scope and structural sections.
 
-### 2. Missing-page lint
+### 2. Scope
+
+Read the configured session cache and recent operation history. State the article count and the directories in scope before starting.
+
+### 3. Missing-page lint
 
 Apply the local mode and coverage policy first. Unless it overrides the threshold, find terms mentioned in at least three distinct articles that lack a page. Normalize existing page names, ignore links and code, and distinguish:
 
@@ -40,33 +44,34 @@ Apply the local mode and coverage policy first. Unless it overrides the threshol
 
 Do not create any candidate page.
 
-### 3. Collision and hub checks
+### 4. Collision and hub checks
 
 Use local collision/hub thresholds when supplied; defaults are three distinct source articles for section fan-in and five inbound links for hub checks. Inspect sections meeting that fan-in threshold. A coherent section with that level of fan-in is a split candidate. For pages meeting the hub threshold, sample inbound contexts and report whether they cohere with the page's stated domain. A long page alone is not a split signal; length matters only when it combines with high, section-targeted fan-in.
 
-### 4. Structural health
+### 5. Structural health
 
-Report:
+Report, besides the judged structure-check findings:
 
 - topic folders with a single ordinary article;
-- orphan articles, broken and forward wikilinks, and raw-file wikilinks;
+- raw-file wikilinks;
 - articles over 200 lines without `length_justified:`;
-- compiled articles missing `topic:` or `sources:` frontmatter;
+- compiled articles missing the fields local policy requires;
 - bare mentions of existing pages that should be inline wikilinks;
 - unannotated trailing link-dump sections;
-- session cache (`hot_file`) over its word cap, and bullets carried past the staleness threshold.
+- session cache (`hot_file`) missing one of the contract's four sections;
+- a stale master index block or output catalog: run `python3 ../../scripts/knowledge_index.py all --check` (resolved relative to this skill), which writes nothing, and report each file it names `stale`.
 
-For the session-cache check, read the word cap and staleness threshold from the local policy body (which may itself delegate wiki rules to a file within the root); report the cache's word count against the cap and count bullets older than the threshold. When no cap is declared, report the cache word count as an observation, not a failure. The audit surfaces cache bloat; it does not cull — culling is the authorized writer's session-end step.
+For the session-cache check, apply the contract's session cache rule: report the structure check's word count against its cap and name any missing section among `Last updated`, `Key recent facts`, `Recent changes` and `Active threads`. The audit surfaces the problem; it does not rewrite the cache, which is the next compile's or wrap's job.
 
 Respect local policy for folder taxonomy, entity placement, naming, and atomicity calibration. If none exists, classify these as observations rather than compliance failures.
 
-### 5. Sources, tensions, and gaps
+### 6. Sources, tensions, and gaps
 
 For `raw/research/` and `raw/archive/`, report sources not referenced from wiki `sources:` metadata, excluding derived material and bookmarks. Sample within-folder clusters and hub neighbors for direct contradictions, scope tensions, and term drift. Aggregate existing `## Tensions` and `## Gaps` sections, then identify dependency, source-implied, and structural gaps.
 
 Apply local source-library locations and coverage expectations, including retained meeting transcripts. Document sampling coverage. Do not claim the semantic checks are exhaustive unless every applicable article was evaluated.
 
-### 6. Report
+### 7. Report
 
 Write `output/YYYY-MM-DD-wiki-audit.md` with:
 

@@ -49,6 +49,12 @@ raised or presented, and suppresses repeats until a newer handoff or transcript
 write. Watch-only proposes asks without recording them as raised. Never read
 ask answers or interpret them as permission to wrap or close a session.
 
+Judge only items with `offered: true`. The inspect output's `batch` names the
+sweep batch: at most `batch_size` of the oldest items not yet judged. Items with
+`judged: true` were judged by an earlier act run; the command plans their
+recorded decision, so give them no decision. Items left out stay for a later run
+and the report counts them as `items_left`.
+
 Before choosing filing rules for an abandoned session, check each item's
 `identity_occurrences`, the number of copies of its identity in that handoff.
 A value greater than one is ambiguous: skip filing judgments
@@ -69,6 +75,8 @@ R1 only with evidence from a successful read. With the auto-apply setting off, k
 items, apply nothing, and keep their source handoffs. Native proposals do not
 become an ask receipt that consumes their source items. With it on, act mode
 applies them; see [Apply lessons and knowledge](#apply-lessons-and-knowledge).
+At most the configured apply limit of items, lessons and knowledge together, is applied per run; the rest stay
+carried with `apply_limited: true` and a later run applies them.
 For an untyped legacy item going to a native step under R4, set `destination` to
 `"lessons"` or `"knowledge"`. That choice supplies its type for validation;
 the original item and identity stay unchanged. Other rules need no added type.
@@ -182,8 +190,9 @@ asks after a slot, worktree or open-session check: perform only new `intent`
 entries, then
 complete the **same run** again. Stop when `phase` is `completed`. Failed,
 uncertain, unbound, ambiguous, read-failed and undecided items are retained.
-Report those outcomes, parse errors, actual archives/removals and tripwire
-excess items. Never describe proposals as executed work. A run with nothing
+Report those outcomes, parse errors, actual archives/removals, tripwire
+excess items, and the report's `batch`: batch size, items left and whether the
+apply limit was reached. Never describe proposals as executed work. A run with nothing
 to do still writes a report. Scheduling belongs to the user; scheduled act
 runs must invoke this skill through an agent driver (see
 [usage](../../docs/sweep.md)).
@@ -285,7 +294,10 @@ assessment each run: give its row `answer` exactly as the ask binding has it, ev
 run; `complete` decides whether it hands off. A `skill_creator` on its result row is
 the proposal to hand to the skill creator; a row marked `skill_creator_waiting` is
 reported waiting for the skill. Once the skill is written, give its next row `skip`
-naming the written skill.
+naming the written skill. A lesson for a protected target (the lesson routing's
+`lesson-protected-targets`) gets the ordinary apply row; `complete` writes nothing for
+it, raises one ask with the exact change and keeps it carried; once the change is in
+the file, give its next row `skip`.
 
 For `apply_knowledge`, follow knowledge-capture's Auto-apply section for the item
 before calling `complete`, and return its row without `index`. Do not run
@@ -327,16 +339,15 @@ Undo leaves this run's applied lessons and captures in place: it prints them as
 `applied_left_in_place`, with no reversal work, and never lists `already_settled` items. Present them with each commit;
 a lesson commit is reverted through the repository's normal delivery, never by the sweep.
 
-## One-time catch-up
+## Catch-up
 
-Before enabling periodic durable filing, use the shared per-node
+To drain an old backlog of carried items, use the shared per-node
 [catch-up command](../../docs/filing-catchup.md)
-for both Claude Code and Codex. Inspect the explicitly supplied store first,
+for both Claude Code and Codex; enabling periodic durable filing does not require it. Inspect the explicitly supplied store first,
 supply identity-bound filing judgments, then run and retain each dated report.
 Do not use ordinary sweep abandonment or worktree removal for this pass.
 Items needing approval go to the configured durable ask owner with complete
 proposals. A writer must return a real identity/destination receipt; asks also
-confirm the saved owner. Keep source handoffs and the old filing path until every
-expected node has a successful recount for the same cutoff. The command never
-enables a job. Real cross-node filing and schedule enablement require their
+confirm the saved owner. Keep source handoffs untouched. The command never
+enables a job. Real cross-node filing requires its
 separate coordinated proof; fixture verification does not satisfy that proof.

@@ -40,13 +40,36 @@ The wiki maintains three kinds of Markdown index so an agent (or you) can find t
 right article without scanning every file. This keeps context small and searches
 fast as the wiki grows:
 
-- `wiki/hot.md` — the recent-context entry point. Lists the latest and most
-  active content, so a session starts from what changed instead of the whole wiki.
+- `wiki/hot.md` — the recent-context entry point, so a session starts from what
+  changed instead of the whole wiki. It is rewritten whole on each refresh, under
+  500 words, in four sections: last updated, key recent facts, recent changes and
+  active threads (waiting work). Dated history goes to the operation log
+  ([session cache rule](../contracts/karpathy-wiki.md#session-cache)).
 - `wiki/<topic>/_index.md` — one per topic folder, listing that topic's articles.
-- `wiki/_master-index.md` — the top-level map of every topic.
+- `wiki/_master-index.md` — the top-level map of every topic. Its topic lines
+  are a generated block: one line per topic folder with its link, article count
+  and description. Write a topic's description after the ` — ` on its line; a
+  new topic shows `description needed` until you do. Text outside the block is
+  yours and never changes. The block ends with an "Outside the wiki" line that
+  links the output catalog.
 
-The skills update these indexes automatically as articles are created or changed,
-so the fast-search entry points stay current without manual upkeep.
+Outside the wiki, `output/catalog.md` (the profile's optional
+`output_catalog_file`) lists every report: those waiting for absorb or a
+decision first, then absorbed ones, with date, title, status and promotion
+target from each report's frontmatter (`title`, `created`, `status`,
+`promotable_to`), falling back to its first heading and its file name. A status
+of `absorbed`, `declined` or `superseded` lists a report as done; any other
+status, or none, lists it as waiting. Hidden and `_`-prefixed paths and README,
+AGENTS and CLAUDE files are not reports. Article counts include only files
+directly in a topic folder. The first time the block is added to a hand-written
+master index, each topic's description is taken from an existing line that
+links its `_index.md`.
+
+`scripts/knowledge_index.py all` regenerates both, and `all --check` reports a
+stale one without writing. The skills that write the wiki or `output/` run it
+when they finish, and set-up offers a commit-time Git hook that runs it when the
+knowledge root is a Git repository, so writes made outside the skills are caught
+too. Nothing runs on a timer.
 
 ### Audit Tracking
 
@@ -62,14 +85,28 @@ The installer validates this structure but does not create it.
 
 ```text
 question
+  -> knowledge-lookup (local files only; a hit is cited, a miss names what was searched)
   -> quick-research or dev-research
   -> cited answer in the conversation
 ```
+
+The knowledge lookup reads the session cache, then the master index, the topic
+indexes and the pages they name (the output catalog for reports). Only as a
+fallback does it search `wiki/`, `docs/`, `output/`, `raw/` and your search
+additions, and it never searches the web. Session start and compaction remind each session to use it.
 
 Inline research does not automatically create a notebook, file, or knowledge
 capture task.
 
 ### Durable research and distribution
+
+Quick, developer, feature, feedback and deep research write a search plan
+before searching: vendor plugin catalogs, past decisions, installed capabilities
+and user complaints, with coverage or explicit gaps. Deep, feature and feedback
+research then use one separate adversarial reviewer to challenge the question,
+its fit to your work, search coverage, past-decision scope and decisive claims.
+Their reports record the findings and what changed; quick and developer
+research have no separate reviewer.
 
 All research skills assess source dates, applicable versions and supersession before synthesis.
 They retain useful older evidence, identify claims replaced by newer evidence and seek better
@@ -233,6 +270,9 @@ and execution routes under the same approval and receipt rules; see the
 Choose a coherent subset of primary sources and authorize its compilation.
 `wiki-compile` creates or updates articles, indexes and source dispositions.
 An optional `wiki-audit` then writes a ranked report without changing the wiki.
+It starts with a read-only JSON structure check for links, names, orphans, index
+completeness, session cache size and frontmatter, then judges findings against
+your wiki policy.
 This direct route needs no generated meeting record or research artifact.
 
 Compilation is never a sweep of every uncompiled file in `raw/`. It reads the

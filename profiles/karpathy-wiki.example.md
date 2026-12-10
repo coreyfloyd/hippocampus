@@ -8,6 +8,8 @@ wiki_followup_destination: "Describe the backlog or task route for knowledge-bas
 artifact_followup_destination: "Describe the task system and routing rules for source-derived actions, including meeting actions and research follow-ups."
 # The wiki is part of the required knowledge setup. A released profile with
 # wiki_enabled: false still reads; set-up offers its upgrade and never writes that line.
+# Optional output catalog location, relative to the knowledge root (default output/catalog.md).
+# output_catalog_file: output/catalog.md
 # Optional meeting inputs; each can independently be disabled. Use unquoted values.
 # meeting_transcript_source: Connected meeting provider or supplied transcript
 # meeting_event_source: Connected calendar provider
@@ -63,7 +65,9 @@ consult before accepting reduced coverage. Skills that read the profile read thi
 free-form local policy body after the validated YAML frontmatter. The required frontmatter fields configure the root, operation log, decision
 log, session cache and the two independent destinations: wiki maintenance and
 source-derived actions. Use this body to define local entry
-formats, optional knowledge search locations/rules and routing distinctions.
+formats and routing distinctions. Your own extra search locations for
+`knowledge-lookup` go in an optional `## Knowledge lookup` section, which set-up
+writes with your approval.
 
 Meeting filing destinations may be overridden in this free-form local policy body,
 without changing the three meeting input fields. For example: "Stage imported

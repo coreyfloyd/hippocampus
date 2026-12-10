@@ -19,7 +19,7 @@ Use when supplied evidence can answer the question. Add it to NotebookLM, inspec
 
 ### Improve evidence
 
-Use when a supplied source, collection, notebook, or target cannot support the question. Identify the unanswered claim or missing perspective, discover the smallest useful additional evidence set, and add it before analysis. Read the [evidence-improvement procedure](references/improve-evidence.md) for NotebookLM discovery and source categorization.
+Use when a supplied source, collection, notebook, or target cannot support the question. Identify the unanswered claim or missing perspective, discover the smallest useful additional evidence set, and add it before analysis. Before external discovery, run `knowledge-lookup` for the question's named references, or reuse its result when this task already ran it for the same question; this skill owns the external research that follows. Read the [evidence-improvement procedure](references/improve-evidence.md) for NotebookLM discovery and source categorization.
 
 ### Update an existing target
 
@@ -33,7 +33,7 @@ For supplied audio or video, invoke `transcribe` to choose the input route. Pref
 
 ## Research artifact
 
-Before synthesis, apply [source currency](references/source-currency.md) to supplied, retained and newly discovered evidence. Preserve useful older material, exclude claims actually superseded, and improve evidence where needed.
+Before synthesis, apply [source currency](references/source-currency.md) to supplied, retained and newly discovered evidence. Preserve useful older material, exclude claims actually superseded, and improve evidence where needed. Before recommending, check [the recommendation's grounds](references/recommendation-grounds.md): quote any prior user decision cited as a reason with its source and check its scope, and cite the user's rule for adopting external tools before any port, install or build recommendation, report installed capabilities that overlap with each recommendation, and weigh each tool by what it would give the user before an adopt or decline verdict, including a verdict reused from an earlier report.
 
 Write one durable output using [the shared research artifact contract](../absorb/references/artifact-contract.md), which defines the artifact's sections. If evidence was improved, record every added source and the precise gap it closed. Compare the sources with each other in the contract's Agreement, Disagreement and Gaps section, every dissenting source included, and let each absorption item name the side it takes. Preserve the contract's Insights & Highlights: useful specifics, interpretations and their selection should remain visible in the artifact, not only in a chat summary. Link proposed uses to existing absorption items; a thing to try is not automatically an Action.
 
@@ -41,7 +41,7 @@ Before writing How to Absorb, apply the contract's evidence-sufficiency check: w
 
 When the current runtime is blocked from a channel the evidence needs (a community forum, a login-walled site), first ask whether the **content** is reachable elsewhere rather than whether the channel is. A post on a blocked platform is often the author syndicating something they published on their own site, newsletter, or blog; search by title and author before treating the channel as the blocker, because a first-party copy beats both an alternate route and a third-party summary. Only when the content exists nowhere else, check the profile's local policy for a blocked-channel route — an alternate retrieval path, such as delegating the read to a compatible runtime that has access — before accepting reduced coverage. Record the channel, the route taken or skipped, and why in the artifact's Evidence Record.
 
-At completion, report the artifact path and its proposed plan. The caller may then invoke `absorb`; do not invoke it automatically or treat the artifact as raw wiki input.
+After writing the artifact, run `python3 ../../scripts/knowledge_index.py catalog` (resolved relative to this skill) so the output catalog lists it. At completion, report the artifact path and its proposed plan. The caller may then invoke `absorb`; do not invoke it automatically or treat the artifact as raw wiki input.
 
 
 ## Custom proposal classes

@@ -13,8 +13,14 @@ routes, then submits continuation JSON on stdin. The writer restores retained
 items, validates before external writes, looks up record and ask identities,
 and settles acknowledged items. Decision records require user authorship,
 explicit approval and its source, and file through the decisions record write. A lesson/knowledge
-ask stays carried until native capture/application succeeds. Exit 1 means unfiled
-items or errors; the report and handoff retain them for retry. No session is ended,
+ask stays carried until native capture/application succeeds. Exit 0 means every
+requested row succeeded, including already-settled rows. Omitted items and items
+awaiting native capture or unattended approval may remain carried. Pending asks
+count only with an identity-matching receipt acknowledging their owner.
+Exit 1 means an error or an unsuccessful requested row, including failed,
+uncertain, read-failed, unbound or unresolved filing and Scheduled report failures.
+A pending record writer's scope question remains unsuccessful even when its ask
+was delivered. The report and handoff retain unfiled items for retry. No session is ended,
 worktree removed or timer armed by checkpoint.
 
 For ask-bound rows only, `status: pending` plus `ask_delivery: requested`
@@ -55,11 +61,15 @@ Explicit periodic enablement uses:
 
 ```bash
 python3 scripts/lib/durable_checkpoint.py --session-id <running-session> \
-  --cwd <subject> --required-node <node> --catchup-report <node-report.json> \
-  --adapter '<configured-scheduler-adapter-command>'
+  --cwd <subject> --adapter '<configured-scheduler-adapter-command>'
 ```
 
-Each catch-up report lists under `already_settled` the identities that have a receipt in
+Enablement needs no catch-up report: the request goes straight to the scheduler
+adapter, whose own checks decide. Enablement is never an install, test or
+checkpoint side effect.
+
+The optional [catch-up pass](docs/filing-catchup.md) drains an old backlog of carried
+items; it is not a prerequisite. Each catch-up report lists under `already_settled` the identities that have a receipt in
 the settled-identity store, read from `HANDOFF_LEDGER_DIR`, else from the parent of the
 catch-up's `--store`, settled by the carry step's rule (`handoff.settlement_key`) and
 re-read before each write; it never files or counts them as unfiled. A line the carry step
@@ -85,29 +95,47 @@ item may be dropped with a reason, which writes a `dropped` settlement receipt t
 must then hold; any other type is filed, never dropped. A commitment files only as a comment
 on its ticket anchor, under no other rule or binding; without one it stays pending with its reason.
 
-Repeat required-node and catchup-report for all participating nodes. Enablement
-refuses missing nodes, different cutoffs, inventory errors, non-run reports or
-remaining old items. A refusal is one error naming every blocking required node and
-its condition, and any report from a node outside the required set; a node with a
-ready report is not named. Supply current per-node recount reports; an older successful
-report is not evidence of a current recount. Enablement is never an install,
-test or checkpoint side effect.
-
 The scheduler adapter receives `operation: ensure_job`, `kind: durable_checkpoint`,
 `job_key: FILE-4H:<session>`, `target_session`, `working_directory`,
-`interval_seconds: 14400`, `checkpoint_option: durable`, `report_surface: Scheduled`
-and catch-up reports. It idempotently registers one job per session and returns
+`interval_seconds: 14400`, `checkpoint_option: durable` and `report_surface: Scheduled`.
+It idempotently registers one job per session and returns
 `status: saved` with a receipt naming the exact `job_key` and Scheduled
 `destination`. It dispatches to the existing running interactive session, which
-runs the skill with durable selected at every checkpoint and every four hours.
+runs the skill with durable selected, only when `durable-due` answers that a pass is due.
 It serializes passes per session; a scheduler worker never writes a handoff as
 if it were that session. The scheduler owns dispatch, failure visibility and job
 lifetime. The package installs no launchd job or background timer.
 
 A configured external adapter and real running session must separately prove
-Scheduled visibility, four-hour dispatch, catch-up readiness and continued session
+Scheduled visibility, dispatch on the `durable-due` answer and continued session
 operation before live enablement. Fixtures do not establish these live proofs.
 Keep the previous filing path until the real durable checkpoint proof passes.
+
+#### When a scheduled pass is due
+
+The scheduler checks each enrolled session on its own tick (every five minutes keeps an
+idle pass intended to reuse the provider's prompt cache) by running, from the install path:
+
+```bash
+python3 scripts/lib/handoff.py durable-due --session-id ID --harness claude|codex \
+  --enrolled TIME [--last-pass TIME] [--idle-minutes M] [--active-hours 4]
+```
+
+It prints `{"due": "idle"|"active"|null, "excluded": "unattended"|null, "last_activity_at": TIME|null}`
+and the scheduler sends a pass only when `due` is not null. Times are ISO times with a
+timezone. Activity is the newest entry in the session's transcript outside pass and timer
+turns: a turn whose prompt starts with `Scheduled durable checkpoint` (also inside one
+`<hc …>` relay wrapper), `Keep-warm wake:` or `Timed checkpoint:` lasts until the next
+other prompt. So the scheduler's prompt must start with `Scheduled durable checkpoint`.
+A pass is due only with activity after the later of `--enrolled` and `--last-pass`:
+`idle` once the session has been quiet for `--idle-minutes` (default 50 for Claude Code and 20 for Codex); `active` once
+`--active-hours` have passed since then while the session was active within
+`--idle-minutes`. These thresholds aim to reuse cached context, but retention, prefix matching and scheduler delays can still produce a cold first request. A session with nothing new gets no pass.
+An unattended session answers `excluded: "unattended"` and is never enrolled. A transcript
+that cannot be found or read prints `due: null` with an `error` and exits 1: report it,
+never send. A malformed time exits 2. Claude Code and Codex transcripts are both read; the
+command is the same. In durable mode the pre-compaction save is unchanged: it writes the
+handoff and files nothing; scheduled passes do the filing.
 
 Paths below are relative to the repository root. An adapter locates the package by the
 directory it installs it into, never by importing it: every entry point is a command.
@@ -154,6 +182,7 @@ an empty configuration.
 | `carry_limit` | positive integer or `false` | The carry limit: checkpoint, pickup and lint report a carry size above it. `false` turns the report off; absent or null means 300. |
 | `prune_days` | positive integer | Age in days at which a handoff becomes a `stale_transcript` prune candidate. Shared by Claude and Codex; `PICKUP_PRUNE_DAYS` overrides it. Default: 7. |
 | `unattended` | object | Optional unattended mode, section 6. |
+| `sweep` | object | Sweep settings, including `batch_size` (positive integer, default 50: items one run offers for judgment) and `apply_limit` (non-negative integer, default 10: lessons one run applies); every key is in [sweep usage](docs/sweep.md#configuration). |
 | `slim_checkouts` | object | Maps a repository (`owner/name`) to its checkout on this machine, for the unattended slim. The step reads the checkout's remote and matches the lesson routing's produced surfaces through it, and never changes it. |
 
 `python3 scripts/lib/handoff.py config-get <key>` follows the executable contract
@@ -214,6 +243,44 @@ that is not `ready`; otherwise it creates only the missing directories and empty
 validates the candidate profile, and writes it atomically, keeping every other line and
 the body. A failed validation removes what it created and leaves the profile unchanged.
 
+### Master index and output catalog
+
+`python3 scripts/knowledge_index.py index|catalog|all [--check] [--stage] [--profile P]`
+regenerates, for the configured knowledge profile, the generated topic block in
+`wiki/_master-index.md` (`index`; skipped when the wiki is not enabled), the output catalog
+at the profile's `output_catalog_file` (default `output/catalog.md`) (`catalog`), or both
+(`all`). It prints one line per file: `updated`, `current` or, with `--check`, `stale`.
+A file whose content would not change is not rewritten. `--check` writes nothing and exits
+1 when a file is stale. `--stage` runs `git add` on the files it changed. Text outside the
+block's markers is kept byte for byte; a broken marker pair exits 1 with nothing written. On
+the first run, a topic's description is seeded from a line outside the block that links its
+`_index.md`. A catalog report with status `absorbed`, `declined` or `superseded` is done; hidden
+or `_`-prefixed paths and README, AGENTS and CLAUDE files are skipped. `--stage` leaves a file
+the repository ignores unstaged.
+`hook plan` prints `status` (`not-a-repository`, `installed` or `proposed`), `hook_path`,
+`hook_content`, `chain_path` (where an existing pre-commit hook moves, to run after the
+new one) and `approval_fingerprint`, and writes nothing. `hook apply --approval-fingerprint F`
+refuses (exit 1) a changed plan; otherwise it installs exactly the previewed hook. An
+installed hook makes `apply` a no-op.
+
+### Wiki check
+
+`python3 scripts/wiki_check.py` checks the configured wiki read-only and prints a JSON
+report: `scanned` counts; `links` from wiki pages, each with `source`, `line` and `target`,
+sorted into `missing` (with up to three `near_miss` wiki pages), `stale_path` (a path link that
+resolves only by basename, with `resolves_to`), `ambiguous` (with `candidates`) and
+`outside_root` (`file:`, absolute and escaping Markdown links); `names`
+(`duplicate_basenames` in the wiki except index and agent-instruction files,
+`alias_collisions`, `normalization_collisions`); `orphans` (articles no note links);
+`index` (`topics_without_index`, `topics_missing_from_master`, `missing_entries` from index
+files, `not_in_index` with `reachable_via`); `session_cache` (`words` against a `cap` of 500);
+and `frontmatter` (`missing`, `unparseable`). Links in code are skipped, `\|` in tables is
+unescaped and percent-encoding is decoded before splitting. Names compare in NFC form,
+case-folded. Resolution tries the path from the root, the path relative to the page, a unique
+path suffix, then the basename; among several candidates it drops `raw/` and the editor's
+ignored folders, then prefers a single wiki page. A run that finds no wiki article exits 1 with
+`error`.
+
 ### Policy in the knowledge profile
 
 The knowledge profile (`${XDG_CONFIG_HOME:-~/.config}/hippocampus/profile.md`) is the one
@@ -223,7 +290,7 @@ configuration owns runtime, state and checkpoint settings.
 | Where | Meaning |
 |---|---|
 | `auto_apply` (frontmatter) | The auto-apply setting, `true` or `false`; absent is false, and any other value is an error. On, a wrap, and a sweep in act mode, apply the lessons they recommend and the wiki captures and retained sources and outputs under the knowledge root. `lesson-policy: propose` still carries lessons, and a fact about the user still needs the user's answer. |
-| `## Lesson routing` (body) | The lesson routing: destination table, `memory-policy`, `lesson-policy`, `lesson-pull-requests`, `lesson-pull-request-command`, the Produced surfaces block and proposal destinations, in the forms improve-harness documents. Present, it replaces the default routing table; no default route is merged into it. Absent, the defaults apply. It ends at the next level-one or level-two heading outside a fenced block; its own headings start at level three. Relative paths resolve from the profile's directory. A heading outside it that reads as Lesson routing without being exactly `## Lesson routing` (another case, spacing or level, or a punctuated suffix such as `(mine)`) is an error, not an absent section; a heading that continues with another word, such as `Lesson routing history`, is ordinary text. `auto_apply` is read only as an unindented frontmatter field; an indented one is an error. A fence opens with at most three leading spaces; four or more is indented code. |
+| `## Lesson routing` (body) | The lesson routing: destination table, `memory-policy`, `lesson-policy`, `lesson-pull-requests`, `lesson-pull-request-command`, `lesson-protected-targets` (`- /absolute/path/glob` list lines, in the same list form as `lesson-pull-requests`; `*`, `?` and `[...]` match within one path segment; a relative entry is an error), the Produced surfaces block and proposal destinations, in the forms improve-harness documents. Present, it replaces the default routing table; no default route is merged into it. Absent, the defaults apply. It ends at the next level-one or level-two heading outside a fenced block; its own headings start at level three. Relative paths resolve from the profile's directory. A heading outside it that reads as Lesson routing without being exactly `## Lesson routing` (another case, spacing or level, or a punctuated suffix such as `(mine)`) is an error, not an absent section; a heading that continues with another word, such as `Lesson routing history`, is ordinary text. `auto_apply` is read only as an unindented frontmatter field; an indented one is an error. A fence opens with at most three leading spaces; four or more is indented code. |
 
 A standalone `hippocampus/routing.md`, `HIPPOCAMPUS_ROUTING`, and `auto_apply_lessons` in
 this configuration are retired owners. No reader reads them; while one remains, what it
@@ -272,6 +339,7 @@ returned, so a broken hook never blocks a session.
 | `keep-warm-job --session-id ID --activation A --wake N --job-id J` | Register a native one-shot job only for the current activation and wake; stale registration returns CronDelete instructions. |
 | `keep-warm-job-deleted --session-id ID (--job-id J or --record HASH)` | Acknowledge successful native deletion; forget only the matching job id or exact malformed-record snapshot. |
 | `keep-warm-wait PATH` | Internal Codex worker; schedule and worker locks serialize cancellation, replacement and delivery. |
+| `durable-due --session-id ID --harness claude\|codex --enrolled TIME [--last-pass TIME] [--idle-minutes M] [--active-hours H]` | Whether a scheduled durable pass is due now ([when a scheduled pass is due](#when-a-scheduled-pass-is-due)). |
 | `post-compact`, `pre-compact`, `context-guard`, `ledger-record`, `guard-decide` | Hook decisions, section 5. |
 
 `scripts/lib/handoff.sh` is a sourceable shell library over the same commands:
@@ -452,13 +520,13 @@ command and exits 0. An adapter registers each in its tool's own format.
 |---|---|---|
 | Session start | `scripts/post-compact-restore.sh` | `handoff.py post-compact` |
 | Before compaction | `scripts/pre-compact.sh` | `handoff.py pre-compact` |
-| Prompt submit | `scripts/context-guard.sh` | `handoff.py context-guard` |
+| Prompt submit (context guard and lookup prompt reminder) | `scripts/context-guard.sh` | `handoff.py context-guard` |
 | After a tool call | `hooks/handoff-ledger.sh` | `handoff.py ledger-record` |
 | Stop | `hooks/handoff-staleness-guard.sh` | `handoff.py guard-decide` |
 | After a tool call (shell) | `hooks/checklist-nudge.sh` | `checklist.py wrap-cadence` |
 
 The payload fields the engine reads: `session_id`, `cwd`, `source` (session start;
-`compact` after a compaction), `transcript_path` (prompt submit), `tool_input` and
+`compact` after a compaction), `transcript_path` and `prompt` (prompt submit), `tool_input` and
 `tool_response` (after a tool call), `stop_hook_active` (stop), and `agent_id` (present only
 for a subagent). Hooks act only for an interactive session: a payload with `agent_id`, or an
 entry point in `sdk-cli`, `sdk-py`, `sdk-ts`, `sdk`, `mcp`, or `headless`
@@ -467,6 +535,21 @@ entry point in `sdk-cli`, `sdk-py`, `sdk-ts`, `sdk`, `mcp`, or `headless`
 `hooks/checklist-actor-guard.sh` is an optional seventh adapter. Registered before a shell
 tool call, it denies a subagent or headless session the checklist and the checkpoint
 writers, using `checklist.py actor-guard`.
+
+`hooks/rules-guard.sh` is the rules guard. Registered before file edits (Claude Code
+`Edit|Write|MultiEdit|NotebookEdit`, Codex `apply_patch`), it denies an edit to a file whose
+first line is the composer's ownership header and names the sources from that header or the
+file's import lines, using `scripts/lib/rules_guard.py`. In a user-owned file it also denies
+an edit that would change the composed block between the composer's block markers, markers
+included, and names the sources the block names: an Edit or MultiEdit replacement that
+reaches into the block, a Write whose content changes it, or an apply_patch Add File or
+Update File hunk that changes it. The guard applies the edit to the file's text in memory and
+compares the block before and after; an edit it cannot apply passes, as the tool would refuse
+it too. A file with a malformed marker pair, or more than one pair, passes: compose refuses
+such a file with nothing written, so no hand edit is lost. Edits outside the block, sources and other files pass. Set-up registers it (`rules_setup.py`, mutation kind
+`rules guard`, plus `rules guard trust` for Codex's hook trust, written only with
+`--approve-codex-hook-trust`); the plugin does not. Both uninstallers remove it. Shell
+commands that write a composed file are not refused.
 
 Checkpoint writes, fresh sessions, context guards, pre-compaction and restore
 never arm or renew timers. Explicit keep-warm allows at most two wakes, at about
@@ -541,9 +624,10 @@ composes and checks it and executes record-write commands. It writes no handoff 
 |---|---|
 | `plan [--user-profile P] [--repository-profile P ...] [--handoff H] [--unattended] [--session-id ID]` | Compose the spine and route carried items from the session ledger snapshot. Returns its `handoff` payload. An optional handoff path must match pickup’s recorded selection; its source file is never reopened. Writes a start marker to the session’s ledger. |
 | `settle ... --handoff H --receipts R` | Remove the loops a binding acknowledged. Never rewrites the source handoff. |
-| `apply-lessons ... --handoff H --lessons L` | With the auto-apply setting on: write and commit each lesson row, one commit each; drop `skip` rows; keep each outcome in the session ledger; return the payload without settled items, plus `lesson_outcomes`. A failed lesson stays carried and exits 0. A new-skill lesson (its row or its item has `new_skill: true`, or its recorded outcome is `asked`) is never written or committed. A row recommending `apply` makes its outcome `asked` (recorded with its `choices`), and the item stays carried with `new_skill: true` and `choices` (the row's, else the item's; non-empty, or the call fails, exit 1, before anything is recorded); `new_skill_asks` holds one ordinary ask per lesson this call asked about, with the whole proposal and its choices, and `new_skill_ask_errors` names any ask that could not be built, exit 0. Only a ledger-recorded `create the skill` answer approves a lesson; `approved: true` on the item alone does not. An ask `file` delivered is recorded beside the outcome (`ask_delivered`); a later row without an answer leaves the lesson unchanged and does not ask again. A row's `answer` is the user's answer to that ask, read from the ask binding by the agent. It fails the call, exit 1, unless some session's ledger records the ask as raised (`asked`), the answer is one of the choices it recorded (else the row's or the item's), and `recommend` is `apply` for `create the skill` and `skip` for any other answer. `create the skill` records `approved: true` and carries the item with `approved: true` and no `choices`; any other answer drops it with that reason. An approved lesson is listed in `skill_creator_handoffs` once, and its outcome then records `creator_handed_off`: hand each proposal, unchanged, to the running tool's skill creator. It stays carried, and every later call with an `apply` row for it lists it in `skill_creator_waiting` (`proposal`, and `kept_in`: `resume.open_loops` or `session_items`) instead, until a `skip` row reports the skill written; no answer row hands off a lesson any ledger marks `creator_handed_off`. Another hand-off takes a new ask: the user declines (a `skip` drops the lesson) and a later session proposes a new lesson. `file` drops `skill_creator_handoffs` and `skill_creator_waiting` from what it returns. A `skip` row, `dictated` or not, drops a new-skill lesson with its reason. With the setting off it refuses, exit 1. |
+| `apply-lessons ... --handoff H --lessons L` | With the auto-apply setting on: write and commit each lesson row, one commit each; drop `skip` rows; keep each outcome in the session ledger; return the payload without settled items, plus `lesson_outcomes`. A failed lesson stays carried and exits 0. A new-skill lesson (its row or its item has `new_skill: true`, or its recorded outcome is `asked`) is never written or committed. A row recommending `apply` makes its outcome `asked` (recorded with its `choices`), and the item stays carried with `new_skill: true` and `choices` (the row's, else the item's; non-empty, or the call fails, exit 1, before anything is recorded); `new_skill_asks` holds one ordinary ask per lesson this call asked about, with the whole proposal and its choices, and `new_skill_ask_errors` names any ask that could not be built, exit 0. Only a ledger-recorded `create the skill` answer approves a lesson; `approved: true` on the item alone does not. An ask `file` delivered is recorded beside the outcome (`ask_delivered`); a later row without an answer leaves the lesson unchanged and does not ask again. A row's `answer` is the user's answer to that ask, read from the ask binding by the agent. It fails the call, exit 1, unless some session's ledger records the ask as raised (`asked`), the answer is one of the choices it recorded (else the row's or the item's), and `recommend` is `apply` for `create the skill` and `skip` for any other answer. `create the skill` records `approved: true` and carries the item with `approved: true` and no `choices`; any other answer drops it with that reason. An approved lesson is listed in `skill_creator_handoffs` once, and its outcome then records `creator_handed_off`: hand each proposal, unchanged, to the running tool's skill creator. It stays carried, and every later call with an `apply` row for it lists it in `skill_creator_waiting` (`proposal`, and `kept_in`: `resume.open_loops` or `session_items`) instead, until a `skip` row reports the skill written; no answer row hands off a lesson any ledger marks `creator_handed_off`. Another hand-off takes a new ask: the user declines (a `skip` drops the lesson) and a later session proposes a new lesson. `file` drops `skill_creator_handoffs` and `skill_creator_waiting` from what it returns. A `skip` row, `dictated` or not, drops a new-skill lesson with its reason. A lesson whose target, or the source it traces to, matches the lesson routing's `lesson-protected-targets` is never written or committed: its outcome is `asked` with `protected: true`, its `target` and `edits`; the item stays carried with `proposed` (identity, target, change, edits, evidence) and an `ask_text` saying the change was proposed, not applied; and `protected_asks` holds one ask per lesson this call proposed, with no choices (`protected_ask_errors` names any that could not be built). A later call reuses the recorded ask: a delivered one is not raised again, an undelivered one is raised again with no new outcome row, and a `skip` row drops the lesson once its owner has applied the change. With the setting off it refuses, exit 1. |
 | `deliver-lessons ... --handoff H` | After the persist binding: push undelivered lesson commits, retrying once when the remote moved, or, when the repository refuses a direct push or the lesson routing requires it, undo the retry's merge when that second push is refused for a pull request, re-apply the checkout's lessons on one lesson branch (`lesson/<session id>-<digest>`, distinct per session, one commit each, cut from the remote's base branch or continuing the session's branch), push it, and run the lesson routing's `lesson-pull-request-command` once. That command reads one JSON object on stdin (`checkout`, `remote`, `base`, `branch`, `title`, `body`, and `lessons`: one `title`, `path` and `commit` per lesson), opens the pull request, owns how it merges, and prints the pull request's reference as its last line. The package never merges. Each delivered row names the delivered `commit`, its `local_commit`, `lesson_branch` and `pull_request`; once the pull request opens, the local commit gets a delivered mark (`refs/hippocampus/delivered/<local_commit>`) that the saved line honors in every later wrap. Until then the saved line counts the local commit as not pushed, even when a lesson branch holds it; a retry in the same session reuses the pushed lesson commit. Adds `lesson_outcomes` and `lesson_asks`, one ask per applied lesson in `resume.open_loops` or unrecorded `session_items`, each with `choices: []`. Pushes nothing with persist unbound. |
 | `apply-knowledge ... --handoff H --knowledge K [--knowledge-profile P]` | With the auto-apply setting on: check each captured row (`wiki`, `source`, `output`) against the knowledge profile (default `~/.config/hippocampus/profile.md`): every named file written since this session's `plan` start marker, inside its kind's files (`wiki` under `wiki/` or `raw/` with at least one under `wiki/`, plus the profile's `hot_file` and `operation_log_file` that a compile writes; `source` under `raw/`; `output` under `output/`), and a `wiki` capture only with the wiki enabled. A row naming the knowledge root itself fails. A captured item is settled; a failed one stays carried with its approval and exits 0. A `user_fact` row (`text`, `destination`, `source`, `choices`, `approve` naming the choice that approves the save, never `default`) marks its item `user_fact` and keeps it carried; a later capture row for that item settles it only with `answer` equal to `approve`, recorded in the outcome. A compile file the profile places outside the root fails only a row that names a file outside the folders, naming the key. Written-during-this-wrap is measured from the wrap's first `plan` start marker. Keeps each outcome in the session ledger; returns the payload plus `knowledge_outcomes` and `knowledge_asks`, one ordinary ask per carried fact about the user. Items with no row are unchanged. With the setting off it refuses, exit 1. A `--knowledge-profile` other than the configured one only chooses where knowledge goes; one holding `auto_apply` or a `## Lesson routing` section is refused, exit 1. |
+| `knowledge-refresh [--knowledge-profile P] [--session-id ID]` | After knowledge capture: say whether the knowledge step must rewrite the session cache and append one operation log entry. Changes are files under the knowledge root that the session ledger records, plus, from the session's first ledger row on, the root's Git commits and uncommitted files written since (a Git root) or files written since (any other root). A committed file that still exists is timed by its file time, a deleted one by its commit. Hidden files and folders, editor temporary files (`name~`, `~$name`) and the profile's `hot_file` and `operation_log_file` never count; generated indexes change only with the write that caused them. Returns `refresh` (`needed` when either file is older than the latest change, `done` when both are newer, `none` with no change or no file to refresh, `not configured` with no knowledge profile), `changed` and `files` relative to the knowledge root, and `stale` (the profile keys to write). Writes nothing. Only an interactive session runs it; any other is refused, exit 1. |
 | `record-over-limit ... --measure M --duplicates D [--session-id ID]` | With the auto-apply setting on and lessons applying: merge the slim helper's `measure` and `duplicates` output into the over-limit records. Each tracked file in a git repository with a hosted remote is one record keyed by `repository` (the `origin` remote's, else the only remote's, whole repository path, such as `owner/name` or `group/sub/name`, with no host; local-path, `file://`, scp-absolute and `~user` remotes name none) and `path` inside it, holding `size`, `limits` (each with `tool`, `unit`, `measured`, `limit`), `duplicates` (each with `match`, `similarity` and its `spans` by repository and path), `sessions`, `first_recorded` and `last_recorded`. A measurement replaces only what it measured: the running tool's limits, every unit for a file loaded in full and the description units for a skill only listed, and a duplicate rule only when every file it names was loaded in full in this call; new findings merge with kept ones. A record is removed only when nothing remains. Returns `recorded` (one `line` each), `reported` (rows outside git, not tracked by git, without a hosted remote, where git could not be read, or a Codex chain, with their attended `action` and a `reason`; never recorded) and `unresolved`. The store is `over-limit-records.json` in the session ledger directory. With the setting off, or the lesson routing's `lesson-policy: propose`, it refuses, exit 1. A damaged store (not valid JSON, not a records file, or a malformed row) or a malformed payload row is a clear error, exit 1, and the store is left as it is. |
 | `over-limit-records` | Print `{"records": [...]}` from the store, in any session kind; read-only. |
 | `file ... --handoff H --filing F` | Apply explicit filing outcomes to remaining loops and unrecorded session items (an applied lesson's row must be R3; a `user_fact` item is `filed` outside its ask only with `answer` equal to its `approve` choice and `dropped` only with another answer; any other row fails alone); execute per-kind record writes with lookup before write; return a handoff payload with receipts and a filing report. A failed or uncertain write returns exit 1 and retains the payload on stdout. |
@@ -729,7 +813,7 @@ A slim's ask has `choices: []`, `applied: true` and no default or deadline. Its 
 
 ## 7. Skills
 
-28 skills, each a directory with a `SKILL.md`. An adapter installs them where its tool
+29 skills, each a directory with a `SKILL.md`. An adapter installs them where its tool
 looks for skills. Each resolves its scripts from its own real directory, never from a
 tool-specific home directory.
 
@@ -752,6 +836,7 @@ tool-specific home directory.
 | `feature-research` | `/hippocampus:feature-research` | See the feature-research skill. |
 | `feedback-research` | `/hippocampus:feedback-research` | See the feedback-research skill. |
 | `knowledge-capture` | `/hippocampus:knowledge-capture` | See the knowledge-capture skill. |
+| `knowledge-lookup` | `/hippocampus:knowledge-lookup` | See the knowledge-lookup skill. |
 | `meeting-capture` | `/hippocampus:meeting-capture` | See the meeting-capture skill. |
 | `quick-research` | `/hippocampus:quick-research` | See the quick-research skill. |
 | `research-absorb` | `/hippocampus:research-absorb` | See the research-absorb skill. |
@@ -775,7 +860,7 @@ repository. `tests/test_shipped_surface.py` runs the check over the whole tree w
 ## 10. Codex installation and normalization
 
 `python3 scripts/install-codex.py [--codex-home PATH] [--codex PATH]` installs a
-runtime copy, the 28 skill links, six hippocampus hooks and the optional actor
+runtime copy, the 29 skill links, six hippocampus hooks and the optional actor
 guard. The installer owns only the registrations and links recorded in
 `hippocampus-install.json`; other hooks and configuration survive. Its seven
 handlers must match `hooks/list` with `trustStatus: trusted`, or it restores the
@@ -1031,6 +1116,26 @@ checks rerun without inheriting their earlier session ids; `complete` accepts
 `--open-sessions` to replace agent inspection evidence. These deferred asks and
 slot-pending asks return `phase: "planned"` with the expanded work list: perform
 only new `intent` entries and call `complete` again. Archive waits for those results.
+`inspect` and `run` offer at most `sweep.batch_size` (default 50) unambiguous
+items of abandoned sessions for judgment, fewest earlier offers first, then oldest
+by production time; each inspected item has `offered` and `judged`, and an
+unjudged one `offer_attempts`. An item neither offered nor decided
+is `not offered` and keeps its handoff. An act run stores every decision whose
+outcome is not `pending judgment`, `read failed` or `failed` in the re-offer
+record, `judged-items.json` beside the reports, keyed by item identity; later runs
+never offer those items again and plan their recorded decision, with supplied
+decisions taking precedence. A recorded decision whose outcome is one of those
+three is removed, and an offered item ending in one of them has its offer counted.
+`complete-undo` removes the items of every handoff it restores. A malformed record
+fails `inspect` and `run` with exit 1 and names the file. Watch-only never writes
+the record. At most
+`sweep.apply_limit` (default 10) items, lessons and knowledge together and oldest
+first, are planned for applying per run; the rest stay `carried` with
+`apply_limited: true` and keep their handoffs. Each
+`run` report has `batch`: `batch_size`, `items_offered`, `items_judged_earlier`,
+`items_left`, `apply_limit`, `apply_limit_reached`, `items_over_limit` (every kind)
+and `lessons_over_limit` (lessons only).
+
 The global new-ticket limit (default 10) reserves a place for each planned
 creation across all directories. Excess items stay unfiled and one ask names
 the affected directories. This conservatively counts failed or preexisting

@@ -93,6 +93,9 @@ A different destination source is a collision, never an overwrite. On failed
 filing or link repair, report pending, keep intake available, and reconcile before
 retrying. The transcript remains primary evidence; the meeting record stays in place.
 
+After the last write, run `python3 ../../scripts/knowledge_index.py all` (resolved relative to this skill) so the
+master index block and the output catalog show the retained report and any new topic.
+
 Report confirmed task dates/targets, compiled or updated documents, custom-class receipts,
 pending confirmations, source coverage and separate record/source retention paths.
 Persist using the knowledge store's own Git and delivery rules. No scheduling,
