@@ -857,7 +857,7 @@ def lint_data(data: Any) -> tuple[list[str], list[str]]:
             prefix = f"open_loops[{index}]"
             if not isinstance(loop["type"], str) or loop["type"] not in ITEM_TYPES:
                 problems.append(f"{prefix}.type is not a session-item type")
-            for field in ("context", "session_id", "produced_at", "disposition"):
+            for field in ("session_id", "produced_at", "disposition"):
                 if not isinstance(loop.get(field), str) or not loop[field].strip():
                     problems.append(f"{prefix}.{field} must be a non-empty string")
             try:
@@ -878,6 +878,8 @@ def lint_data(data: Any) -> tuple[list[str], list[str]]:
                 if loop.get("disposition") not in ("keep", "remove"):
                     problems.append(f"{prefix}.disposition must be keep or remove for an artifact")
         context = loop.get("context", "")
+        if not isinstance(context, str) or not context.strip():
+            problems.append(f"open_loops[{index}] has no context — put the loop's text in context")
         full_proposal = loop.get("type") in ("decision", "lesson") or bool(loop.get("choices"))
         if isinstance(context, str) and len(context) > 600 and not full_proposal:
             problems.append(f"open_loops[{index}].context is {len(context)} chars — that reads like durable progress; put it in the record and leave a pointer here")

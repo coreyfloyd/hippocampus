@@ -76,7 +76,7 @@ Tell the user, and offer a checkpoint with `durable` to file them.
 Supply the handoff's judgment-bearing fields: a one-line `resume.headline`, concrete
 `resume.next_action`, a real one-line `resume.session_summary` describing the work since this session's
 previous history entry,
-anchored or disposed `resume.open_loops`, `spawned_processes`, and `suggested_skills`.
+`resume.open_loops` that each carry a non-empty `context` and an anchor or disposition, `spawned_processes`, and `suggested_skills`.
 Pass all unrecorded session items in `session_items`. Each needs `type` (progress,
 commitment, decision, knowledge, lesson, artifact, or open_loop), `context` (at most
 600 characters except asks and lessons, whose complete text has no length limit), `disposition`, `session_id` of its producer, and `produced_at` (ISO
