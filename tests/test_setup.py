@@ -47,6 +47,13 @@ def test_clean_home_declined_slots_keep_native_steps(tmp_path):
     assert value['steps'][2]['native'] is True
 
 
+def test_declined_read_skill_still_composes_without_record_read(tmp_path):
+    assert write(tmp_path, {'persist': None}).returncode == 0
+    composed = plan(tmp_path / '.config/hippocampus/checklist-profile.md')
+    assert composed.returncode == 0, composed.stderr
+    assert json.loads(composed.stdout)['record_read'] is None
+
+
 def test_extend_preserves_prose_sections_steps_and_unselected_bindings(tmp_path):
     profile = tmp_path / 'profile.md'
     existing = {'name': 'user', 'record_writes': {'tickets': {'command': 'write-tickets'}},
