@@ -1203,3 +1203,15 @@ def test_lint_refuses_typed_session_item_without_producing_session_or_time(field
     problems, _ = handoff.lint_data({"schema_version": 1, "written_at": "2026-11-18T12:00:00Z",
                                      "resume": {"headline": "x", "open_loops": [loop]}})
     assert f"open_loops[0].{field} must be a non-empty string" in problems
+
+def test_agent_decision_log_entry_needs_no_location(tmp_path, monkeypatch):
+    module = load_module()
+    monkeypatch.setenv("HANDOFF_LEDGER_DIR", str(tmp_path / "ledger"))
+    data = module.overlay_checkpoint(valid_payload(), str(tmp_path), "s", "checkpoint")
+    base = {"type": "decision", "context": "Chose the smaller fix", "session_id": "s",
+            "produced_at": "2026-12-10T12:00:00Z", "disposition": "file", "author": "agent"}
+    data["resume"]["open_loops"] = [dict(base, entry="agent_log", author_role="agent"),
+                                    dict(base, entry="record", author_role="user", author="user")]
+    problems = module.lint_data(data)[0]
+    assert not any(p.startswith("open_loops[0].location") for p in problems)
+    assert "open_loops[1].location is required for a decision" in problems
