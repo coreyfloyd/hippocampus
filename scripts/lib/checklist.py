@@ -1343,6 +1343,8 @@ def wrap_check(plan: Sequence[Mapping[str, Any]], handoff_path: Path,
     data = handoff.read_json(str(handoff_path)) if not problems else {}
     if data.get("skeleton") is True:
         failures.append("handoff invalid: wrap requires a real history entry; stop handoff is a skeleton")
+    if not problems and not str((data.get("resume") or {}).get("headline") or "").strip():
+        failures.append("handoff invalid: resume.headline is empty; write this session's headline")
     failures.extend(session_summary(data)[1])
     failures.extend(handoff.missing_chain_facts(data))
     _, filing_failures, _ = saved_state(plan, data, ask)
@@ -1442,6 +1444,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise ValueError("handoff must be an object")
         if args.operation == "plan" and session_id:
             resume = dict(handoff.get("resume", {}))
+            if recorded and (handoff.get("subject") or {}).get("session_id") != session_id:
+                # The resumed headline describes the predecessor; this session writes its own.
+                resume["headline"] = ""
             resume.update(module.ticket_facts({}, session_id))
             resume["session_history"] = [row["entry"] for row in module._ledger_records(module.ledger_path(session_id))
                                          if row.get("kind") == "history_entry"]
