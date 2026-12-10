@@ -10,7 +10,7 @@ same WSL Linux distribution.
 
 ## Quick start
 
-This takes about five minutes. You need macOS or Linux (or WSL), Python 3.9 or
+This takes about five minutes. You need macOS or Linux (or WSL), Python 3.11 or
 newer, `git`, `curl`, `gpg` and `shasum`; Claude Code also needs `jq`. On macOS
 with Homebrew: `brew install git python jq gnupg`. Other systems:
 [Prerequisites](#prerequisites).
@@ -118,33 +118,35 @@ registers its hooks without replacing the versioned `current` symlink.
 ## Prerequisites
 
 `install.sh` requires `bash`, `python3`, and `tar` on `PATH`; it refuses to run
-without `python3` rather than leaving a partial install behind. Cloning the
-checkout also requires `git`. The signed-release route
-(`scripts/install-release.sh`) additionally requires `gpg` and `shasum`.
+without `python3` rather than leaving a partial install behind. The runtime
+needs Python 3.9 or newer and `git`; set-up's rules step needs Python 3.11 or
+newer. The Claude Code checklist reminder needs `jq`. The signed-release route
+(`scripts/install-release.sh`) additionally requires `gpg` and `shasum`, and
+the quick start downloads with `curl`.
 GnuPG verifies that the checksum file was signed by the expected maintainer
 before `shasum` checks the archive and the installer extracts it.
 
-macOS includes `bash`, `tar`, and `shasum`. With Homebrew, install the remaining
-prerequisites for the route you choose:
+macOS includes `bash`, `curl`, `tar`, and `shasum`. With Homebrew, install the
+remaining prerequisites for the route you choose:
 
 ```bash
-brew install git python3       # checkout
-brew install python3 gnupg     # signed release
+brew install git python jq          # checkout
+brew install git python jq gnupg    # signed release
 ```
 
 On Debian or Ubuntu:
 
 ```bash
 sudo apt-get update
-sudo apt-get install bash git python3 tar                       # checkout
-sudo apt-get install bash python3 tar gnupg libdigest-sha-perl # signed release
+sudo apt-get install bash git python3 jq tar                                 # checkout
+sudo apt-get install bash git python3 jq tar curl gnupg libdigest-sha-perl # signed release
 ```
 
 On Fedora:
 
 ```bash
-sudo dnf install bash git python3 tar                    # checkout
-sudo dnf install bash python3 tar gnupg2 perl-Digest-SHA # signed release
+sudo dnf install bash git python3 jq tar                              # checkout
+sudo dnf install bash git python3 jq tar curl gnupg2 perl-Digest-SHA # signed release
 ```
 
 On another Linux distribution, install packages that provide the commands
