@@ -9,6 +9,24 @@ import checklist
 import filing_catchup
 
 
+def row_succeeded(row, ask):
+    """Carry is successful only for an acknowledged approval route, never an unresolved write."""
+    if row.get('status') == 'filed' or (row.get('status') == 'dropped' and row.get('binding') is None):
+        return True
+    if row.get('status') != 'pending' or row.get('ask_status') != 'filed':
+        return False
+    native = row.get('binding') == 'ask' and row.get('native_step') in checklist.NATIVE
+    if not native and row.get('ask_source') != 'unattended':
+        return False
+    receipt = row.get('receipt') if native else row.get('ask_receipt')
+    try:
+        checklist.require_ask_receipt(ask, receipt, row.get('ask') or row['item'], required_owner=True)
+        checklist.record_write.receipt({'receipt': receipt}, checklist.record_write.identity(row['item']))
+    except ValueError:
+        return False
+    return True
+
+
 def settled_rows(positions, rows):
     """Rows index the loops as supplied. Follow each to its index in the written loops.
 
@@ -91,6 +109,7 @@ def run(module, supplied, args):
         rows, report['already_settled'], skipped = settled_rows(initial.positions, rows)
         if skipped:
             report['skipped_rows'] = skipped
+            report['errors'].append('filing rows could not be mapped to written loops; skipped without filing')
         data, rows, without_row = subset(data, rows)
         if without_row:
             report['carried_without_row'] = [
@@ -119,6 +138,11 @@ def run(module, supplied, args):
                 try:
                     outcome = filing_catchup.file_item(dict(item=item, subject=data['subject']), row, plan, ask)
                     row.update({k: v for k, v in outcome.items() if k != 'index'})
+                    # Revalidate the delivered ask as filed; checklist keeps native capture pending.
+                    if outcome.get('status') == 'pending' and outcome.get('ask_status') == 'filed':
+                        row['status'] = 'filed'
+                    if row['rule'] == 'R4':
+                        row['destination'] = 'ask'
                 except (OSError, ValueError, TypeError, KeyError) as error:
                     row.update(status='failed', error=str(error))
         filed = checklist.file_items(plan, data, rows, ask,
@@ -156,7 +180,7 @@ def run(module, supplied, args):
         except (ValueError, OSError) as error:
             report['errors'].append('Scheduled report: ' + str(error))
         module.atomic_write(args.report, report)
-    code = int(bool(report['unfiled'] or report['errors']))
+    code = int(bool(report['errors']) or any(not row_succeeded(row, ask) for row in report.get('items', [])))
     return module.CheckpointResult(path, code, output + f'Durable filing report: {args.report}\n', report['errors'])
 
 

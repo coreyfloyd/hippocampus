@@ -220,7 +220,8 @@ def test_every_copy_of_an_inherited_identity_stays_carried(tmp_path):
     assert to_file['count'] == 2
     loops = to_file['items']
     result = durable(tmp_path, 'B', loops, [row(loops.index(other))])
-    assert result.returncode == 1
+    assert result.returncode == 0, result.stderr
+    assert json.loads((tmp_path / 'report.json').read_text())['errors'] == []
     assert len(receipts(tmp_path)) == 1
     written = handoff(tmp_path, 'B')['resume']['open_loops']
     assert written.count(first) == 1 and written.count(second) == 1 and len(written) == 2

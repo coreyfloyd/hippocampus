@@ -380,8 +380,9 @@ def test_native_approval_retry_stays_unready_until_capture(tmp_path, provider, k
     live.mkdir()
     row = {k: v for k, v in judgment.items() if k != 'identity'}
     row['index'] = 0
-    assert invoke(live, provider, items=[original], rows=[row], profile=owned_ask_profile).returncode == 1
-    assert json.loads((live / 'report.json').read_text())['unfiled'] == [original]
+    assert invoke(live, provider, items=[original], rows=[row], profile=owned_ask_profile).returncode == 0
+    durable_report = json.loads((live / 'report.json').read_text())
+    assert durable_report['errors'] == [] and durable_report['unfiled'] == [original]
     # Execute a fixture native capture, then pass its actual saved readback through
     # the existing native receipt route. Approval delivery alone never did this.
     capture = tmp_path / 'capture'
