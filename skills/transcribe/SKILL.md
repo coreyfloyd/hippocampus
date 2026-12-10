@@ -20,7 +20,7 @@ The CLI is a runtime-detected optional integration bundled at `tools/apple-speec
 Run its launcher by its path from the caller's working directory; do not change into the skill directory first, so relative media and output paths name the caller's files. `<skill-dir>` is the installed directory containing this `SKILL.md`. The launcher resolves the bundled package, builds the release executable when needed, and forwards all arguments unchanged:
 
 ```bash
-<skill-dir>/tools/apple-speech/run-transcribe.sh <media-file> --output <transcript.md> --format markdown --language en-US
+"<skill-dir>/tools/apple-speech/run-transcribe.sh" <media-file> --output <transcript.md> --format markdown --language en-US
 ```
 
 Use `--format json` when a downstream tool needs structured segments. Both formats retain source path, locale, engine identifier, and timestamps; JSON also retains per-segment mean confidence when Apple Speech supplies it.

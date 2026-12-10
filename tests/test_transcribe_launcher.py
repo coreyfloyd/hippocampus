@@ -89,5 +89,6 @@ def test_missing_relative_input_fails_without_output(setup):
     result = run("./absent.m4a", "--output", "./out.md")
 
     assert result.returncode != 0
+    assert "not found: ./absent.m4a" in result.stderr
     assert not (caller / "out.md").exists()
     assert not (package / "out.md").exists()
