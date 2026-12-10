@@ -151,7 +151,9 @@ signing adds only the detached checksum signature; never rebuild the candidate.
 
 ## Verify the candidate
 
-Run all checks against the exact commit intended for release:
+Run all checks against the exact commit intended for release. The rules set-up
+checks need Python 3.11 or newer as the first `python3` on `PATH`; confirm with
+`python3 --version`. On an older Python they stop with a one-line message.
 
 ```bash
 git diff --check

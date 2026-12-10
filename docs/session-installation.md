@@ -323,6 +323,10 @@ checklist state, shared configuration, user profiles, or repository profiles.
 
 ## Test a checkout
 
+The rules set-up checks need Python 3.11 or newer as the first `python3` on
+`PATH`; confirm with `python3 --version`. On an older Python they stop with a
+one-line message.
+
 With pytest available:
 
 ```bash

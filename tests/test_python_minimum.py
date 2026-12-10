@@ -1,8 +1,10 @@
 """The setup and wrap code loads on the oldest Python the README supports (3.9)."""
 import ast
+import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -73,3 +75,30 @@ def test_setup_and_wrap_modules_import_on_python_3_9(tmp_path):
     result = subprocess.run([interpreter, '-c', script], capture_output=True, text=True, env=environment)
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == 'ok'
+
+
+def run_as_python_3_10(target, *arguments):
+    """Run a script with the interpreter reporting 3.10 and tomllib missing, as on a real 3.9 or 3.10."""
+    script = ('import runpy, sys\n'
+              "sys.version_info = (3, 10, 0, 'final', 0)\n"
+              "sys.modules['tomllib'] = None\n"
+              f'sys.argv = [{str(target)!r}, *{list(arguments)!r}]\n'
+              f"runpy.run_path({str(target)!r}, run_name='__main__')\n")
+    return subprocess.run([sys.executable, '-c', script], capture_output=True, text=True)
+
+
+def assert_one_line_version_failure(result):
+    assert result.returncode != 0, result.stdout
+    lines = [line for line in result.stderr.splitlines() if line.strip()]
+    assert len(lines) == 1, result.stderr
+    assert '3.11' in lines[0]
+    assert 'Traceback' not in result.stderr and 'ModuleNotFoundError' not in result.stderr
+
+
+def test_rules_setup_helper_names_python_3_11_on_older_python(tmp_path):
+    homes = json.dumps({'claude-code': str(tmp_path / 'claude'), 'codex': str(tmp_path / 'codex')})
+    assert_one_line_version_failure(run_as_python_3_10(ROOT / 'scripts/rules_setup.py', 'inspect', '--homes', homes))
+
+
+def test_rules_setup_checks_name_python_3_11_on_older_python():
+    assert_one_line_version_failure(run_as_python_3_10(ROOT / 'tests/test-rules-setup.py'))
