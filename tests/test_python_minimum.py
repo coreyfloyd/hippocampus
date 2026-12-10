@@ -1,4 +1,4 @@
-"""The setup and wrap code loads on the oldest Python the README supports (3.9)."""
+"""Set-up and wrap code loads on Python 3.9, the oldest the README supports; rules set-up, which needs 3.11, stops on older Python with a one-line message."""
 import ast
 import json
 from pathlib import Path
