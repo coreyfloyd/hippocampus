@@ -100,6 +100,19 @@ capture task.
 
 ### Durable research and distribution
 
+Quick, developer, feature, feedback and deep research write a search plan
+before searching: vendor plugin catalogs, past decisions, installed capabilities
+and user complaints, with coverage or explicit gaps. Deep, feature and feedback
+research then use one separate adversarial reviewer to challenge the question,
+its fit to your work, search coverage, past-decision scope and decisive claims.
+Their reports record the findings and what changed; quick and developer
+research have no separate reviewer.
+
+All research skills assess source dates, applicable versions and supersession before synthesis.
+They retain useful older evidence, identify claims replaced by newer evidence and seek better
+sources when the remaining evidence cannot answer the question. See the
+[source-currency procedure](../skills/research-sources/references/source-currency.md).
+
 `research-sources` and `research-topic` share the [research artifact contract][3]. Every artifact
 is one Markdown file in `output/` with the same documented structure:
 
@@ -257,6 +270,9 @@ and execution routes under the same approval and receipt rules; see the
 Choose a coherent subset of primary sources and authorize its compilation.
 `wiki-compile` creates or updates articles, indexes and source dispositions.
 An optional `wiki-audit` then writes a ranked report without changing the wiki.
+It starts with a read-only JSON structure check for links, names, orphans, index
+completeness, session cache size and frontmatter, then judges findings against
+your wiki policy.
 This direct route needs no generated meeting record or research artifact.
 
 Compilation is never a sweep of every uncompiled file in `raw/`. It reads the

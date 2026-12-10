@@ -8,6 +8,68 @@ Installation is supported on macOS and Linux. Native Windows is not supported;
 Windows users can instead run Hippocampus and their agent client inside the
 same WSL Linux distribution.
 
+## Quick start
+
+This takes about five minutes. You need macOS or Linux (or WSL), Python 3.11 or
+newer, `git`, `curl`, `gpg` and `shasum`; Claude Code also needs `jq`. On macOS
+with Homebrew: `brew install git python jq gnupg`. Other systems:
+[Prerequisites](#prerequisites).
+
+1. Download the latest signed release, verify it and install the runtime. Set
+   `V` to the newest version on the
+   [Releases page](https://github.com/coreyfloyd/hippocampus/releases):
+
+   ```bash
+   V=0.16.14
+   mkdir -p ~/Downloads/hippocampus-$V && cd ~/Downloads/hippocampus-$V
+   base=https://github.com/coreyfloyd/hippocampus/releases/download/v$V
+   for f in hippocampus-$V.tar.gz hippocampus-$V.tar.gz.sha256 \
+            hippocampus-$V.tar.gz.asc hippocampus-release.asc \
+            install-release.sh verify-release.sh; do
+     curl -fLO "$base/$f"
+   done
+   bash install-release.sh hippocampus-$V.tar.gz hippocampus-release.asc \
+     09674AFF392661238F4ACBD9F32B3A412CD5EFC5
+   ```
+
+   The last argument is the maintainer's signing fingerprint, also in
+   [RELEASE_SIGNING_FINGERPRINT](RELEASE_SIGNING_FINGERPRINT). The install
+   stops if the signature or checksum does not match.
+
+2. Register each tool you use, then start a new session in it:
+
+   ```bash
+   python3 ~/.local/share/hippocampus/current/scripts/install-claude.py   # Claude Code
+   python3 ~/.local/share/hippocampus/current/scripts/install-codex.py    # Codex
+   ```
+
+3. Run set-up in that session: `/hippocampus:hippocampus-set-up` in Claude
+   Code, or `Use hippocampus-set-up` in Codex. It asks where your knowledge
+   folder should live, shows every file it will write, and writes only after
+   you approve. Then check the install:
+
+   ```bash
+   bash ~/.local/share/hippocampus/current/install.sh --verify
+   ```
+
+4. Use the session loop:
+
+   | To | Claude Code | Codex |
+   |---|---|---|
+   | Save where this session stands | `/hippocampus:checkpoint` | `Use checkpoint` |
+   | Resume in a new session | `/hippocampus:pickup` | `Use pickup` |
+   | Wrap up a finished task | `/hippocampus:checklist` | `Use checklist` |
+
+   Checkpoint and pickup work as soon as step 2 is done; the checklist's
+   knowledge and lesson steps need set-up. Both tools read the same handoffs in
+   `~/.local/state/hippocampus/handoffs/`, so a session saved in Claude Code can
+   be picked up in Codex. The hooks also save the session before it compacts
+   and restore it afterward.
+
+Every skill is described in the [session guide](docs/session-guide.md) and the
+[knowledge guide](docs/knowledge-guide.md). The rest of this page covers each
+install route in detail.
+
 ## Combined package with session hooks
 
 First install the versioned package with `install-release.sh` (signed release)
@@ -56,33 +118,35 @@ registers its hooks without replacing the versioned `current` symlink.
 ## Prerequisites
 
 `install.sh` requires `bash`, `python3`, and `tar` on `PATH`; it refuses to run
-without `python3` rather than leaving a partial install behind. Cloning the
-checkout also requires `git`. The signed-release route
-(`scripts/install-release.sh`) additionally requires `gpg` and `shasum`.
+without `python3` rather than leaving a partial install behind. The runtime
+needs Python 3.9 or newer and `git`; set-up's rules step needs Python 3.11 or
+newer. The Claude Code checklist reminder needs `jq`. The signed-release route
+(`scripts/install-release.sh`) additionally requires `gpg` and `shasum`, and
+the quick start downloads with `curl`.
 GnuPG verifies that the checksum file was signed by the expected maintainer
 before `shasum` checks the archive and the installer extracts it.
 
-macOS includes `bash`, `tar`, and `shasum`. With Homebrew, install the remaining
-prerequisites for the route you choose:
+macOS includes `bash`, `curl`, `tar`, and `shasum`. With Homebrew, install the
+remaining prerequisites for the route you choose:
 
 ```bash
-brew install git python3       # checkout
-brew install python3 gnupg     # signed release
+brew install git python jq          # checkout
+brew install git python jq gnupg    # signed release
 ```
 
 On Debian or Ubuntu:
 
 ```bash
 sudo apt-get update
-sudo apt-get install bash git python3 tar                       # checkout
-sudo apt-get install bash python3 tar gnupg libdigest-sha-perl # signed release
+sudo apt-get install bash git python3 jq tar                                 # checkout
+sudo apt-get install bash git python3 jq tar curl gnupg libdigest-sha-perl # signed release
 ```
 
 On Fedora:
 
 ```bash
-sudo dnf install bash git python3 tar                    # checkout
-sudo dnf install bash python3 tar gnupg2 perl-Digest-SHA # signed release
+sudo dnf install bash git python3 jq tar                              # checkout
+sudo dnf install bash git python3 jq tar curl gnupg2 perl-Digest-SHA # signed release
 ```
 
 On another Linux distribution, install packages that provide the commands

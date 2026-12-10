@@ -233,6 +233,13 @@ The same setting lets a wrap capture knowledge without asking, attended or unatt
 A sweep in act mode applies what abandoned sessions carried by these same rules, so their
 handoffs can be archived; watch-only only lists it. See the [sweep guide](sweep.md#apply-lessons-and-knowledge).
 
+### Propose a new skill
+
+When a session repeated a process of three or more ordered steps that no installed skill
+covers, `improve-harness` proposes a new skill once, with its reason and no draft. Nothing is
+created until you answer "create the skill"; the proposal then goes to your tool's own skill
+creator and stays carried until the skill is written.
+
 ### Route a lesson, then slim its source
 
 During a wrap you identify a rule that caused a concrete mistake.
