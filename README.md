@@ -77,6 +77,20 @@ The packaged installation and hook integrations support Claude Code and Codex. T
 
 Hippocampus does not require a particular task tracker or hosted knowledge service. Some research and transcription routes use optional external tools; their availability depends on your setup. One is [Defuddle](https://defuddle.md), which gives agents a web page's readable text instead of its full markup, so reading sites costs fewer tokens. It does not synchronize files across machines or create a general agent scheduler.
 
+## Get started
+
+Installing takes a few minutes: download the signed release, register Claude
+Code or Codex, and run set-up in a conversation. Follow the
+[quick start](INSTALLATION.md#quick-start).
+
+Three commands cover the session loop:
+
+| To | Claude Code | Codex |
+|---|---|---|
+| Save where this session stands | `/hippocampus:checkpoint` | `Use checkpoint` |
+| Resume in a new session | `/hippocampus:pickup` | `Use pickup` |
+| Wrap up a finished task | `/hippocampus:checklist` | `Use checklist` |
+
 ## Guides
 
 Every skill, what it does and when to use it, is described in the knowledge and session guides.
