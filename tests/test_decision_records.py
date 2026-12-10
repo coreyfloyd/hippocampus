@@ -396,7 +396,7 @@ def test_unattended_record_raises_an_ask_and_never_files_a_user_decision(tmp_pat
     assert result.returncode == 1
     out = json.loads(result.stdout)
     saved = out['filing']['items'][0]
-    assert saved['status'] == 'failed' and 'unattended' in saved['error']
+    assert saved['status'] == 'pending' and 'unattended' in saved['reason']
     asks = [a for group in out['filing']['asks'].values() for a in group]
     assert len(asks) == 1
     assert asks[0]['choices'] == ['approve', 'decline']

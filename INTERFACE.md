@@ -13,8 +13,14 @@ routes, then submits continuation JSON on stdin. The writer restores retained
 items, validates before external writes, looks up record and ask identities,
 and settles acknowledged items. Decision records require user authorship,
 explicit approval and its source, and file through the decisions record write. A lesson/knowledge
-ask stays carried until native capture/application succeeds. Exit 1 means unfiled
-items or errors; the report and handoff retain them for retry. No session is ended,
+ask stays carried until native capture/application succeeds. Exit 0 means every
+requested row succeeded, including already-settled rows. Omitted items and items
+awaiting native capture or unattended approval may remain carried. Pending asks
+count only with an identity-matching receipt acknowledging their owner.
+Exit 1 means an error or an unsuccessful requested row, including failed,
+uncertain, read-failed, unbound or unresolved filing and Scheduled report failures.
+A pending record writer's scope question remains unsuccessful even when its ask
+was delivered. The report and handoff retain unfiled items for retry. No session is ended,
 worktree removed or timer armed by checkpoint.
 
 For ask-bound rows only, `status: pending` plus `ask_delivery: requested`

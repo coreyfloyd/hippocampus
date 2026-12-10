@@ -60,7 +60,10 @@ Checkpoint errors, invalid handoffs and no-write keep-warm results still produce
 a failed pass report at the supplied writable report path. They never file from
 an older handoff. The report retains supplied and ledger-carried unfiled items
 and the continuation; a reporting adapter failure also remains explicit locally.
-A nonzero exit reports incomplete filing or reporting; retry by original identity.
+Exit 0 means all requested rows succeeded, even when omitted items or items awaiting
+native capture or an unattended decision remain carried after acknowledged ask delivery.
+Exit 1 reports errors or unsuccessful requested filing or reporting, including unbound
+destinations and unresolved writer scope; retry by original identity.
 The report adapter publishes each pass to Scheduled. Without it, the local report
 remains and Scheduled visibility is unproven. See the
 [scheduler contract](../../INTERFACE.md#durable-checkpoint-and-file-4h).
