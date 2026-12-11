@@ -17,10 +17,10 @@ Use this skill only to obtain a transcript. The calling workflow retains ownersh
 
 The CLI is a runtime-detected optional integration bundled at `tools/apple-speech`. It requires macOS 26+ and uses on-device Apple Speech; when that route is unsupported or unavailable, report the limitation and select another input route. It has no network-host, API-key, queue, or persistent-state dependency.
 
-From the installed skill directory (the directory containing this `SKILL.md`), run its launcher. The launcher resolves the bundled package, builds the release executable when needed, and forwards all arguments:
+Run its launcher by its path from the caller's working directory; do not change into the skill directory first, so relative media and output paths name the caller's files. `<skill-dir>` is the installed directory containing this `SKILL.md`. The launcher resolves the bundled package, builds the release executable when needed, and forwards all arguments unchanged:
 
 ```bash
-tools/apple-speech/run-transcribe.sh <media-file> --output <transcript.md> --format markdown --language en-US
+"<skill-dir>/tools/apple-speech/run-transcribe.sh" <media-file> --output <transcript.md> --format markdown --language en-US
 ```
 
 Use `--format json` when a downstream tool needs structured segments. Both formats retain source path, locale, engine identifier, and timestamps; JSON also retains per-segment mean confidence when Apple Speech supplies it.
