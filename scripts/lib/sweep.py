@@ -202,6 +202,7 @@ WARN_ONLY_LINT = (
     r'spawned_processes\[\d+\] not an object',
     r'spawned_processes\[\d+\] missing pid\+started_at — identity reconcile \(F4\) is impossible without both; kill -0 alone can hit a stranger',
     r'open_loops\[\d+\]\.context is \d+ chars — that reads like durable progress; put it in the record and leave a pointer here',
+    r"open_loops\[\d+\] has no context — put the loop's text in context",
     r'open_loops\[\d+\] has no anchor \(ticket\|project\) and no disposition — an un-anchored loop MUST say where it will be filed',
 )
 

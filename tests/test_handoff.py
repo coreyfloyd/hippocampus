@@ -1215,3 +1215,30 @@ def test_agent_decision_log_entry_needs_no_location(tmp_path, monkeypatch):
     problems = module.lint_data(data)[0]
     assert not any(p.startswith("open_loops[0].location") for p in problems)
     assert "open_loops[1].location is required for a decision" in problems
+
+
+def _loop_handoff(loop):
+    return {"schema_version": 1, "written_at": "2026-12-10T00:00:00Z",
+            "resume": {"headline": "h", "open_loops": [loop]}}
+
+
+def test_lint_accepts_untyped_loop_with_context_and_anchor():
+    problems, _warnings = load_module().lint_data(_loop_handoff({"context": "Follow up on X", "anchor": {"ticket": "o/r#1"}}))
+    assert not any("open_loops[0]" in problem for problem in problems)
+
+
+@pytest.mark.parametrize("loop", [
+    {"what": "x", "owner": "me", "disposition": "keep"},
+    {"context": "   ", "disposition": "keep"},
+    {"context": 5, "disposition": "keep"},
+])
+def test_lint_refuses_untyped_loop_without_context(loop):
+    problems, _warnings = load_module().lint_data(_loop_handoff(loop))
+    assert len(problems) == 1
+    assert "open_loops[0]" in problems[0] and "context" in problems[0]
+
+
+def test_lint_reports_missing_context_once_for_typed_loop():
+    loop = {"type": "progress", "session_id": "s", "produced_at": "2026-12-10T00:00:00Z", "disposition": "keep"}
+    problems, _warnings = load_module().lint_data(_loop_handoff(loop))
+    assert len([problem for problem in problems if "context" in problem]) == 1

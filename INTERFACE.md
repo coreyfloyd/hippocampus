@@ -346,8 +346,8 @@ returned, so a broken hook never blocks a session.
 `handoff_checkpoint`, `resolve_handoff_path`, `handoff_repository_root`, and the rest.
 
 A checkpoint's input is the continuation JSON described in `skills/checkpoint/SKILL.md`:
-`resume.headline`, `resume.next_action`, `resume.session_summary`, `resume.open_loops[]`,
-`spawned_processes`, and `session_items[]`. Each session item has a `type` (progress,
+`resume.headline`, `resume.next_action`, `resume.session_summary`, `resume.open_loops[]` (each
+loop has a non-empty `context` and an anchor or a disposition), `spawned_processes`, and `session_items[]`. Each session item has a `type` (progress,
 commitment, decision, knowledge, lesson, artifact, or open_loop), `context` (at most 600
 characters), `disposition`, the producing `session_id`, and `produced_at`. A decision also
 has `author` and `location`; an artifact has `location` and a `keep` or `remove`

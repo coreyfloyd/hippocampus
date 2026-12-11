@@ -1248,6 +1248,7 @@ def test_subdirectory_handoffs_remove_the_containing_worktree_once(sandbox, mode
     ('process-array', 'spawned_processes must be an array'),
     ('context-length', '.context is 601 chars'),
     ('unanchored', 'has no anchor'),
+    ('context-missing', 'has no context'),
 ])
 @pytest.mark.parametrize('act', [False, True])
 def test_approved_lint_findings_warn_and_allow_sweeping(sandbox, defect, reason, act):
@@ -1261,6 +1262,8 @@ def test_approved_lint_findings_warn_and_allow_sweeping(sandbox, defect, reason,
         data['spawned_processes'] = {}
     elif defect == 'context-length':
         data['resume']['open_loops'][0]['context'] = 'x' * 601
+    elif defect == 'context-missing':
+        data['resume']['open_loops'][0].pop('context')
     else:
         data['resume']['open_loops'][0].pop('disposition')
     path.write_text(json.dumps(data))

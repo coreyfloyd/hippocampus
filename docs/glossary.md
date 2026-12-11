@@ -178,7 +178,7 @@ The per-session list of what one session touched: one entry for each file it cha
 _Avoid_: log, history
 
 **Open loop**:
-One item carried in a handoff, with a disposition saying what should happen to it. A carried item names its session-item type (progress, commitment, decision, knowledge, lesson, artifact, or open loop) and keeps the identity of the session that produced it and when; a decision also keeps who made it and where. A slot that consumes an open loop removes it from the handoff.
+One item carried in a handoff, with its text in a non-empty `context` and a disposition saying what should happen to it. A carried item names its session-item type (progress, commitment, decision, knowledge, lesson, artifact, or open loop) and keeps the identity of the session that produced it and when; a decision also keeps who made it and where. A slot that consumes an open loop removes it from the handoff.
 _Avoid_: todo, task
 
 **Untyped loop**:
