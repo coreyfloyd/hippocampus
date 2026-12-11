@@ -1260,3 +1260,10 @@ The `logs` record write files one change log entry: an item with
 `text`, with optional `date`, `links` and `subject_link`. It needs no approval; R7
 defaults to `logs` for an item with `change_log`, and no other kind accepts one.
 Both kinds answer `lookup`, `write` and `reverse` with the shapes above.
+
+Catch-up uses these same decision requests and routes: approved user decisions
+and unanchored agent decision log entries use R7 through `decisions`, while
+ticket-anchored agent decisions use R2 through `tickets`. An unbound kind leaves
+the item pending and unfiled, with a report reason naming the missing binding.
+The package supplies no decisions writer; the deployment's writer numbers and
+indexes only user-approved records, never agent decision log entries.

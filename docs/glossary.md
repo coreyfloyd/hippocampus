@@ -340,8 +340,11 @@ be dropped with a reason, which writes a settlement receipt and keeps the item i
 the report. Where copies of one identity differ only in anchor or proposal text,
 the copy from the handoff written last wins and the older ones are kept in the
 report as superseded copies; copies that differ in type or other filing content
-stay an error. A commitment files only as a comment on its ticket anchor; without
-one it stays unfiled. A recount with any unfiled item or
+stay an error. Decisions use the record step's routes: user-approved records and
+unanchored agent decision log entries file through the decisions record write;
+ticket-anchored agent decisions file as ticket comments. A missing binding keeps
+the item unfiled with a reason naming that binding. A commitment files only as a
+comment on its ticket anchor; without one it stays unfiled. A recount with any unfiled item or
 inventory error blocks cutover. Every node must provide its own successful report
 for the same cutoff.
 

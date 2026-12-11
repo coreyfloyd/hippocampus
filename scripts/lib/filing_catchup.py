@@ -396,6 +396,8 @@ def file_item(source, decision, plan, ask, anchored_commitments=False):
         return {**checked, 'status': status}
     approval_pending = kind == 'ask' and checked.get('ask_status') == 'filed'
     if checked['status'] != 'filed' and not approval_pending:
+        if checked['status'] == 'unbound':
+            checked['reason'] = 'missing ' + str(kind) + ' binding; item stays unfiled'
         return {**checked, 'status': 'pending'}
     if kind == 'ask':
         result = deliver_ask(ask, checked['ask'], checked)
