@@ -294,3 +294,33 @@ def test_every_writer_retains_wrap_facts_after_compaction(tmp_path, tool, writer
         assert request['touched_projects'] == ['example/project']
         assert request['close_outcomes'] == facts()['close_outcomes']
         assert request['session_summary'] == 'Completed the implementation.'
+
+
+@pytest.mark.parametrize('tool', ['claude', 'codex'])
+def test_wrap_after_pickup_needs_this_sessions_headline(tmp_path, tool):
+    checkpoint(tmp_path, 'A', {'headline': 'hello.py added; test open'})
+    pickup(tmp_path, 'B', tmp_path / 'A.json', tool)
+    planned = command(tmp_path, 'B', 'scripts/lib/checklist.py', 'plan', '--session-id', 'B', tool=tool)
+    assert planned.returncode == 0, planned.stderr
+    handoff = json.loads(planned.stdout)['handoff']
+    assert handoff['resume']['headline'] == ''
+    assert [row['session_id'] for row in handoff['resume']['resumed_chain']] == ['A']
+    for headline, refused in (('', True), ('hello.py and its test committed', False)):
+        resume = dict(handoff['resume'], headline=headline, history_entry='Added the test.',
+                      session_summary='Implemented A.\nAdded the test.')
+        written = command(tmp_path, 'B', 'scripts/lib/handoff.py', 'checkpoint', '--cwd', tmp_path,
+                          '--session-id', 'B', '--trigger', 'wrap', payload=dict(handoff, resume=resume), tool=tool)
+        assert written.returncode == 0, written.stderr
+        checked = command(tmp_path, 'B', 'scripts/lib/checklist.py', 'wrap-check',
+                          '--written-handoff', tmp_path / 'B.json', tool=tool)
+        assert ('resume.headline is empty' in checked.stderr) is refused, checked.stderr
+        if not refused:
+            assert checked.returncode == 0, checked.stderr
+            assert json.loads((tmp_path / 'B.json').read_text())['resume']['headline'] == headline
+
+
+def test_plan_without_pickup_keeps_the_supplied_headline(tmp_path):
+    checkpoint(tmp_path, 'A', {'headline': 'Own work'})
+    planned = command(tmp_path, 'A', 'scripts/lib/checklist.py', 'plan', '--handoff', tmp_path / 'A.json', '--session-id', 'A')
+    assert planned.returncode == 0, planned.stderr
+    assert json.loads(planned.stdout)['handoff']['resume']['headline'] == 'Own work'

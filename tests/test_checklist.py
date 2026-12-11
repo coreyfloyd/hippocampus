@@ -203,7 +203,7 @@ class ChecklistTests(unittest.TestCase):
             self.engine.compose([user, {"name": "repo", "bindings": {"record": {"command": "/other", "consumes": ["decision"]}}}])
 
     def handoff(self):
-        return {"subject": {"session_id": "resumed-session"}, "resume": {"session_summary": "earlier work", "open_loops": [{"type": kind, "context": kind + " text", "session_id": "earlier-session", "produced_at": "2026-10-02T12:00:00Z", "author": "user", "location": "https://example.test/page", "disposition": "keep"} for kind in ["progress", "commitment", "decision", "knowledge", "lesson", "artifact"]]}}
+        return {"subject": {"session_id": "resumed-session"}, "resume": {"headline": "wrap", "session_summary": "earlier work", "open_loops": [{"type": kind, "context": kind + " text", "session_id": "earlier-session", "produced_at": "2026-10-02T12:00:00Z", "author": "user", "location": "https://example.test/page", "disposition": "keep"} for kind in ["progress", "commitment", "decision", "knowledge", "lesson", "artifact"]]}}
 
     def test_bound_slots_receive_carried_items_unchanged_and_acknowledged_items_leave(self):
         profile = self.engine.load_profile(PROFILES / "user.md")

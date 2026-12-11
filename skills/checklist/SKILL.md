@@ -388,7 +388,9 @@ account; they cannot replace it or supply a fallback for the report.
 Write the interactive session's handoff using the
 same checkpoint module as `checkpoint`; call its script directly: `<checkpoint.sh>` is `scripts/checkpoint.sh` in that
 skill's real directory (`../checkpoint/scripts/checkpoint.sh` from this
-one). Use the actual current session identity in either tool. Supply a real
+one). Use the actual current session identity in either tool. Write a one-line
+`resume.headline` for this session's state; after pickup, `plan` leaves it
+empty and `wrap-check` fails until it is written. Supply a real
 `resume.history_entry` account of work since this session's previous history
 entry alongside the complete `resume.session_summary`. The writer appends the
 one-line history entry with the current identity and date and retains earlier
