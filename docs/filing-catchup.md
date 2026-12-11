@@ -106,7 +106,24 @@ Durable checkpoint asks keep the wrap's routes. Project
 writes require `session_summary`, and accept `close_outcomes` and
 `touched_projects`. A decision record requires explicit user approval and its
 author and source, and files through the decisions record write; an agent decision
-tied to no ticket files there as an agent decision log entry. Route items needing approval through `R3` with
+tied to no ticket files there as an agent decision log entry. Catch-up and the
+record step use the same request contract and routing:
+
+- An approved user decision uses `R7`, `entry: "record"`, `author_role: "user"`,
+  `answer: "approve"` and a non-empty `approval_source`.
+- An agent decision with no ticket uses `R7`, `entry: "agent_log"` and
+  `author_role: "agent"`, without approval. Only user-approved records are
+  numbered and indexed by the deployment's writer.
+- A ticket-anchored agent decision uses `R2` through `tickets`, as a ticket comment.
+
+Bind `record_writes.decisions` in the checklist profile; the package supplies no
+decisions writer. Without the binding, the item stays pending and unfiled with
+`reason: "missing decisions binding; item stays unfiled"`. A documents binding
+cannot substitute for it. See [the request fields](../INTERFACE.md#decision-and-change-log-record-writes)
+for `author`, `location`, `decision_record` and its scope. A writer's receipt,
+confirmed by lookup on retry, is required before the decision counts as filed.
+
+Route items needing approval through `R3` with
 full proposal text and `choices`; configure `ask.owner_agent` first. Native
 lesson/knowledge work without a capture receipt remains unfiled: route an
 approval proposal to the ask owner rather than claiming capture.
