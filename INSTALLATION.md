@@ -30,7 +30,8 @@ finish, the helper keeps the backup under the Claude configuration folder and
 prints its path; the next run refuses until that backup is resolved. The Codex
 helper does the same under its own home.
 The helper registers an installed release through the stable `current` path, so
-an upgrade only runs the helper again; the plugin keeps its options and data.
+an upgrade only runs the helper again; the plugin keeps its options, data and
+disabled state. A disabled plugin stays disabled after a rerun or an upgrade.
 An install registered from an earlier release folder moves to `current` the same
 way. A `hippocampus` marketplace from outside the runtime root, such as a
 development checkout, stops the Claude helper before it changes anything. Run
