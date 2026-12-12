@@ -213,11 +213,18 @@ def unstable_identity(item, data, index):
     An empty loop is named by its handoff and position (``handoff.loop_receipt_identity``).
     """
     empty = not isinstance(item.get('context'), str) or not item['context'].strip()
+    if item.get('type') is not None and not isinstance(item['type'], str):
+        return 'has a type that is not a string: ' + json.dumps(item['type'])
     if handoff.is_typed(item):
         if empty:
             return 'is a typed item with no context; it cannot be filed (see #285 for writers)'
-        if not (item.get('session_id') and item.get('produced_at')):
+        # The carry step's field rule (handoff.session_item_identity): non-blank strings.
+        if any(not isinstance(item.get(field), str) or not item[field].strip()
+               for field in ('session_id', 'produced_at')):
             return 'is a typed item without its own session_id and produced_at; the carry step cannot settle it'
+        if not handoff._valid_history_time(item['produced_at']):
+            return ('is a typed item whose produced_at is not an ISO time with a timezone; '
+                    'the carry step cannot settle it')
         return None
     # An untyped or empty loop has a receipt identity or is a loop error: never the legacy filing path.
     if handoff.loop_receipt_identity(item, data, index):
