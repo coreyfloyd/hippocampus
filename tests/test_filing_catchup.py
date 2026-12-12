@@ -463,13 +463,16 @@ def written_identities(tmp_path):
     return [row['identity'] for row in json.loads(path.read_text())] if path.exists() else []
 
 
-@pytest.mark.parametrize('lines', [
+SKIPPED_LINES = [
     pytest.param(lambda r: [r[:40], r], id='torn-line-then-valid-receipt'),
     pytest.param(lambda r: [b'', r], id='blank-middle-line'),
     pytest.param(lambda r: [b'[]', r], id='non-object-row'),
     pytest.param(lambda r: [json.dumps({'identity': {'session_id': 'producer'}}).encode(), r], id='no-valid-identity'),
     pytest.param(lambda r: [b'{"text": "\xff"}', r], id='undecodable-line'),
-])
+]
+
+
+@pytest.mark.parametrize('lines', SKIPPED_LINES)
 def test_lines_the_carry_step_skips_are_warnings_and_never_block(tmp_path, lines):
     settled, open_item = item('settled'), item('open')
     setup(tmp_path, [settled, open_item])
@@ -500,6 +503,48 @@ def test_unreadable_store_is_an_error_and_blocks_writes(tmp_path):
     assert [(row['status'], row['error']) for row in out['items']] == [
         ('pending', 'settled store unreadable; no write attempted')]
     assert written_identities(tmp_path) == []
+
+
+def readers(monkeypatch):
+    monkeypatch.delenv('HANDOFF_LEDGER_DIR', raising=False)
+    sys.path.insert(0, str(ROOT / 'scripts/lib'))
+    import filing_catchup
+    import handoff
+    return handoff, filing_catchup
+
+
+def key(x):
+    return (x['session_id'], x['produced_at'], x['type'], x['context'])
+
+
+@pytest.mark.parametrize('lines', SKIPPED_LINES)
+def test_the_carry_step_and_catch_up_settle_the_same_identities(tmp_path, monkeypatch, lines):
+    handoff, filing_catchup = readers(monkeypatch)
+    settled = item('settled')
+    path = store_path(tmp_path)
+    path.write_bytes(b'\n'.join(lines(json.dumps(receipt(settled)).encode())) + b'\n')
+    read = filing_catchup.settlement_receipts(tmp_path / 'ledger/handoffs')
+    assert set(read['receipts']) == handoff.settled_identities(str(path)) == {key(settled)}
+    assert read['skipped'] == [1]
+
+
+def test_an_undecodable_line_never_stops_a_receipt_write(tmp_path, monkeypatch):
+    handoff, _ = readers(monkeypatch)
+    settled, new = item('settled'), item('new')
+    path = store_path(tmp_path)
+    path.write_bytes(b'{"text": "\xff"}\n' + json.dumps(receipt(settled)).encode() + b'\n')
+    assert handoff.settled_identities(str(path)) == {key(settled)}
+    assert handoff.write_settlement_receipts([receipt(new)], str(path)) == {'written': 1, 'skipped': 0}
+    assert handoff.write_settlement_receipts([receipt(settled)], str(path)) == {'written': 0, 'skipped': 1}
+    assert handoff.settled_identities(str(path)) == {key(settled), key(new)}
+
+
+def test_an_unreadable_store_settles_nothing_and_is_an_error_only_for_catch_up(tmp_path, monkeypatch):
+    handoff, filing_catchup = readers(monkeypatch)
+    store_path(tmp_path).mkdir()
+    assert handoff.settled_identities(str(store_path(tmp_path))) == set()
+    read = filing_catchup.settlement_receipts(tmp_path / 'ledger/handoffs')
+    assert len(read['errors']) == 1 and 'unreadable' in read['errors'][0] and read['receipts'] == {}
 
 
 def test_strict_invalid_receipt_settles_and_warns_only_for_carried_identities(tmp_path):

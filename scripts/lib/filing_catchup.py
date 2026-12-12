@@ -36,15 +36,7 @@ def settlement_receipts(store):
     except OSError as error:
         read['errors'].append('settled store ' + str(path) + ' is unreadable: ' + str(error))
         return read
-    # Split on newlines only: receipts keep raw U+2028 or U+0085 inside their text.
-    lines = data.split(b'\n')
-    if not lines[-1]:
-        lines.pop()
-    for number, line in enumerate(lines, 1):
-        try:
-            row = json.loads(line.decode('utf-8'))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            row = None
+    for number, row in enumerate(handoff.jsonl_rows(data), 1):
         key = handoff.settlement_key(row)
         if not key:
             read['skipped'].append(number)
