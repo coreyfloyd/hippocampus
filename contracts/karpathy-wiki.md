@@ -29,16 +29,16 @@ of the compiled wiki:
   `scripts/memory_store.py write`, which never overwrites one. A fact is compiled
   into the wiki page that owns it, citing the entry as its source; a lesson is
   proposed as a rule.
-- `rules/` holds the rules sources that `scripts/compose_rules.py` composes into
-  each tool's rules files; the profile's `rules` section names the documents it
-  composes. The composed files are generated surfaces, edited only through these
-  sources.
+- Rules sources are the documents the profile's `rules` section names (the
+  package default is under `context/`; a root may keep them in `rules/`), which
+  `scripts/compose_rules.py` composes into each tool's rules files. The composed
+  files are generated surfaces, edited only through these sources.
 
 An entry leaves `memory/` only after its target is written, through
-`scripts/memory_store.py retire`: a compiled fact moves to
-`raw/archive/memory/`, the retained source the wiki page cites, and a promoted
-lesson is deleted. `memory_store.py list` reads the whole store and proposes a
-destination per entry; it writes nothing, so an unattended sweep can run it.
+`scripts/memory_store.py retire`, which moves it to `raw/archive/memory/`: a
+compiled fact's wiki page cites it there as its retained source, and a promoted
+lesson stays recoverable. `memory_store.py list` reads the whole store and
+proposes a destination per entry; it writes nothing, so an unattended sweep can run it.
 
 ## Optional rules profile section
 

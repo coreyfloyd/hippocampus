@@ -5,8 +5,8 @@ Claude Code and Codex run the same commands. ``write`` adds one entry: a ``fact`
 waiting to be compiled into the wiki page that owns it, or a ``lesson`` waiting to
 be proposed as a rule. ``list`` writes nothing: it reports every entry with its
 proposed destination, for improve-harness and its unattended memory sweep. ``retire``
-removes an entry from ``memory/`` only after its target is written: a fact moves to
-``raw/archive/memory/``, where the wiki page cites it; a lesson is deleted.
+moves an entry from ``memory/`` to ``raw/archive/memory/`` only after its target is
+written: a fact's wiki page cites it there, and a lesson stays recoverable.
 """
 import argparse
 import datetime
@@ -64,14 +64,15 @@ def read_entry(path):
 def write(profile, kind, title, body, subject=None):
     _, _, folder = store(profile)
     for value in (title, subject or ""):
-        if "\n" in value or "\r" in value:
+        if len(value.strip().splitlines()) > 1:  # Any separator read_entry splits on.
             raise ValueError("title and subject must be one line")
     if not title.strip() or not body.strip():
         raise ValueError("an entry needs a title and a body")
     # The writing session, for the citation: Codex's own thread takes priority over an inherited Claude one.
     session, tool = next(((os.environ[key], tool) for key, tool in (
         ("CODEX_THREAD_ID", "codex"), ("CLAUDE_SESSION_ID", "claude-code"),
-        ("CLAUDE_CODE_SESSION_ID", "claude-code")) if os.environ.get(key)), ("unknown", "unknown"))
+        ("CLAUDE_CODE_SESSION_ID", "claude-code")) if os.environ.get(key)),
+        ("unknown", "codex" if os.environ.get("HIPPOCAMPUS_HARNESS") == "codex" else "unknown"))
     now = datetime.datetime.now(datetime.timezone.utc)
     rows = [f"kind: {kind}", f"title: {title.strip()}", *([f"subject: {subject.strip()}"] if subject else []),
             f"written: {now.strftime('%Y-%m-%dT%H:%M:%SZ')}", f"written_by: {tool}", f"session_id: {session}"]
@@ -79,6 +80,8 @@ def write(profile, kind, title, body, subject=None):
     stem = f"{now.date().isoformat()}-{slug(title) or 'entry'}"
     for number in range(1, 1000):
         path = folder / (f"{stem}.md" if number == 1 else f"{stem}-{number}.md")
+        if (folder.parent / ARCHIVE / path.name).exists():  # Its citation path is taken.
+            continue
         try:
             with path.open("x", encoding="utf-8") as handle:  # Never overwrite another entry.
                 handle.write(text)
@@ -103,7 +106,8 @@ def listing(profile):
             continue
         proposal = {"destination": KINDS[fields["kind"]]}
         if fields["kind"] == "fact":
-            wanted = slug(fields.get("subject") or fields["title"])
+            subject = fields.get("subject") or fields["title"]
+            wanted = slug(pathlib.PurePosixPath(subject).stem if subject.endswith(".md") else subject)
             candidates = [str(page.relative_to(root)) for page in pages if slug(page.stem) == wanted]
             proposal.update(target=candidates[0] if len(candidates) == 1 else None, candidates=candidates,
                             citation=str(ARCHIVE / path.name))
@@ -122,17 +126,17 @@ def retire(profile, entry, target):
     fields, _ = read_entry(path)
     destination = pathlib.Path(target).expanduser()
     destination = (destination if destination.is_absolute() else root / destination).resolve()
+    if any(destination.is_relative_to(place.resolve()) for place in (folder, root / ARCHIVE)):
+        raise ValueError(f"{target} is in the memory store, not a target; the entry stays in memory/")
     # The target must be written after the entry, so nothing leaves memory/ before its target holds it.
     if not destination.is_file() or destination.stat().st_mtime < path.stat().st_mtime:
         raise ValueError(f"{target} is not written yet; the entry stays in memory/")
-    if fields["kind"] == "lesson":
-        path.unlink()
-        return {"entry": entry, "target": str(destination), "action": "deleted"}
     citation = str(ARCHIVE / path.name)
-    if not destination.is_relative_to((root / "wiki").resolve()):
-        raise ValueError(f"a fact compiles into a wiki page; {target} is not in wiki/")
-    if citation not in destination.read_text(encoding="utf-8"):
-        raise ValueError(f"{target} does not cite {citation}; the entry stays in memory/")
+    if fields["kind"] == "fact":
+        if not destination.is_relative_to((root / "wiki").resolve()):
+            raise ValueError(f"a fact compiles into a wiki page; {target} is not in wiki/")
+        if citation not in destination.read_text(encoding="utf-8"):
+            raise ValueError(f"{target} does not cite {citation}; the entry stays in memory/")
     archived = root / citation
     if archived.exists():
         raise ValueError(f"{citation} already exists; the entry stays in memory/")

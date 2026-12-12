@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 STORE = ROOT / 'scripts/memory_store.py'
 SETUP = ROOT / 'scripts/knowledge_setup.py'
 ROUTES = ('--wiki-followup', 'Wiki maintenance board', '--artifact-followup', 'Project task list')
-TOOL_SESSIONS = ('CODEX_THREAD_ID', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID')
+TOOL_SESSIONS = ('CODEX_THREAD_ID', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'HIPPOCAMPUS_HARNESS')
 
 
 def run(script, *args, stdin='', env=None):
@@ -66,6 +66,7 @@ def test_set_up_creates_the_memory_layer_only_on_the_users_choice():
     assert (root / 'memory/kept.md').read_text() == 'kept entry\n'
     rerun = run(SETUP, 'plan')
     assert json.loads(rerun.stdout)['status'] == 'complete'
+    assert 'memory' not in json.loads(rerun.stdout)['lookup']['detected']
 
 
 def test_both_tools_write_an_entry_and_the_listing_proposes_destinations_without_writing():
@@ -91,27 +92,54 @@ def test_both_tools_write_an_entry_and_the_listing_proposes_destinations_without
     assert lesson_row['proposal']['destination'] == 'rules'
 
 
+def test_write_names_the_codex_harness_and_refuses_any_line_separator():
+    set_up('--memory', 'on')
+    entry = write('lesson', 'Harness only', 'body\n', env={'HIPPOCAMPUS_HARNESS': 'codex'})
+    assert entry['written_by'] == 'codex'
+    sneaky = run(STORE, 'write', '--kind', 'fact', '--title', 'A\u2028kind: lesson', stdin='body')
+    assert sneaky.returncode == 1 and 'one line' in sneaky.stderr
+
+
+def test_a_subject_given_as_a_page_path_proposes_that_page():
+    set_up('--memory', 'on')
+    root = knowledge_root()
+    (root / 'wiki/build-server.md').write_text('# Build server\n')
+    fact = write('fact', 'Nightly', 'Runs at 02:00.\n', '--subject', 'wiki/build-server.md')
+    row = json.loads(run(STORE, 'list').stdout)['entries'][0]
+    assert row['entry'] == fact['entry'] and row['proposal']['target'] == 'wiki/build-server.md'
+
+
 def test_an_entry_leaves_memory_only_after_its_target_is_written():
     set_up('--memory', 'on')
     root = knowledge_root()
     page = root / 'wiki/build-server.md'
-    page.write_text('# Build server\n')
     fact = write('fact', 'Build server runs nightly', 'Runs at 02:00.\n', '--subject', 'Build server')
     citation = json.loads(run(STORE, 'list').stdout)['entries'][0]['proposal']['citation']
 
+    page.write_text('# Build server\n')  # Written after the entry, without the citation.
     uncited = run(STORE, 'retire', '--entry', fact['entry'], '--target', 'wiki/build-server.md')
-    assert uncited.returncode == 1 and (root / fact['entry']).is_file()
+    assert uncited.returncode == 1 and 'does not cite' in uncited.stderr
+    assert (root / fact['entry']).is_file()
 
     page.write_text(f'# Build server\n\nRuns nightly.\n\n## Sources\n\n- {citation}\n')
     retired = run(STORE, 'retire', '--entry', fact['entry'], '--target', 'wiki/build-server.md')
     assert retired.returncode == 0, retired.stderr
     assert not (root / fact['entry']).exists() and (root / citation).is_file()
 
+    again = write('fact', 'Build server runs nightly', 'Still at 02:00.\n')
+    assert again['entry'] != fact['entry']  # The archived name is taken.
+
     lesson = write('lesson', 'Check the branch', 'Read the branch first.\n')
+    for itself in (lesson['entry'], again['entry']):
+        refused = run(STORE, 'retire', '--entry', lesson['entry'], '--target', itself)
+        assert refused.returncode == 1 and 'memory store' in refused.stderr
+    assert (root / lesson['entry']).is_file()
     missing = run(STORE, 'retire', '--entry', lesson['entry'], '--target', str(root / 'rules/agent-rules.md'))
     assert missing.returncode == 1 and (root / lesson['entry']).is_file()
     (root / 'rules').mkdir()
     (root / 'rules/agent-rules.md').write_text('- Read the branch first.\n')
     deleted = run(STORE, 'retire', '--entry', lesson['entry'], '--target', str(root / 'rules/agent-rules.md'))
     assert deleted.returncode == 0, deleted.stderr
+    assert json.loads(deleted.stdout)['action'] == 'archived'
     assert not (root / lesson['entry']).exists()
+    assert (root / 'raw/archive/memory' / Path(lesson['entry']).name).is_file()

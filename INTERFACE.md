@@ -252,14 +252,15 @@ root's `memory/` for the configured knowledge profile, and refuses (exit 1) whil
 profile lacks `memory_enabled: true`. `write --kind fact|lesson --title T [--subject S]`
 reads the body from standard input and creates `memory/<date>-<title>.md` with `kind`,
 `title`, `subject`, `written`, `written_by` (`claude-code` or `codex`, from the session
-variables in section 1) and `session_id`, never overwriting an entry. `list` writes nothing
+variables in section 1 or `HIPPOCAMPUS_HARNESS=codex`) and `session_id`, never overwriting an entry. `list` writes nothing
 and prints `memory`, `problems` (malformed entries) and `entries`, each with its fields and a
 `proposal`: a fact's `destination` `wiki page`, a `target` when exactly one wiki page's name
-matches its subject or title, its `candidates` and the `citation` path in
+matches its subject (a page path matches by its name) or title, its `candidates` and the `citation` path in
 `raw/archive/memory/`; a lesson's `destination` `rules` and the profile's
 `rules.cross_tool_document` as `target`. `retire --entry E --target T` refuses unless the
-target file was written after the entry; a fact's target must be a wiki page citing the
-entry, and the entry moves to its citation path; a lesson's entry is deleted.
+target file is outside `memory/` and `raw/archive/memory/` and was written after the
+entry; a fact's target must also be a wiki page citing the entry. The entry then moves to
+its path in `raw/archive/memory/`, the citation for a fact.
 
 ### Master index and output catalog
 

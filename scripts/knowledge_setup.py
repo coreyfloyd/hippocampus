@@ -36,6 +36,7 @@ policy = _load("knowledge_policy_setup", HERE / "policy_setup.py")
 reader = policy.reader
 EXAMPLE = HERE.parent / "profiles/karpathy-wiki.example.md"
 FOLDERS = ("raw", "output", "docs", "wiki")
+BUILT_IN = (*FOLDERS, "memory")  # Searched or reviewed already; never a lookup addition.
 # A new session cache starts from the package's shape (contracts/karpathy-wiki.md, Session cache).
 SESSION_CACHE_TEMPLATE = pathlib.Path(__file__).resolve().parents[1] / "contracts/session-cache.md"
 FILES = (("operation_log_file", "docs/log.md"), ("decision_log_file", "docs/DECISIONS.md"),
@@ -94,7 +95,7 @@ def lookup_answer(base, current, lookup, problems):
             problems.append(f"lookup addition {path!r} must be a path relative to knowledge_root")
         elif base and not target.resolve().is_relative_to(base.resolve()):
             problems.append(f"lookup addition {path!r} is outside knowledge_root")
-        elif pathlib.PurePath(path).parts[0] in FOLDERS:
+        elif pathlib.PurePath(path).parts[0] in BUILT_IN:
             problems.append(f"lookup addition {path!r} is a built-in location, searched already")
         elif base and not (target.is_dir() or target.suffix == ".md" and target.is_file()):
             problems.append(f"lookup addition {path!r} is not a folder or Markdown index file in knowledge_root")
@@ -190,7 +191,7 @@ def plan(profile, root=None, routes=None, lookup=None, memory=None):
     current = lookup_module.current(original)
     listed = {row["path"] for row in current["additions"]}
     detected = sorted(path.name for path in base.iterdir() if path.is_dir() and not path.name.startswith(".")
-                      and path.name not in FOLDERS and path.name not in listed) if base and base.is_dir() else []
+                      and path.name not in BUILT_IN and path.name not in listed) if base and base.is_dir() else []
     result["lookup"] = {"detected": detected, "current": current, "proposed": None}
     if lookup is not None:
         answer = lookup_answer(base, current, lookup, result["conflicts"])
