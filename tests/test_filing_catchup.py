@@ -659,6 +659,43 @@ def test_loop_without_a_fileable_identity_is_an_error_and_never_written(tmp_path
     assert stored(tmp_path) == [record_identity_of(item())]
 
 
+def inventory_of(tmp_path, loops):
+    sys.path.insert(0, str(ROOT / 'scripts/lib'))
+    import filing_catchup
+    path = tmp_path / 'one.json'
+    path.write_text(json.dumps({'subject': {'session_id': 'carrier'}, 'written_at': WRITTEN,
+                                'resume': {'open_loops': loops}}))
+    items, _, _, errors, loop_errors, _ = filing_catchup.inventory(tmp_path, CUTOFF, {})
+    return path, [row['item']['context'] for row in items.values()], errors, loop_errors
+
+
+@pytest.mark.parametrize('field, value, problem', [
+    ('session_id', '   ', 'without its own session_id and produced_at'),
+    ('session_id', 7, 'without its own session_id and produced_at'),
+    ('produced_at', '  ', 'without its own session_id and produced_at'),
+    ('produced_at', ['x'], 'without its own session_id and produced_at'),
+    ('produced_at', '2026-11-18T12:00:00', 'whose produced_at is not an ISO time with a timezone'),
+], ids=['blank-session', 'int-session', 'blank-time', 'list-time', 'naive-time'])
+def test_malformed_typed_item_provenance_is_one_loop_error_and_the_good_item_survives(tmp_path, field, value,
+                                                                                      problem):
+    sys.path.insert(0, str(ROOT / 'scripts/lib'))
+    import handoff
+    bad = {**item('bad'), field: value}
+    path, contexts, errors, loop_errors = inventory_of(tmp_path, [bad, item('good')])
+    assert errors == [] and contexts == ['good']
+    assert loop_errors == [str(path) + ': open_loops[0] is a typed item ' + problem
+                           + '; the carry step cannot settle it']
+    assert handoff.session_item_identity(bad) is None
+
+
+@pytest.mark.parametrize('kind', [[], {}, 5], ids=['list', 'dict', 'int'])
+def test_a_non_string_type_is_one_loop_error_and_the_good_item_survives(tmp_path, kind):
+    bad = {'type': kind, 'context': 'bad', 'session_id': 'producer', 'produced_at': '2026-11-03T12:00:00Z'}
+    path, contexts, errors, loop_errors = inventory_of(tmp_path, [bad, item('good')])
+    assert errors == [] and contexts == ['good']
+    assert loop_errors == [str(path) + ': open_loops[0] has a type that is not a string: ' + json.dumps(kind)]
+
+
 @pytest.mark.parametrize('drop, problem', [
     ('written_at', 'has no producing time in the item or its handoff; a file time is not an identity'),
     ('subject', 'has no producing session in the item or its handoff; a file name is not an identity'),
