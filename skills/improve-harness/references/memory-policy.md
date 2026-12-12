@@ -19,5 +19,7 @@ A lesson routing can replace the default table with non-rule destinations, for e
 | User context or reference knowledge | A note in `knowledge/context/` or `knowledge/wiki/`, relative to the knowledge profile |
 
 These destinations and the policy apply in both tools; a missing memory store
-skips only the memory step. Promotion makes knowledge available beyond one tool's
+skips only the memory step. The knowledge-root memory layer (`memory/`) is read the
+same way in both tools, so under `promote` Codex reviews it too: a fact entry goes to
+the wiki page that owns it, a lesson entry to a rules destination. Promotion makes knowledge available beyond one tool's
 memory; native placement preserves the tool's own choices.

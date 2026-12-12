@@ -251,8 +251,12 @@ The lesson routing can override this with a durable proposal sink; headless runn
 without one return full proposals to their parent or report a persistence blocker.
 The [routing contract](../skills/improve-harness/references/memory-policy.md) accepts
 `memory-policy: native` (default, no placement changes) or `promote` (propose
-moving session memories to configured destinations after approval). Codex skips memory review because it
-has no comparable agent-written store; other routing still applies.
+moving session memories to configured destinations after approval). Codex skips native memory review because it
+has no comparable agent-written store; other routing still applies. Both tools read
+the optional knowledge-root memory layer (`memory/`): under `promote` each fact entry
+is proposed for its wiki page and each lesson for a rules destination, and
+`/hippocampus:improve-harness memory sweep` proposes for the whole store on a schedule
+without changing a file.
 
 The [sweep command](sweep.md) reports abandoned sessions across a directory
 and its sibling worktrees, or the whole machine. It defaults to watch-only mode

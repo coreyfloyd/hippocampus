@@ -15,6 +15,31 @@ body only to the configured knowledge root. The body can declare a personal
 taxonomy, local operations conventions, or optional source-library routing; it
 is deliberately local configuration, not package content.
 
+## Layers outside the wiki
+
+Two optional knowledge-root layers sit beside `raw/` and `wiki/` and are not part
+of the compiled wiki:
+
+- `memory/` holds agent memories that span repositories: short entries a session
+  in Claude Code or Codex writes for later placement. It exists only when the
+  user chose it in `hippocampus-set-up`, which records `memory_enabled: true`.
+  Each entry is one Markdown file with frontmatter `kind` (`fact` or `lesson`),
+  `title`, an optional `subject` naming the concept that owns a fact, `written`,
+  `written_by` (the tool) and `session_id`. Both tools write entries only through
+  `scripts/memory_store.py write`, which never overwrites one. A fact is compiled
+  into the wiki page that owns it, citing the entry as its source; a lesson is
+  proposed as a rule.
+- `rules/` holds the rules sources that `scripts/compose_rules.py` composes into
+  each tool's rules files; the profile's `rules` section names the documents it
+  composes. The composed files are generated surfaces, edited only through these
+  sources.
+
+An entry leaves `memory/` only after its target is written, through
+`scripts/memory_store.py retire`: a compiled fact moves to
+`raw/archive/memory/`, the retained source the wiki page cites, and a promoted
+lesson is deleted. `memory_store.py list` reads the whole store and proposes a
+destination per entry; it writes nothing, so an unattended sweep can run it.
+
 ## Optional rules profile section
 
 The optional `rules` frontmatter section records the choices approved through
@@ -125,7 +150,9 @@ It adds its own portable profile, installation, research, and audit contracts.
 Humans select a coherent raw-source subset. `wiki-compile` compiles only
 that subset, never a backlog sweep. A selected-subset manifest records each
 source's root-relative path, original provenance, and requested disposition.
-Reports are not raw compiler input. Sources marked `compile_exclude: true`,
+Reports are not raw compiler input. A selected `memory/` fact entry is compiler
+input like a raw source: its page cites the entry at its `raw/archive/memory/`
+path, and the entry moves there once the page is written. Sources marked `compile_exclude: true`,
 `compile_mode: exclude` or `use: artifact` are excluded; `compile_mode: update`
 requires its targeted update workflow. Absorption status does not imply ingestion.
 

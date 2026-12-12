@@ -130,7 +130,14 @@ An optional declaration on a produced surface in the lesson routing, naming the 
 The three rules `harness.py edit` checks before applying a slim change: no new pointer from the target into another repository or package, headings other files cite by name are kept, and extracted material stays inside the target's own directory. A change that breaks one is returned as a finding for the user and never applied.
 
 **Knowledge root**:
-The configured root containing retained sources in `raw/`, research artifacts in `output/`, operating records in `docs/`, and a compiled `wiki/`.
+The configured root containing retained sources in `raw/`, research artifacts in `output/`, operating records in `docs/`, and a compiled `wiki/`, with the optional memory layer in `memory/` and rules sources in `rules/` outside the wiki.
+
+**Memory layer**:
+The knowledge root's optional `memory/` folder of memory entries: agent memories that span repositories, written by a session in Claude Code or Codex through `memory_store.py write`. It exists only when the user chose it in set-up (`memory_enabled: true`). A fact entry is compiled into the wiki page that owns it and moves to `raw/archive/memory/`, which the page cites; a lesson entry is proposed as a rule and deleted once the rule is written. Nothing leaves the folder before its target is written.
+_Avoid_: shared memory, vault memory
+
+**Memory sweep**:
+An unattended improve-harness run over the whole memory layer that proposes a destination for every entry through the unattended proposal path and changes no file.
 
 **Knowledge lookup**:
 A local-only read of the knowledge root, by the `knowledge-lookup` skill, for what is already recorded about a named reference. It walks the indexes down: the session cache, the master index to pick a topic, that topic's indexes to pick articles (the output catalog for reports), then the pages. Only as a fallback does it search the compiled wiki, operating records, research outputs, retained raw sources and the user's search additions, in that order and bounded. It reports a cited hit, a miss or an access error. It never searches the web, asks for a product decision or writes knowledge; research skills run it first and own any external research. A short reminder at session start and after compaction names it, and once set-up turns it on, so does a reminder on prompts that look for something already recorded.

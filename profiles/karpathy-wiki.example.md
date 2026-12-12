@@ -22,6 +22,8 @@ artifact_followup_destination: "Describe the task system and routing rules for s
 # meeting_record_template: templates/meeting.md
 # Templates are Markdown files: relative to the knowledge root, or explicit absolute paths.
 # Record folders stay within the root; validation creates no files.
+# The optional memory layer, off unless you choose it in set-up, which then creates memory/.
+# memory_enabled: true
 # Optional rules and memory choices, written by setup. Omit this
 # section to use the standard preset. The document locations are relative to
 # the knowledge root; each installed tool has one row.
