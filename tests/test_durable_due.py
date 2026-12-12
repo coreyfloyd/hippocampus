@@ -103,6 +103,34 @@ def test_no_activity_since_the_last_pass_gets_no_pass_even_after_four_hours(sess
     assert code == 0 and answer['due'] is None
 
 
+def test_session_enrolled_after_its_only_activity_is_idle_due(session):
+    harness, write, due, *_ = session
+    write(prompt(harness, 'Fix the parser', ago(minutes=70)), reply(harness, ago(minutes=60)))
+    code, answer = due(enrolled=ago(minutes=55))
+    assert code == 0
+    assert answer['due'] == 'idle' and answer['excluded'] is None
+    assert answer['last_activity_at'] is not None
+
+
+def test_session_enrolled_after_its_activity_is_not_due_until_quiet(session):
+    harness, write, due, *_ = session
+    write(prompt(harness, 'Fix the parser', ago(minutes=12)), reply(harness, ago(minutes=10)))
+    assert due('--idle-minutes', '50', enrolled=ago(minutes=5))[1]['due'] is None
+
+
+def test_activity_before_a_pass_is_not_new_even_with_an_older_enrollment(session):
+    harness, write, due, *_ = session
+    write(prompt(harness, 'Fix the parser', ago(hours=6)), reply(harness, ago(hours=5, minutes=50)))
+    assert due(enrolled=ago(hours=7), last_pass=ago(hours=5))[1]['due'] is None
+
+
+def test_session_with_no_activity_is_never_due(session):
+    harness, write, due, *_ = session
+    write()
+    code, answer = due(enrolled=ago(hours=24))
+    assert code == 0 and answer['due'] is None
+
+
 def test_a_pass_turn_is_never_activity(session):
     harness, write, due, *_ = session
     real = [prompt(harness, 'Fix the parser', ago(hours=6)), reply(harness, ago(hours=5, minutes=55))]

@@ -127,9 +127,11 @@ timezone. Activity is the newest entry in the session's transcript outside pass 
 turns: a turn whose prompt starts with `Scheduled durable checkpoint` (also inside one
 `<hc …>` relay wrapper), `Keep-warm wake:` or `Timed checkpoint:` lasts until the next
 other prompt. So the scheduler's prompt must start with `Scheduled durable checkpoint`.
-A pass is due only with activity after the later of `--enrolled` and `--last-pass`:
+A pass is due only with activity: before the first pass (no `--last-pass`), any activity
+in the session counts, even before `--enrolled`; after a pass, only activity after
+`--last-pass` counts. It is
 `idle` once the session has been quiet for `--idle-minutes` (default 50 for Claude Code and 20 for Codex); `active` once
-`--active-hours` have passed since then while the session was active within
+`--active-hours` have passed since the later of `--enrolled` and `--last-pass` while the session was active within
 `--idle-minutes`. These thresholds aim to reuse cached context, but retention, prefix matching and scheduler delays can still produce a cold first request. A session with nothing new gets no pass.
 An unattended session answers `excluded: "unattended"` and is never enrolled. A transcript
 that cannot be found or read prints `due: null` with an `error` and exits 1: report it,
