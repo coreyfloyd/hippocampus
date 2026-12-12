@@ -402,8 +402,9 @@ def durable_due(session_id: str, harness: str, enrolled: str, last_pass: str | N
                 idle_minutes: float | None = None, active_hours: float = 4) -> dict[str, Any]:
     """Whether a scheduled durable pass is due now: idle, active, or None.
 
-    Due only with activity since the last pass (or enrollment): idle once quiet
-    for idle_minutes, active once active_hours have passed since then while the
+    Due only with activity: any activity before the first pass, then only activity
+    after the last pass. Idle once quiet for idle_minutes, active once active_hours
+    have passed since the later of enrollment and the last pass while the
     session was active within idle_minutes, aiming to reuse cached context without guaranteeing a cache hit.
     """
     idle_minutes = IDLE_MINUTES[harness] if idle_minutes is None else idle_minutes
@@ -417,7 +418,7 @@ def durable_due(session_id: str, harness: str, enrolled: str, last_pass: str | N
     latest = last_activity(session_id, harness)
     result = {"due": None, "excluded": None,
               "last_activity_at": latest and latest.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")}
-    if latest is None or latest <= since:
+    if latest is None or (last_pass and latest <= since):
         return result
     now = datetime.now(timezone.utc)
     if now - latest >= timedelta(minutes=idle_minutes):
