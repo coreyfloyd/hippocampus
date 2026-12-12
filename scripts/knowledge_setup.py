@@ -9,7 +9,8 @@ has it, and the exact changes that would complete it, and writes nothing.
 ``apply`` recomputes the plan, refuses a changed plan, creates only what is
 missing and writes the profile. Existing files, profile lines and body text are
 kept; a released profile with ``wiki_enabled: false`` stays readable and is
-upgraded only through an approved plan.
+upgraded only through an approved plan. The optional memory layer (``memory/`` and
+``memory_enabled: true``) is planned only when the user chooses it with ``--memory on``.
 """
 import argparse
 import contextlib
@@ -35,6 +36,7 @@ policy = _load("knowledge_policy_setup", HERE / "policy_setup.py")
 reader = policy.reader
 EXAMPLE = HERE.parent / "profiles/karpathy-wiki.example.md"
 FOLDERS = ("raw", "output", "docs", "wiki")
+BUILT_IN = (*FOLDERS, "memory")  # Searched or reviewed already; never a lookup addition.
 # A new session cache starts from the package's shape (contracts/karpathy-wiki.md, Session cache).
 SESSION_CACHE_TEMPLATE = pathlib.Path(__file__).resolve().parents[1] / "contracts/session-cache.md"
 FILES = (("operation_log_file", "docs/log.md"), ("decision_log_file", "docs/DECISIONS.md"),
@@ -93,7 +95,7 @@ def lookup_answer(base, current, lookup, problems):
             problems.append(f"lookup addition {path!r} must be a path relative to knowledge_root")
         elif base and not target.resolve().is_relative_to(base.resolve()):
             problems.append(f"lookup addition {path!r} is outside knowledge_root")
-        elif pathlib.PurePath(path).parts[0] in FOLDERS:
+        elif pathlib.PurePath(path).parts[0] in BUILT_IN:
             problems.append(f"lookup addition {path!r} is a built-in location, searched already")
         elif base and not (target.is_dir() or target.suffix == ".md" and target.is_file()):
             problems.append(f"lookup addition {path!r} is not a folder or Markdown index file in knowledge_root")
@@ -103,7 +105,7 @@ def lookup_answer(base, current, lookup, problems):
     return answer
 
 
-def plan(profile, root=None, routes=None, lookup=None):
+def plan(profile, root=None, routes=None, lookup=None, memory=None):
     profile = pathlib.Path(profile)
     routes = {key: value for key, value in (routes or {}).items() if value is not None}
     original = profile.read_bytes().decode("utf-8") if profile.is_file() else None
@@ -132,6 +134,11 @@ def plan(profile, root=None, routes=None, lookup=None):
         field("knowledge_root", root_value)
     if values.get("wiki_enabled") == "false":
         field("wiki_enabled", None)
+    # The memory layer is the user's choice: only --memory changes it, and off keeps memory/ and its entries.
+    memory_on = memory == "on" if memory else values.get("memory_enabled") == "true"
+    result["memory"] = {"current": values.get("memory_enabled") == "true", "proposed": memory_on}
+    if memory:
+        field("memory_enabled", "true" if memory_on else None)
     for key, default in FILES:
         field(key, values.get(key) or default)
     unusable = placeholders()
@@ -148,7 +155,7 @@ def plan(profile, root=None, routes=None, lookup=None):
         resolved = base.resolve()
         if not base.exists() and not base.parent.is_dir():
             result["conflicts"].append(f"{base.parent} does not exist; create it or choose another root")
-        directories = [base, *(base / name for name in FOLDERS)]
+        directories = [base, *(base / name for name in FOLDERS), *([base / "memory"] if memory_on else [])]
         files = []
         for key, default in FILES:
             relative = pathlib.Path(values.get(key) or default)
@@ -184,7 +191,7 @@ def plan(profile, root=None, routes=None, lookup=None):
     current = lookup_module.current(original)
     listed = {row["path"] for row in current["additions"]}
     detected = sorted(path.name for path in base.iterdir() if path.is_dir() and not path.name.startswith(".")
-                      and path.name not in FOLDERS and path.name not in listed) if base and base.is_dir() else []
+                      and path.name not in BUILT_IN and path.name not in listed) if base and base.is_dir() else []
     result["lookup"] = {"detected": detected, "current": current, "proposed": None}
     if lookup is not None:
         answer = lookup_answer(base, current, lookup, result["conflicts"])
@@ -221,8 +228,8 @@ def plan(profile, root=None, routes=None, lookup=None):
     return result
 
 
-def apply(profile, fingerprint, root=None, routes=None, lookup=None):
-    fresh = plan(profile, root, routes, lookup)
+def apply(profile, fingerprint, root=None, routes=None, lookup=None, memory=None):
+    fresh = plan(profile, root, routes, lookup, memory)
     if fresh["approval_fingerprint"] != fingerprint:
         raise ValueError("the approved knowledge setup changed; rerun plan and approve the new fingerprint")
     if not fresh["ready"]:
@@ -267,6 +274,8 @@ def main():
     parser.add_argument("--lookup-clear", action="store_true", help="remove every user search addition and the tool")
     parser.add_argument("--lookup-prompt-reminder", choices=("on", "off"),
                         help="turn the lookup prompt reminder of both tools on or off")
+    parser.add_argument("--memory", choices=("on", "off"),
+                        help="the user's choice to turn the memory layer (memory/) on or off; off keeps memory/")
     parser.add_argument("--approval-fingerprint", help="fingerprint printed by the approved plan")
     args = parser.parse_args()
     lookup = None
@@ -280,11 +289,11 @@ def main():
               "artifact_followup_destination": args.artifact_followup}
     try:
         if args.command == "plan":
-            result = plan(profile, args.root, routes, lookup)
+            result = plan(profile, args.root, routes, lookup, args.memory)
         else:
             if not args.approval_fingerprint:
                 parser.error("apply requires --approval-fingerprint from the approved plan")
-            result = apply(profile, args.approval_fingerprint, args.root, routes, lookup)
+            result = apply(profile, args.approval_fingerprint, args.root, routes, lookup, args.memory)
     except (OSError, ValueError, policy.compose.ComposeError) as exc:
         print(f"knowledge-setup: {exc}", file=sys.stderr)
         return 1

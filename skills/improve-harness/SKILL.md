@@ -1,6 +1,6 @@
 ---
 name: improve-harness
-description: "Fold what a session taught into rules files, skills, agent definitions, or memory, with one placement per lesson. Use at wrap-up, or when the user says \"from now on\", \"remember this\", \"make this a durable rule\", \"always/never do X\", or asks where a rule belongs. Interactive: proposes, then waits. Unattended: carries proposals."
+description: "Fold what a session taught into rules files, skills, agent definitions, or memory, with one placement per lesson. Use at wrap-up, or when the user says \"from now on\", \"remember this\", \"make this a durable rule\", \"always/never do X\", or asks where a rule belongs; also, on a schedule, to sweep the knowledge-root memory store. Interactive: proposes, then waits. Unattended: carries proposals."
 ---
 
 # Improve Harness
@@ -58,6 +58,7 @@ Make the placement call **once per lesson**, using the implementation ladder abo
 | Behavior of one agent type | **That agent's definition** |
 | A constraint of one repository | **That repository's shared source**, named by `rules_setup.py repository` (below) |
 | Something every session must obey, in any repository | **The user-level rules file** (`~/.claude/CLAUDE.md` for Claude Code, `~/.codex/AGENTS.md` for Codex; both when it binds both tools). Last resort for rules |
+| A fact or lesson spanning repositories whose wiki page or rule is not settled yet | **The knowledge-root memory layer** (`memory/`), when set-up turned it on: write it with `memory_store.py write` (below) |
 | A cross-session fact the agent needs that is not a rule and has no narrower trigger | **Memory**, when the running tool has an agent-written store; otherwise flag the missing destination |
 
 ### Repository rules
@@ -139,6 +140,13 @@ with `auto_apply.lessons: propose`, this table applies.
 
 Unattended runs carry proposals because approval needs a present user; waiting stalls the run, and self-approval defeats the gate. A subagent inherits its parent's mode.
 
+**Memory sweep.** `/hippocampus:improve-harness memory sweep` reviews the whole
+knowledge-root store without the user, for a schedule, in both tools: run
+`memory_store.py list`, propose every entry as under `promote` in step (e), and emit
+the proposals as AFK output. The entries are their own grounding. It runs only the
+memory step and changes no file, even with auto-apply on; with the layer off it
+reports that and stops.
+
 **AFK output.** Emit one proposal per placement decision, in full, never self-approved
 or applied. Before emitting, read `references/afk-output.md` for the item fields, a
 configured durable sink, factory sessions and subagents, and how carried items return.
@@ -167,13 +175,19 @@ When (c) holds and the skill genuinely applied, the fix is almost always a **des
 
 **(d) Agent definitions dispatched this session.** If a subagent misbehaved because its *definition* was wrong — stale path, missing constraint, an instruction that produced the wrong behavior — same grounded-edit pattern applied to that agent's definition file. An agent never dispatched this session is out of scope.
 
-**(e) Memory.** Use only the running tool's own agent-written memory store
-(resolve symlinks first). If none exists or memory is disabled, skip this step
-and report why; do not emulate a store or use another tool's. Codex currently
-has no comparable agent-written store, so report it skipped. Routing still runs
-for the other surfaces.
+**(e) Memory.** Two stores can apply. The running tool's own agent-written store
+(resolve symlinks first): Codex currently has none, so report it skipped. And the
+knowledge-root memory layer, when the knowledge profile sets `memory_enabled: true`:
+both tools read it with `python3 <package-root>/scripts/memory_store.py list`, which
+writes nothing and gives each entry's `kind` and `proposal`. If neither store exists
+or memory is disabled, skip this step and report why; do not emulate a store or use
+another tool's. Routing still runs for the other surfaces.
 
-Review memories **recalled or written this session**; no full-store sweep.
+To write a knowledge-root entry, pipe its body to `memory_store.py write --kind
+fact|lesson --title <title> [--subject <owning concept>]`; it refuses while the layer
+is off and never overwrites an entry.
+
+Review native memories **recalled or written this session**; no full-store sweep.
 Check their facts, paths, flags, and commands against reality and later decisions.
 Under `native`, propose no placement changes; flag verification failures and
 propose correction or deletion through the mode's approval path. Under `promote`,
@@ -181,6 +195,15 @@ also check each memory against the configured destinations: propose every move
 as one HITL table row or AFK `lesson` item with its target text and deletion of
 the original. Keep only facts with no other home; never delete before the target
 has been written successfully. Accuracy corrections use the same approval path.
+
+Under `promote`, review every knowledge-root entry, one row or `lesson` item each: a
+`fact` goes to a wiki page (its `proposal.target` when one page matches, otherwise the
+page you find owns it or a new one) through `wiki-compile`, which cites the entry; a
+`lesson` goes to the rules destination the routing chooses (`proposal.target` is the
+configured cross-tool rules document). After the target is written, run
+`memory_store.py retire --entry <entry> --target <written file>`, which moves the entry to
+`raw/archive/memory/`; it refuses while the target is unwritten, is in the memory store,
+or is a page that does not cite the entry, so the entry stays.
 
 In both modes and under either policy, mechanically cross-check any index:
 every memory file gets one index line, every line points at an existing file.
@@ -251,7 +274,7 @@ running tool's skill creator, never written here (`references/new-skill.md`). Do
 ```
 Routing: <knowledge profile path | default>
 Surfaces scanned: rules · skills+agents (<list>) · memory (<n> recalled or written)
-Memory: <policy; reviewed count | skipped — reason>
+Memory: <policy; native reviewed count, knowledge-root entries count | skipped — reason>
 Mode: HITL | AFK
 Over-limit files: <measurement rows | recorded lines and reported rows (auto-apply) | none>
 Duplicate rules: <duplicate-rule rows with both spans, match, score and action | recorded lines and reported rows (auto-apply) | none>

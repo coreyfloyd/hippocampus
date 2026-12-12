@@ -224,7 +224,7 @@ also exits 2 with a reason on stderr and no stdout.
 
 ### Knowledge setup
 
-`python3 scripts/knowledge_setup.py plan [--root R] [--wiki-followup W] [--artifact-followup A]`
+`python3 scripts/knowledge_setup.py plan [--root R] [--wiki-followup W] [--artifact-followup A] [--memory on|off]`
 plans the knowledge setup for the configured knowledge profile and writes nothing. An
 omitted option keeps the profile's value. It prints `status` (`complete` when the
 profile and every path it names already form the knowledge setup and pass
@@ -236,12 +236,31 @@ kind, a root without a parent directory, or a proposed profile `validate_profile
 `preserved` (existing paths and an unchanged profile), `profile_fields` (each field's
 `current` and `proposed` value; a released `wiki_enabled: false` is proposed for removal),
 `profile_diff`, `profile_exists`, `problems` (a lesson routing problem, reported without
-blocking the knowledge setup), `file_states` and `approval_fingerprint`. A profile
+blocking the knowledge setup), `memory` (the memory layer's `current` and `proposed` choice),
+`file_states` and `approval_fingerprint`. Only `--memory on` proposes `memory_enabled: true`
+and a missing `memory/`; `--memory off` removes the field and keeps `memory/`. A profile
 the reader refuses exits 1 with its message. `apply` with the same options and
 `--approval-fingerprint F` recomputes the plan and refuses (exit 1) a changed plan or one
 that is not `ready`; otherwise it creates only the missing directories and empty files,
 validates the candidate profile, and writes it atomically, keeping every other line and
 the body. A failed validation removes what it created and leaves the profile unchanged.
+
+### Memory layer
+
+`python3 scripts/memory_store.py [--profile P] write|list|retire` works on the knowledge
+root's `memory/` for the configured knowledge profile, and refuses (exit 1) while the
+profile lacks `memory_enabled: true`. `write --kind fact|lesson --title T [--subject S]`
+reads the body from standard input and creates `memory/<date>-<title>.md` with `kind`,
+`title`, `subject`, `written`, `written_by` (`claude-code` or `codex`, from the session
+variables in section 1 or `HIPPOCAMPUS_HARNESS=codex`) and `session_id`, never overwriting an entry. `list` writes nothing
+and prints `memory`, `problems` (malformed entries) and `entries`, each with its fields and a
+`proposal`: a fact's `destination` `wiki page`, a `target` when exactly one wiki page's name
+matches its subject (a page path matches by its name) or title, its `candidates` and the `citation` path in
+`raw/archive/memory/`; a lesson's `destination` `rules` and the profile's
+`rules.cross_tool_document` as `target`. `retire --entry E --target T` refuses unless the
+target file is outside `memory/` and `raw/archive/memory/` and was written after the
+entry; a fact's target must also be a wiki page citing the entry. The entry then moves to
+its path in `raw/archive/memory/`, the citation for a fact.
 
 ### Master index and output catalog
 

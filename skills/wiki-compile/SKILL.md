@@ -18,6 +18,7 @@ Run `python3` with `../../scripts/validate_profile.py` (resolved relative to thi
 - An approved upstream stance (the reader's chosen side of a disagreement) goes into the article's `## Position` section, attributed to the reader with the date and the report it came from. Keep each side's claims with their sources in the body or `## Tensions`: a position records which side the reader holds; it never deletes the other side or presents the reader's view as a source claim.
 - When a source set is insufficiently grounded, use `research-sources` in **Improve evidence** mode before compiling. Compile from the evaluated source set, not an unsupported transcript alone.
 - Exclude corpora marked `compile_exclude` or `compile_mode: exclude`; route `compile_mode: update` sources through their targeted update workflow.
+- A `memory/` fact entry (from improve-harness under `promote`) is a selected source like a raw file. List the store with `python3 ../../scripts/memory_store.py list`: the entry's `proposal.target` names its owning page when one matches, and `proposal.citation` is the path to cite in `## Sources`. Once the page is written, run `memory_store.py retire --entry <entry> --target <page>`, which moves the entry to that cited path in `raw/archive/memory/`; it refuses while the page is unwritten or does not cite it, and the entry stays. A lesson entry is not compile input.
 
 ## Stance
 

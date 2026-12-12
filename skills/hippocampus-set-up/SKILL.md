@@ -18,6 +18,8 @@ Before asking for values, explain that the knowledge setup is required and one k
 - `docs/`: AI-maintained operating records, including the operation log and decision log;
 - `wiki/`: compiled, atomic articles connected by wikilinks, with `wiki/hot.md` as the session cache, the recent-context entry point.
 
+Describe the optional memory layer too: a `memory/` folder for agent memories that span repositories, written by a session in either tool and later compiled into the wiki page that owns each fact or proposed as a rule for each lesson. It is off unless the user chooses it; ask, and pass `--memory on` to `plan` only on a yes (`--memory off` turns it off and keeps `memory/` and its entries). The plan's `memory` shows the current and proposed choice; omitting the option keeps it.
+
 Explain the main flow: research creates an inline answer or an artifact; an approved distribution step moves useful findings to the wiki, named targets or follow-up work. `wiki-compile` and `wiki-audit` compile and audit the wiki. Wikilinks are a portable Markdown convention; no particular editor is required, and Obsidian is one optional client for browsing the result.
 
 ## Inspect before asking

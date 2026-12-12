@@ -11,7 +11,7 @@ TOP_LEVEL_FIELDS = {
     "wiki_enabled",
     "meeting_transcript_source", "meeting_event_source", "meeting_note_path",
     "meeting_record_folder", "meeting_record_template",
-    "rules", "auto_apply", "output_catalog_file",
+    "rules", "auto_apply", "output_catalog_file", "memory_enabled",
 }
 
 RULE_FIELDS = {"preset", "cross_tool_document", "development_document", "tools"}
@@ -228,6 +228,8 @@ def validate(path, require_wiki=False, planned=()):
     wiki_enabled = wiki_value != "false"
     if values.get("auto_apply", "false") not in ("true", "false"):
         fail("auto_apply must be true or false")
+    if values.get("memory_enabled", "false") not in ("true", "false"):
+        fail("memory_enabled must be true or false")
 
     # Checks common to both wiki states run first, so a profile missing more
     # than one canonical directory or file may report a different offender
@@ -235,6 +237,8 @@ def validate(path, require_wiki=False, planned=()):
     # defect still fails with the same message either way).
     for key in ("raw", "output", "docs"):
         contained(root, root / key, key, planned)
+    if values.get("memory_enabled") == "true":
+        contained(root, root / "memory", "memory", planned)
     for key in ("operation_log_file", "decision_log_file"):
         contained_file(root, values.get(key), key, planned)
     if not values.get("artifact_followup_destination"):
