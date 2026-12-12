@@ -1801,20 +1801,30 @@ def is_interactive(payload: Mapping[str, Any], entrypoint: str | None = None) ->
     return (entrypoint or os.environ.get("CLAUDE_CODE_ENTRYPOINT", "")) not in HEADLESS_ENTRYPOINTS
 
 
+def jsonl_rows(data: bytes) -> list[Any]:
+    """Each line's parsed row, or None for a line that does not decode or parse.
+
+    The one line reader for the settled store and the ledgers, shared with catch-up.
+    Split on newlines only: receipts keep raw U+2028 or U+0085 inside their text.
+    """
+    lines = data.split(b"\n")
+    if not lines[-1]:
+        lines.pop()
+    rows = []
+    for line in lines:
+        try:
+            rows.append(json.loads(line.decode("utf-8")))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            rows.append(None)
+    return rows
+
+
 def _ledger_records(path: str) -> list[dict[str, Any]]:
-    records = []
     try:
-        with open(path, encoding="utf-8") as handle:
-            for line in handle:
-                try:
-                    data = json.loads(line)
-                    if isinstance(data, dict):
-                        records.append(data)
-                except json.JSONDecodeError:
-                    pass
+        data = Path(path).read_bytes()
     except OSError:
-        pass
-    return records
+        return []
+    return [row for row in jsonl_rows(data) if isinstance(row, dict)]
 
 
 def ledger_dir(handoff_dir: str | None = None) -> str:
