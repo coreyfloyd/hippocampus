@@ -518,6 +518,27 @@ def read_decisions(path, discovery):
     return result
 
 
+def claimed_decision(item, row, plan):
+    """A user decision judged already recorded needs a hit in the decisions record write.
+
+    A handoff's own "filed" claim is no receipt. On a lookup hit the R1 row keeps the
+    record's receipt; with no hit, or no decisions binding to look in, the decision is
+    unfiled and becomes an R3 ask. A failed lookup raises: unknown is not unfiled.
+    """
+    step = next((step for step in plan if step['id'] == 'record'), {})
+    binding = step.get('record_writes', {}).get('decisions')
+    if binding:
+        key = checklist.record_write.identity(item)
+        found = checklist.record_write.invoke(binding, {'operation': 'lookup', 'kind': 'decisions',
+                                                        'identity': key, 'item': item, 'filing': row})
+        if found.get('status') == 'found':
+            return dict(row, record_receipt=checklist.record_write.receipt(found, key))
+        if found != {'status': 'not_found'}:
+            raise ValueError('malformed decisions lookup: expected found receipt or not_found')
+    return {'rule': 'R3', 'destination': 'ask', 'choices': ['file the decision record', 'drop it'],
+            'reason': 'The handoff says this decision was filed, but the decisions record has no entry for it'}
+
+
 def plan_item(candidate, item, decision, plan, ask):
     base = dict(identity=item['identity'], source_handoff=candidate['path'], item=item['item'])
     occurrences = item['identity_occurrences']
@@ -528,6 +549,8 @@ def plan_item(candidate, item, decision, plan, ask):
     if decision is None:
         return dict(base, rule=None, outcome='pending judgment', reason='No agent filing decision supplied')
     row = {k: v for k, v in decision.items() if k not in ('handoff', 'identity')}
+    if row.get('rule') == 'R1' and checklist.record_write.user_decision(item['item']):
+        row = claimed_decision(item['item'], row, plan)
     rule = row.get('rule')
     row.update(index=0, status='dropped' if rule in ('R1', 'R6') else 'filed')
     validation_item = item['item']

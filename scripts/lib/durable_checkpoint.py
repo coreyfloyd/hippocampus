@@ -71,6 +71,24 @@ def subset(data, rows):
     return data, [dict(row, index=position[row['index']]) for row in rows], left
 
 
+def decision_capture(supplied):
+    """The pass's decision-capture result: the decision items it found, or none with a reason.
+
+    Decision capture is skill text; this makes a pass that skipped it fail instead of
+    filing as if no decision was made (hippocampus#497).
+    """
+    capture = supplied.pop('decision_capture', None) if isinstance(supplied, dict) else None
+    items = supplied.get('session_items') if isinstance(supplied, dict) else None
+    found = [i for i in items if isinstance(i, dict) and i.get('type') == 'decision'] if isinstance(items, list) else []
+    if found:
+        return {'found': len(found)}
+    if (isinstance(capture, dict) and capture.get('found') == 0
+            and isinstance(capture.get('reason'), str) and capture['reason'].strip()):
+        return {'found': 0, 'reason': capture['reason']}
+    raise ValueError('decision capture missing: supply each decision found as a type "decision" session item, '
+                     'or decision_capture {"found": 0, "reason": "..."}; nothing filed')
+
+
 def run(module, supplied, args):
     if not args.report:
         raise ValueError('durable requires --report')
@@ -89,6 +107,7 @@ def run(module, supplied, args):
         module.atomic_write(args.report, report)
         if not args.user_profile or not args.filing:
             raise ValueError('durable requires --user-profile and --filing')
+        report['decision_capture'] = decision_capture(supplied)
         profiles = checklist.load_profiles(Path(args.user_profile), [Path(p) for p in args.repository_profile])
         plan, ask = checklist.compose(profiles), checklist.ask_binding(profiles[0])
         rows = json.loads(Path(args.filing).read_text())

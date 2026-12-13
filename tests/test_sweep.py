@@ -1481,3 +1481,41 @@ def test_an_untyped_loop_without_a_valid_receipt_identity_is_never_skipped_as_se
                                  'settled_by': 'maintainer'}) + '\n')
     swept = json.loads(command(sandbox, 'inspect', '--scope', 'all').stdout)
     assert [item['item'] for candidate in swept['candidates'] for item in candidate['items']] == [loop]
+
+
+
+@pytest.mark.parametrize('recorded', [False, True])
+def test_a_decision_the_handoff_claims_was_filed_needs_a_decisions_record_hit(sandbox, recorded):
+    sys.path.insert(0, str(ROOT / 'tests'))
+    from test_record_writes import store
+    loop = {'type': 'decision', 'context': 'Drop the search directory', 'session_id': 'source',
+            'produced_at': '2026-12-12T16:42:00+00:00', 'disposition': 'Already filed as a decision record',
+            'entry': 'record', 'author': 'Fixture user', 'author_role': 'user', 'location': 'fixture thread',
+            'decision_record': {'title': 'Drop the search directory', 'scope': {'area': 'fixture'},
+                                'text': 'Drop it', 'options': [], 'why': 'Fixture reason'}}
+    source(sandbox, loops=[loop])
+    records = store(sandbox[0], name='decision-store')
+    key = {'session_id': 'source', 'produced_at': loop['produced_at'], 'text': loop['context']}
+    if recorded:
+        (sandbox[0] / 'decision-store.json').write_text(json.dumps([{'identity': key, 'destination': 'decisions:0'}]))
+    profile = bound_profile(sandbox)
+    data = json.loads(profile.read_text())
+    data['record_writes']['decisions'] = records
+    profile.write_text(json.dumps(data))
+    args = decisions(sandbox, [{'rule': 'R1', 'read_status': 'ok', 'reason': 'The handoff says it was filed'}])
+
+    _, data = report(sandbox, *args, '--user-profile', str(profile))
+
+    section = data['directories'][str(sandbox[0])]
+    row, = section['filing_outcomes']
+    assert row['identity'] == key
+    if recorded:
+        assert row['rule'] == 'R1' and row['outcome'] == 'dry run'
+        assert row['record_receipt']['destination'] == 'decisions:0'
+        assert section['items_dropped'] == [row]
+    else:
+        assert row['rule'] == 'R3' and row['binding'] == 'ask'
+        assert row['ask']['identity'] == key
+        assert section['asks_raised'] == [row]
+    requests = [json.loads(line) for line in (sandbox[0] / 'decision-store.requests.jsonl').read_text().splitlines()]
+    assert [r['operation'] for r in requests] == ['lookup']

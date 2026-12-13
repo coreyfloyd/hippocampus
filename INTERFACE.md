@@ -31,6 +31,13 @@ actual identity-matching receipt and configured owner acknowledgement. Delivered
 native asks still retain their item pending capture/application. A deferred ask
 stays carried with its original identity and judgment.
 
+The continuation JSON must carry the pass's decision-capture result: each user
+decision found as a `type: "decision"` session item, or, when none was found,
+`"decision_capture": {"found": 0, "reason": "..."}` with a non-empty reason. Without
+either, the pass is refused before the checkpoint is written: `errors` names the
+missing decision capture, nothing is filed, and it exits 1. The report records the
+accepted result as `decision_capture`; the key is not written to the handoff.
+
 Reports contain `session_id`, `started_at`, `ended_at`, `filed`, `unfiled`, `items`
 (when filing ran) and `errors`, preserving identities, destinations and receipts.
 Filing rows index the loops as supplied. Rows may cover a subset: an item without a row
