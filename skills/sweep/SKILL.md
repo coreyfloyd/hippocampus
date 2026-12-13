@@ -71,7 +71,11 @@ is R6; a concrete deliverable needing work is R5 only after a successful open
 ticket search. Mentioning a ticket is insufficient for R2 unless it is open and
 the item belongs on it. A proposed change to an approved spec is R3, not R7.
 Knowledge for reuse is R4; information already saved in its named destination is
-R1 only with evidence from a successful read. With the auto-apply setting off, knowledge and lessons use the package’s native steps in unattended mode: carry
+R1 only with evidence from a successful read. A handoff's own claim that a user
+decision was filed is no evidence: for a user decision judged R1 the sweep looks
+its identity up in the `decisions` record write itself. A hit keeps R1 with the
+record's receipt; no hit, or no `decisions` binding, turns it into an R3 ask; a failed
+lookup reports the item failed and keeps its handoff. With the auto-apply setting off, knowledge and lessons use the package’s native steps in unattended mode: carry
 items, apply nothing, and keep their source handoffs. Native proposals do not
 become an ask receipt that consumes their source items. With it on, act mode
 applies them; see [Apply lessons and knowledge](#apply-lessons-and-knowledge).

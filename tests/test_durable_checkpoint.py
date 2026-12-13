@@ -11,7 +11,11 @@ from test_record_writes import store, item
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def invoke(tmp_path, provider, mode='ok', durable=True, items=None, rows=None, profile=None, extra=(), loops=()):
+NONE_FOUND = {'found': 0, 'reason': 'No user decision in this fixture'}
+
+
+def invoke(tmp_path, provider, mode='ok', durable=True, items=None, rows=None, profile=None, extra=(), loops=(),
+           capture=NONE_FOUND):
     binding = store(tmp_path, mode)
     script = tmp_path / 'store.py'
     script.write_text(script.read_text().replace("data.append(receipt);", "receipt['owner_agent'] = r['item'].get('owner_agent'); data.append(receipt);"))
@@ -22,6 +26,8 @@ def invoke(tmp_path, provider, mode='ok', durable=True, items=None, rows=None, p
     payload = {'resume': {'headline': 'Continue fixture work', 'next_action': 'Continue fixture work',
         'why': 'Fixture continuation', 'session_summary': 'Investigated fixture work and retained the result.', 'open_loops': list(loops)},
         'session_items': items if items is not None else [{**item(), 'session_id': 'fixture', 'disposition': 'File in fixture record'}], 'spawned_processes': [], 'suggested_skills': []}
+    if capture is not None:
+        payload['decision_capture'] = capture
     command = [sys.executable, str(ROOT / 'scripts/lib/handoff.py'), 'checkpoint',
         '--cwd', str(tmp_path), '--session-id', 'fixture']
     if durable:
@@ -250,7 +256,8 @@ def test_checkpoint_failures_publish_report_without_using_stale_handoff(tmp_path
     path = tmp_path / 'handoff.json'
     source = {**item('Still pending'), 'disposition': 'File later'}
     retained = {**item('Earlier pending'), 'disposition': 'File later'}
-    supplied = {'resume': {'next_action': 'Continue fixture work'}, 'session_items': [source]}
+    supplied = {'resume': {'next_action': 'Continue fixture work'}, 'session_items': [source],
+                'decision_capture': NONE_FOUND}
     monkeypatch.setattr(handoff, 'retained_session_items', lambda *_: [retained])
     monkeypatch.setattr(handoff, 'resolve_path', lambda *_: str(path))
     original = b'{"resume":{"open_loops":[],"next_action":"stale continuation"}}'
@@ -500,7 +507,7 @@ def test_an_item_settled_by_another_session_mid_pass_is_still_filed_from_the_wri
     monkeypatch.setattr(handoff, 'checkpoint', checkpoint)
     supplied = {'resume': {'headline': 'Continue fixture work', 'next_action': 'Continue fixture work',
                            'session_summary': 'Investigated fixture work and retained the result.', 'open_loops': []},
-                'session_items': [first, second], 'spawned_processes': []}
+                'session_items': [first, second], 'spawned_processes': [], 'decision_capture': NONE_FOUND}
     args = SimpleNamespace(user_profile=str(tmp_path / 'profile.json'), repository_profile=[], filing=str(rows),
                            report=str(tmp_path / 'report.json'), session_id='fixture', cwd=str(tmp_path),
                            trigger='checkpoint', scheduled_report=None)
@@ -659,3 +666,46 @@ def test_native_pending_ask_requires_real_owned_receipt(tmp_path, provider, kind
                     items=[source], rows=[row], profile=profile)
     assert result.returncode == 1
     assert json.loads((tmp_path / 'report.json').read_text())['unfiled'] == [source]
+
+
+
+@pytest.mark.parametrize('provider', ['claude', 'codex'])
+@pytest.mark.parametrize('capture', [None, {'found': 0}, {'found': 0, 'reason': ' '}, {'found': 2, 'reason': 'x'}, 'none'])
+def test_a_pass_without_a_decision_capture_result_is_refused(tmp_path, provider, capture):
+    result = invoke(tmp_path, provider, capture=capture)
+    assert result.returncode == 1
+    report = json.loads((tmp_path / 'report.json').read_text())
+    assert any('decision capture missing' in error for error in report['errors'])
+    assert report['filed'] == [] and report['unfiled']
+    assert not (tmp_path / 'store.json').exists()
+
+
+def test_a_pass_with_none_found_and_a_reason_files_and_reports_it(tmp_path):
+    result = invoke(tmp_path, 'codex')
+    assert result.returncode == 0, result.stderr
+    report = json.loads((tmp_path / 'report.json').read_text())
+    assert report['decision_capture'] == NONE_FOUND
+    assert 'decision_capture' not in json.loads((tmp_path / 'handoff.json').read_text())
+
+
+@pytest.mark.parametrize('provider', ['claude', 'codex'])
+def test_an_unapproved_user_decision_found_while_unattended_reaches_the_ask_writer(tmp_path, provider):
+    import shlex
+    decision = {**item('Drop the search directory'), 'type': 'decision', 'session_id': 'fixture',
+        'disposition': 'Ask the user to approve the record', 'entry': 'record', 'author': 'Fixture user',
+        'author_role': 'user', 'location': 'fixture thread',
+        'decision_record': {'title': 'Drop the search directory', 'scope': {'area': 'fixture'},
+                            'text': 'Full proposal', 'options': [], 'why': 'Fixture reason'}}
+    def profile(binding):
+        return {'name': 'fixture', 'ask': {'command': shlex.join(binding['command']), 'owner_agent': 'fixture-owner'}}
+    rows = [{'index': 0, 'rule': 'R3', 'status': 'pending', 'ask_delivery': 'requested',
+             'choices': ['approve', 'drop']}]
+    result = invoke(tmp_path, provider, items=[decision], rows=rows, profile=profile, capture=None)
+    assert result.returncode == 0, result.stderr
+    report = json.loads((tmp_path / 'report.json').read_text())
+    assert report['decision_capture'] == {'found': 1}
+    asks = [json.loads(line) for line in (tmp_path / 'store.requests.jsonl').read_text().splitlines()
+            if json.loads(line)['operation'] == 'write']
+    assert len(asks) == 1
+    assert asks[0]['identity'] == {'session_id': 'fixture', 'produced_at': decision['produced_at'],
+                                   'text': decision['context']}

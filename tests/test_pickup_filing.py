@@ -56,6 +56,8 @@ def identity(loop):
 def checkpoint(tmp_path, session, items=(), loops=(), tool='codex', extra=()):
     payload = {'resume': {'headline': 'Work', 'next_action': 'Continue', 'open_loops': list(loops),
         'session_summary': f'Implemented {session}.'}, 'session_items': list(items)}
+    if '--durable' in extra:
+        payload['decision_capture'] = {'found': 0, 'reason': 'No user decision in this fixture'}
     return run(tmp_path, session, 'scripts/lib/handoff.py', 'checkpoint', '--cwd', tmp_path,
                '--session-id', session, *extra, payload=payload, tool=tool)
 
