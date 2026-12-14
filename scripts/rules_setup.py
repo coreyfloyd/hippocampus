@@ -55,7 +55,7 @@ CLAUDE_IMPORT = "@AGENTS.md"
 # The rules guard: a PreToolUse hook on each tool's file edits (hooks/rules-guard.sh).
 GUARD_HOOKS = {"claude-code": ("settings.json", "Edit|Write|MultiEdit|NotebookEdit"), "codex": ("hooks.json", "apply_patch")}
 SETTINGS_KINDS = ("memory setting", "rules guard", "rules guard trust")
-DEFAULT_DOCUMENTS = {"cross_tool_document": "context/rules.md", "development_document": "context/development-rules.md"}
+from validate_profile import DEFAULT_RULES_DOCUMENTS as DEFAULT_DOCUMENTS  # noqa: E402
 # An import of the sibling AGENTS.md anywhere in a line, outside code spans.
 IMPORT_TOKEN = re.compile(r"(?<!\S)@(?:\./)?AGENTS\.md(?!\S)")
 

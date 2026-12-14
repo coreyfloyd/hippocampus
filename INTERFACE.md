@@ -266,7 +266,7 @@ and prints `memory`, `problems` (malformed entries) and `entries`, each with its
 `proposal`: a fact's `destination` `wiki page`, a `target` when exactly one wiki page's name
 matches its subject (a page path matches by its name) or title, its `candidates` and the `citation` path in
 `raw/archive/memory/`; a lesson's `destination` `rules` and the profile's
-`rules.cross_tool_document` as `target`. `retire --entry E --target T` refuses unless the
+`rules.cross_tool_document` as `target` (the package default `context/rules.md` when the profile has no `rules` section). `retire --entry E --target T` refuses unless the
 target file is outside `memory/` and `raw/archive/memory/` and was written after the
 entry; a fact's target must also be a wiki page citing the entry. The entry then moves to
 its path in `raw/archive/memory/`, the citation for a fact.
