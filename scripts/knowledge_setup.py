@@ -36,7 +36,7 @@ policy = _load("knowledge_policy_setup", HERE / "policy_setup.py")
 reader = policy.reader
 EXAMPLE = HERE.parent / "profiles/karpathy-wiki.example.md"
 FOLDERS = ("raw", "output", "docs", "wiki")
-BUILT_IN = (*FOLDERS, "memory")  # Searched or reviewed already; never a lookup addition.
+BUILT_IN = FOLDERS  # Searched already; never a lookup addition.
 # A new session cache starts from the package's shape (contracts/karpathy-wiki.md, Session cache).
 SESSION_CACHE_TEMPLATE = pathlib.Path(__file__).resolve().parents[1] / "contracts/session-cache.md"
 FILES = (("operation_log_file", "docs/log.md"), ("decision_log_file", "docs/DECISIONS.md"),
@@ -72,7 +72,7 @@ def kind(path):
     return "file" if path.is_file() else "other" if path.exists() or path.is_symlink() else "absent"
 
 
-def lookup_answer(base, current, lookup, problems):
+def lookup_answer(base, current, lookup, problems, memory_on=False):
     """The section after the answer: each option replaces only its own part.
 
     Additions keep the given order with repeats collapsed; an unusable path is a conflict.
@@ -97,6 +97,9 @@ def lookup_answer(base, current, lookup, problems):
             problems.append(f"lookup addition {path!r} is outside knowledge_root")
         elif pathlib.PurePath(path).parts[0] in BUILT_IN:
             problems.append(f"lookup addition {path!r} is a built-in location, searched already")
+        elif memory_on and pathlib.PurePath(path).parts[0] == "memory":
+            problems.append(f"lookup addition {path!r} is the memory layer, which improve-harness reviews; "
+                            "it is not a lookup location while the memory layer is on")
         elif base and not (target.is_dir() or target.suffix == ".md" and target.is_file()):
             problems.append(f"lookup addition {path!r} is not a folder or Markdown index file in knowledge_root")
         else:
@@ -191,10 +194,11 @@ def plan(profile, root=None, routes=None, lookup=None, memory=None):
     current = lookup_module.current(original)
     listed = {row["path"] for row in current["additions"]}
     detected = sorted(path.name for path in base.iterdir() if path.is_dir() and not path.name.startswith(".")
-                      and path.name not in BUILT_IN and path.name not in listed) if base and base.is_dir() else []
+                      and path.name not in BUILT_IN and path.name not in listed
+                      and not (memory_on and path.name == "memory")) if base and base.is_dir() else []
     result["lookup"] = {"detected": detected, "current": current, "proposed": None}
     if lookup is not None:
-        answer = lookup_answer(base, current, lookup, result["conflicts"])
+        answer = lookup_answer(base, current, lookup, result["conflicts"], memory_on)
         result["lookup"]["proposed"] = answer
         proposed = lookup_module.replaced(proposed, answer)
     result["profile_diff"] = "".join(difflib.unified_diff(
