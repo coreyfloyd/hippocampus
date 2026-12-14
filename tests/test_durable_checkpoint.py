@@ -63,6 +63,15 @@ def test_failed_filing_stays_carried_and_reported(tmp_path):
     assert json.loads((tmp_path / 'report.json').read_text())['unfiled']
 
 
+def test_an_unknown_producer_is_reported_as_the_caller(tmp_path):
+    stray = {**item(), 'session_id': 'some-dir', 'disposition': 'File in fixture record'}
+    result = invoke(tmp_path, 'codex', 'failed', items=[stray])
+    assert result.returncode == 1
+    assert "'some-dir' names no session" in result.stdout
+    report = json.loads((tmp_path / 'report.json').read_text())
+    assert [row['session_id'] for row in report['unfiled']] == ['fixture']
+
+
 def test_ordinary_checkpoint_does_not_file(tmp_path):
     assert invoke(tmp_path, 'claude', durable=False).returncode == 0
     assert not (tmp_path / 'store.json').exists()

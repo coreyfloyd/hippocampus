@@ -373,7 +373,8 @@ handoff JSON
 
 `session_items[]` is checkpoint **input**, not a stored top-level field. Every
 item has `type`, `context` (at most 600 characters except asks and lessons), `disposition` (what to do
-next), `session_id` (producer), and `produced_at` (ISO timestamp with timezone).
+next), `session_id` (producer), and `produced_at` (ISO timestamp with timezone);
+checkpoint fills the last two for a new item of the calling session.
 Asks and lessons keep complete text and choices at any length through checkpoint,
 compaction, pickup, and wrap. A lesson proposal includes its target file and section,
 proposed text or diff, and evidence. All seven types carry those fields:
