@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Apply a wrap's recommended lessons, one commit each, using stdlib only.
 
-The agent assesses each lesson; this module writes it, commits only its own lines,
-delivers the commit and keeps each outcome in the session ledger, where the filing
-pass and the report read it. Nothing here runs unless the auto-apply setting is on.
+The agent assesses each lesson; this module checks it, commits only its own lines at
+delivery, where the push decides which branch may hold the commit, and keeps each
+outcome in the session ledger, where the filing pass and the report read it. Nothing
+here runs unless the auto-apply setting is on.
 """
 from __future__ import annotations
 
@@ -24,8 +25,8 @@ RETIRED_SETTING = "auto_apply_lessons"
 OUTCOME = "lesson_outcome"
 STATUSES = ("applied", "dropped", "failed", "asked")
 NOT_PUSHED = "committed, not pushed"
+CARRIED = "carried, not pushed"
 PULL_REQUEST = "pull request"
-DELIVERED_REFS = "refs/hippocampus/delivered/"
 LESSON_BRANCHES = "lesson/"
 IN_PROGRESS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")
 GENERATED_MARK = b"<!-- hippocampus-rules: generated"
@@ -221,6 +222,12 @@ def report_section(rows: Sequence[Mapping[str, Any]]) -> dict[str, list[dict[str
 
 def ask_text(outcome: Mapping[str, Any]) -> str:
     """An ask is text: what already happened and how to undo it, with no choices."""
+    if outcome.get("checkout") and not outcome.get("commit"):
+        # Committed only at delivery: until then nothing is in the file.
+        waiting = f"{CARRIED}: {outcome['error']}" if outcome.get("error") else "waiting for delivery"
+        return (f"Lesson for always-loaded rules file {outcome['target']} is not committed yet ({waiting}). "
+                f"Added: {outcome['added']} Evidence: {outcome['evidence']} Nothing is in the file yet; "
+                "a later delivery commits it.")
     undo = (f"Commit: {outcome['commit']}. The change is already applied; undo it by reverting that "
             "commit through the repository's normal delivery."
             if outcome.get("commit") else
@@ -315,48 +322,112 @@ def _write(path: Path, before: bytes | None, after: bytes) -> None:
         path.write_bytes(after)
 
 
-def _commit(checkout: Path, path: Path, before: bytes | None, edits: Sequence[Mapping[str, str]],
-            message: str) -> dict[str, str]:
-    """Commit only the lesson's lines, leaving other changes to the file where they were.
-
-    The edit is made to HEAD's copy, the index's copy and the working copy alike, so a
-    change the user has staged or left unstaged stays exactly as it was.
-    """
+def _ready(checkout: Path) -> None:
+    """Refuse a checkout a lesson commit cannot be built in."""
     if _git(checkout, "rev-parse", "--verify", "-q", "HEAD").returncode:
         raise LessonError("the repository has no commits yet")
     for state in IN_PROGRESS:
         if (checkout / _must(checkout, "rev-parse", "--git-path", state)).exists():
             raise LessonError(f"the checkout is in the middle of an operation ({state})")
-    relative = path.relative_to(checkout).as_posix()
-    tree = _text(_git(checkout, "ls-tree", "HEAD", "--", relative)).split()
-    mode = tree[0] if tree else "100644"
-    head = _git(checkout, "cat-file", "blob", tree[2]).stdout if tree else b""
+
+
+def _blob(checkout: Path, revision: str, relative: str) -> tuple[str, bytes]:
+    """A file's mode and content at a revision; a file the revision lacks is new and empty."""
+    tree = _text(_git(checkout, "ls-tree", revision, "--", relative)).split()
+    return (tree[0], _git(checkout, "cat-file", "blob", tree[2]).stdout) if tree else ("100644", b"")
+
+
+def _staged(checkout: Path, relative: str, head: bytes) -> bytes:
     staged = _text(_git(checkout, "ls-files", "-s", "--", relative)).split()
-    index = _git(checkout, "cat-file", "blob", staged[1]).stdout if staged else head
-    committed = _edited(head, edits, "committed file")
-    index_after = committed if index == head else _edited(index, edits, "staged file")
-    working = _edited(before or b"", edits, "working file")
-    _write(path, before, working)
-    try:
-        blob = _must(checkout, "hash-object", "-w", "--stdin", stdin=committed)
-        with tempfile.TemporaryDirectory() as directory:
-            env = {"GIT_INDEX_FILE": str(Path(directory) / "index")}
-            _must(checkout, "read-tree", "HEAD", env=env)
-            _must(checkout, "update-index", "--add", "--cacheinfo", f"{mode},{blob},{relative}", env=env)
-            _must(checkout, "commit", "-q", "-m", message, env=env)
-    except (LessonError, OSError, subprocess.SubprocessError):
-        if before is None:
-            path.unlink(missing_ok=True)
-        else:
-            path.write_bytes(before)
-        raise
-    result = {"commit": _must(checkout, "rev-parse", "HEAD")}
-    # The commit stands from here on, so a stale index is a note and not a failed lesson.
-    blob = _git(checkout, "hash-object", "-w", "--stdin", stdin=index_after)
-    update = _git(checkout, "update-index", "--add", "--cacheinfo", f"{mode},{_text(blob)},{relative}")
-    if blob.returncode or update.returncode:
-        result["index_note"] = f"the index was not updated: {_error(update if blob.returncode == 0 else blob)}"
-    return result
+    return _git(checkout, "cat-file", "blob", staged[1]).stdout if staged else head
+
+
+def _check(checkout: Path, branch: str, path: Path, before: bytes | None, row: Mapping[str, Any]) -> None:
+    """Check the lesson's commit can be built and its edits apply to the index's and the working
+    copy; the commit object is left unreferenced and nothing in the checkout changes."""
+    [(_, made)] = _build(checkout, branch, [{**row, "target": str(path)}])[2]
+    if isinstance(made, Exception):
+        raise made
+    relative = path.relative_to(checkout).as_posix()
+    head = _blob(checkout, "HEAD", relative)[1]
+    index = _staged(checkout, relative, head)
+    if index != head:
+        _edited(index, row["edits"], "staged file")
+    _edited(before or b"", row["edits"], "working file")
+
+
+def _hook(checkout: Path, env: Mapping[str, str], name: str, *args: str) -> None:
+    """Run a commit hook as `git commit` would, against the lesson's own index."""
+    ran = _git(checkout, "hook", "run", "--ignore-missing", name, *(("--", *args) if args else ()), env=env)
+    if ran.returncode:
+        raise LessonError(f"the {name} hook refused the lesson: {_error(ran)}")
+
+
+def _build(checkout: Path, branch: str, rows: Sequence[Mapping[str, Any]]) -> tuple[str, str, list[tuple[Any, Any]]]:
+    """Stack one commit per lesson on the branch's tip with plumbing; nothing in the checkout moves.
+
+    Returns the branch's tip, the new tip, and each row with its commit or the error that left it out.
+    """
+    _ready(checkout)
+    old = _must(checkout, "rev-parse", "--verify", f"refs/heads/{branch}")
+    tip, built = old, []
+    with tempfile.TemporaryDirectory() as directory:
+        env = {"GIT_INDEX_FILE": str(Path(directory) / "index")}
+        for row in rows:
+            try:
+                relative = _inside(checkout, row["target"]).as_posix()
+                mode, content = _blob(checkout, tip, relative)
+                blob = _must(checkout, "hash-object", "-w", "--stdin",
+                             stdin=_edited(content, row["edits"], "committed file"))
+                _must(checkout, "read-tree", tip, env=env)
+                _must(checkout, "update-index", "--add", "--cacheinfo", f"{mode},{blob},{relative}", env=env)
+                _hook(checkout, env, "pre-commit")
+                tree = _must(checkout, "write-tree", env=env)
+                message = Path(directory) / "message"
+                message.write_text(_message(row["change"]) + "\n", encoding="utf-8")
+                _hook(checkout, env, "commit-msg", str(message))
+                tip = _must(checkout, "commit-tree", tree, "-p", tip, "-F", str(message))
+                built.append((row, tip))
+            except (LessonError, OSError, ValueError, subprocess.SubprocessError) as error:
+                built.append((row, error))
+    return old, tip, built
+
+
+def _land(checkout: Path, branch: str, old: str, tip: str, built: Sequence[tuple[Any, Any]]) -> dict[int, dict[str, str]]:
+    """Move the branch to the lessons' commits, then bring each lesson into the index and working file.
+
+    The branch moves only from the tip the commits were built on. A user's staged and unstaged
+    changes to the file stay as they were: the lesson's edit is made to each copy. The commits
+    stand from here on, so a copy that cannot take the edit is a note, not a failed lesson.
+    """
+    notes: dict[int, dict[str, str]] = {}
+    if tip == old:
+        return notes
+    _must(checkout, "update-ref", "-m", "lesson", f"refs/heads/{branch}", tip, old)
+    current = _git(checkout, "symbolic-ref", "--short", "HEAD")
+    if current.returncode or _text(current) != branch:
+        return notes  # The branch is not checked out: no index or working file holds it.
+    for row, commit in built:
+        if not isinstance(commit, str):
+            continue
+        relative = _inside(checkout, row["target"]).as_posix()
+        mode, parent = _blob(checkout, f"{commit}^", relative)
+        committed = _blob(checkout, commit, relative)[1]
+        note = notes.setdefault(id(row), {})
+        try:
+            index = _staged(checkout, relative, parent)
+            after = committed if index == parent else _edited(index, row["edits"], "staged file")
+            blob = _must(checkout, "hash-object", "-w", "--stdin", stdin=after)
+            _must(checkout, "update-index", "--add", "--cacheinfo", f"{mode},{blob},{relative}")
+        except LessonError as error:
+            note["index_note"] = f"the index was not updated: {error}"
+        path = checkout / relative
+        try:
+            before = path.read_bytes() if path.exists() else None
+            _write(path, before, _edited(before or b"", row["edits"], "working file"))
+        except (LessonError, OSError) as error:
+            note["working_note"] = f"the working file was not updated: {error}"
+    return notes
 
 
 def _message(change: str) -> str:
@@ -392,8 +463,9 @@ def _apply_one(row: Mapping[str, Any]) -> dict[str, Any]:
     branch = _git(checkout, "symbolic-ref", "--short", "HEAD")
     if branch.returncode:
         raise LessonError("the checkout has no branch checked out (detached HEAD)")
-    committed = _commit(checkout, source, before, row["edits"], _message(row["change"]))
-    return {**outcome, **committed, "checkout": str(checkout), "branch": _text(branch), "delivery": None}
+    # Committed at delivery, once the push shows which branch may hold the commit.
+    _check(checkout, _text(branch), source, before, row)
+    return {**outcome, "checkout": str(checkout), "branch": _text(branch), "delivery": None}
 
 
 def new_skill(row: Mapping[str, Any], item: Mapping[str, Any]) -> bool:
@@ -673,7 +745,7 @@ def apply(handoff: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], module:
                 continue
             if outcome["status"] == "applied":
                 outcome["ask"] = outcome.pop("always_loaded")
-                # The commit stands, so its outcome is kept before anything else can fail.
+                # Its outcome is kept before anything else can fail; delivery commits it.
                 _record(module, session_id, outcome)
                 if outcome.get("checkout"):
                     module.touched_checkouts(session_id, [outcome["checkout"]])
@@ -740,38 +812,56 @@ def _default_branch(checkout: Path, remote: str) -> str | None:
     return _text(head).removeprefix(f"{remote}/") if head.returncode == 0 else None
 
 
-def _push(checkout: Path, remote: str, branch: str) -> tuple[bool, str, int]:
-    """Push a branch; when the remote moved, bring its commits in and push again, once.
+def _push(checkout: Path, remote: str, branch: str, tip: str, land: Any) -> tuple[bool, str, int, bool]:
+    """Push the lessons' tip to the branch; when the remote moved, bring its commits in and push again, once.
 
-    A merge brings them in, because it keeps the commit named in the report and the ask.
+    `land` commits the lessons on the checkout's branch. It runs once a push is accepted, or once
+    one fails for any reason but a refused direct push, which leaves the checkout untouched for
+    the pull request. The retry pushes a merge of the lessons with the remote's commits, built
+    without touching the checkout; a merge keeps the commit named in the report and the ask.
+    Returns whether it pushed, the error (or, once pushed, why the checkout's branch was not
+    brought level with the remote), the attempts and whether it landed.
     """
-    first = _git(checkout, "push", remote, f"refs/heads/{branch}:refs/heads/{branch}")
+    first = _git(checkout, "push", remote, f"{tip}:refs/heads/{branch}")
     if first.returncode == 0:
-        return True, "", 1
+        land()
+        return True, "", 1, True
     error = _error(first)
-    if REFUSED_DIRECT.search(error) or not REMOTE_MOVED.search(error):
-        return False, error, 1
+    if REFUSED_DIRECT.search(error):
+        return False, error, 1, False
     current = _git(checkout, "symbolic-ref", "--short", "HEAD")
-    if current.returncode or _text(current) != branch:
+    if not REMOTE_MOVED.search(error) or current.returncode or _text(current) != branch:
+        land()
+        if not REMOTE_MOVED.search(error):
+            return False, error, 1, True
         # A merge acts on the checked-out branch; bringing the remote's commits into another
         # branch would change work the lesson never touched.
         return False, (f"{error}; the checkout is on {_text(current) or 'a detached HEAD'}, not {branch}, "
-                       "so the remote's commits were not brought in"), 1
-    fetched = _git(checkout, "fetch", remote, f"+refs/heads/{branch}:refs/remotes/{remote}/{branch}")
+                       "so the remote's commits were not brought in"), 1, True
+    theirs = f"refs/remotes/{remote}/{branch}"
+    fetched = _git(checkout, "fetch", remote, f"+refs/heads/{branch}:{theirs}")
     if fetched.returncode:
-        return False, _error(fetched), 1
-    before = _text(_git(checkout, "rev-parse", "HEAD"))
-    merged = _git(checkout, "merge", "--no-edit", f"refs/remotes/{remote}/{branch}")
+        land()
+        return False, _error(fetched), 1, True
+    merged = _git(checkout, "merge-tree", "--write-tree", tip, theirs)
     if merged.returncode:
-        _git(checkout, "merge", "--abort")
-        return False, f"could not bring in the remote's commits: {_error(merged)}", 1
-    second = _git(checkout, "push", remote, f"refs/heads/{branch}:refs/heads/{branch}")
-    error = _error(second) if second.returncode else ""
-    if second.returncode and before:
-        # The merge was made only for the retry; whatever refused the push, undo it and leave
-        # the branch as it was, with the user's other changes.
-        _git(checkout, "reset", "--merge", before)
-    return second.returncode == 0, error, 2
+        land()
+        return False, f"could not bring in the remote's commits: {_text(merged) or _error(merged)}", 1, True
+    merge = _must(checkout, "commit-tree", _text(merged).splitlines()[0], "-p", tip, "-p", theirs,
+                  "-m", f"Merge remote-tracking branch '{remote}/{branch}'")
+    second = _git(checkout, "push", remote, f"{merge}:refs/heads/{branch}")
+    if second.returncode:
+        error = _error(second)
+        if REFUSED_DIRECT.search(error):
+            return False, error, 2, False
+        land()
+        return False, error, 2, True
+    land()
+    # The merge only adds the remote's commits to the lessons' tip, so the branch moves forward to it.
+    brought = _git(checkout, "merge", "--ff-only", "-q", merge)
+    note = "" if brought.returncode == 0 else (
+        f"{branch} in the checkout was not brought level with the remote: {_error(brought)}; pull to bring it in")
+    return True, note, 2, True
 
 
 def _lesson_branch(session_id: str) -> str:
@@ -786,21 +876,13 @@ def _lesson_branch(session_id: str) -> str:
     return f"{LESSON_BRANCHES}{name}-{hashlib.sha256(session_id.encode()).hexdigest()[:8]}"
 
 
-def _mark_delivered(checkout: Path, local_commit: str, delivered: str) -> None:
-    """Record in the checkout that a local lesson commit was delivered by pull request.
-
-    The mark is a ref under `refs/hippocampus/delivered/`, so every later wrap's saved line
-    leaves the local commit out of the commits it counts as not pushed.
-    """
-    _must(checkout, "update-ref", f"{DELIVERED_REFS}{local_commit}", delivered)
-
-
 def _pull_requests(checkout: Path, remote: str, session_id: str, rows: Sequence[Mapping[str, Any]],
                    command: str | None) -> list[dict[str, Any]]:
     """Deliver a wrap's lessons for one checkout on one lesson branch, with one pull request.
 
     The branch is cut from the remote's copy of the base branch, or continues the session's
-    existing lesson branch, in a temporary worktree, so the user's checkout is not touched.
+    existing lesson branch, in a temporary worktree, so the user's checkout is not touched:
+    a lesson delivered this way is never committed on the checkout's branch.
     Each lesson is re-applied from its edits as one commit of its own; the lessons stack, so
     two of them for one file do not conflict with each other when they merge. The user's
     command opens the request and owns how it merges; the package never merges. It reads one
@@ -830,7 +912,7 @@ def _pull_requests(checkout: Path, remote: str, session_id: str, rows: Sequence[
                         update["lesson_commit"] = _reapply(checkout, worktree, row)
                 except (LessonError, OSError, ValueError, subprocess.SubprocessError) as error:
                     update.pop("lesson_path", None)
-                    update.update(delivery=NOT_PUSHED, error=f"{lesson_branch}: {error}")
+                    update.update(delivery=_undelivered(row), error=f"{lesson_branch}: {error}")
                 updates.append(update)
             if any("lesson_commit" in update for update in updates):
                 _must(worktree, "push", remote, f"HEAD:refs/heads/{lesson_branch}")
@@ -855,14 +937,14 @@ def _pull_requests(checkout: Path, remote: str, session_id: str, rows: Sequence[
         if opened.returncode or not reference:
             raise LessonError(opened.stderr.strip() or f"the command exited {opened.returncode} with no reference")
     except (OSError, ValueError, subprocess.SubprocessError, LessonError) as error:
-        for _, update in delivered:
-            update.update(delivery=NOT_PUSHED, error=f"pushed {lesson_branch}, but no pull request was opened: {error}")
+        for row, update in delivered:
+            update.update(delivery=_undelivered(row),
+                          error=f"pushed {lesson_branch}, but no pull request was opened: {error}")
         return updates
     for row, update in delivered:
-        # Marked only now: a commit on a branch with no pull request stays "not pushed" for later wraps.
-        _mark_delivered(checkout, row["commit"], update["lesson_commit"])
-        update.update(commit=update.pop("lesson_commit"), local_commit=row["commit"],
-                      pull_request=reference, delivery=PULL_REQUEST, error=None)
+        local = {"local_commit": row["commit"]} if row.get("commit") else {}
+        update.update(commit=update.pop("lesson_commit"), **local, pull_request=reference,
+                      delivery=PULL_REQUEST, error=None)
     return updates
 
 
@@ -894,51 +976,87 @@ def _reapply(checkout: Path, worktree: str, row: Mapping[str, Any]) -> str:
     return _must(worktree, "rev-parse", "HEAD")
 
 
+def _undelivered(row: Mapping[str, Any]) -> str:
+    """How an undelivered lesson stands: committed on the checkout's branch, or not committed at all."""
+    return NOT_PUSHED if row.get("commit") else CARRIED
+
+
 def deliver(module: Any, session_id: str, persist_bound: bool, rules: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """Run after the persist binding: settle the delivery of every undelivered lesson commit."""
-    rows = [row for row in outcomes(module, session_id) if row["status"] == "applied" and row.get("commit")
-            and row.get("delivery") in (None, NOT_PUSHED)]
-    pushes: dict[tuple[str, str], tuple[bool, str, int]] = {}
-    requests: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    """Run after the persist binding: commit and deliver every undelivered lesson.
+
+    A lesson is committed on the checkout's branch only when that branch's push is accepted, or
+    when it fails for a reason other than a refused direct push (the remote moved, or nothing
+    can push). A repository the lesson routing lists, or one that refuses the direct push, gets
+    the lesson on a lesson branch with a pull request, and its checkout is untouched.
+    """
+    rows = [row for row in outcomes(module, session_id) if row["status"] == "applied" and row.get("checkout")
+            and row.get("delivery") in (None, NOT_PUSHED, CARRIED)]
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for row in rows:
-        checkout, branch = Path(row["checkout"]), row["branch"]
-        update: dict[str, Any] = {}
+        groups.setdefault((row["checkout"], row["branch"]), []).append(row)
+    requests: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    for (path, branch), group in groups.items():
+        checkout = Path(path)
         try:
             remote = _remote(checkout, branch)
+            note: dict[str, Any] = {}
             if remote:
                 default = _default_branch(checkout, remote)
                 if default and default != branch:
-                    update.update(default_branch=default,
-                                  note=f"Reaches {default} when {branch} does.")
-            if _on_remote(checkout, remote, branch, row["commit"]):
-                update.update(delivery="pushed", error=None)
-            elif not persist_bound:
-                update.update(delivery=NOT_PUSHED, error="persist is unbound, so nothing pushes it")
-            elif not remote:
-                update.update(delivery=NOT_PUSHED, error="the repository has no remote")
+                    note = {"default_branch": default, "note": f"Reaches {default} when {branch} does."}
+            waiting = []
+            for row in group:
+                if row.get("commit") and _on_remote(checkout, remote, branch, row["commit"]):
+                    _record(module, session_id, {**row, **note, "delivery": "pushed", "error": None})
+                else:
+                    waiting.append({**row, **note})
+            if not waiting:
+                continue
+            listed = bool(remote) and _requires_pull_request(checkout, remote, rules)
+            if listed and persist_bound:
+                requests.setdefault((path, branch, remote), []).extend(waiting)
+                continue
+            reason = ("persist is unbound, so nothing pushes it" if not persist_bound
+                      else "the repository has no remote" if not remote else None)
+            if listed:
+                # A listed repository's branch never holds a lesson commit, so it waits uncommitted.
+                for row in waiting:
+                    _record(module, session_id, {**row, "delivery": _undelivered(row), "error": reason})
+                continue
+            old, tip, built = _build(checkout, branch, [row for row in waiting if not row.get("commit")])
+            notes: dict[int, dict[str, str]] = {}
+
+            def land() -> None:
+                notes.update(_land(checkout, branch, old, tip, built))
+
+            if reason:
+                land()
+                pushed, error, attempts, landed = False, reason, 0, True
             else:
-                if _requires_pull_request(checkout, remote, rules):
-                    pushed, error, attempts = False, "the lesson routing requires a pull request", 0
-                else:
-                    key = (str(checkout), branch)
-                    if key not in pushes:
-                        pushes[key] = _push(checkout, remote, branch)
-                    pushed, error, attempts = pushes[key]
-                if pushed:
-                    update.update(delivery="pushed", attempts=attempts, error=None)
-                elif attempts == 0 or REFUSED_DIRECT.search(error):
-                    requests.setdefault((str(checkout), branch, remote), []).append({**row, **update})
+                pushed, error, attempts, landed = _push(checkout, remote, branch, tip, land)
+            commits = {id(row): commit for row, commit in built}
+            for row in waiting:
+                made = commits.get(id(row))
+                if isinstance(made, Exception):
+                    _record(module, session_id, {**row, "delivery": CARRIED, "error": str(made)})
                     continue
+                update = {**row, **notes.get(id(row), {}), **({"commit": made} if made and landed else {}),
+                          **({"attempts": attempts} if attempts else {})}
+                if pushed:
+                    _record(module, session_id, {**update, "delivery": "pushed", "error": None,
+                                                 **({"checkout_note": error} if error else {})})
+                elif not landed or REFUSED_DIRECT.search(error):
+                    requests.setdefault((path, branch, remote), []).append(update)
                 else:
-                    update.update(delivery=NOT_PUSHED, attempts=attempts, error=error)
+                    _record(module, session_id, {**update, "delivery": _undelivered(update), "error": error})
         except (LessonError, OSError, ValueError, subprocess.SubprocessError) as error:
-            update.update(delivery=NOT_PUSHED, error=str(error))
-        _record(module, session_id, {**row, **update})
+            for row in group:
+                _record(module, session_id, {**row, "delivery": _undelivered(row), "error": str(error)})
     for (checkout, _, remote), group in requests.items():
         try:
             updates = _pull_requests(Path(checkout), remote, session_id, group, rules["command"])
         except (LessonError, OSError, ValueError, subprocess.SubprocessError) as error:
-            updates = [{"delivery": NOT_PUSHED, "error": str(error)} for _ in group]
+            updates = [{"delivery": _undelivered(row), "error": str(error)} for row in group]
         for row, update in zip(group, updates):
             _record(module, session_id, {**row, **update})
     return outcomes(module, session_id)

@@ -917,16 +917,9 @@ def saved_state(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
         branch = module._run_git(checkout, "symbolic-ref", "--short", "HEAD") or "detached HEAD"
         scope.append(f"{checkout} ({branch})")
         dirty = module._run_git(checkout, "status", "--porcelain=v1", "--untracked-files=all")
-        # A lesson commit delivered by pull request, in this wrap or an earlier one, stays on
-        # the local branch; its delivered mark says it is not waiting for a push.
-        marks = module._run_git(checkout, "for-each-ref", "--format=%(refname)", lessons.DELIVERED_REFS)
-        delivered = {ref.rsplit("/", 1)[-1] for ref in (marks or "").splitlines()}
-        # Merge commits stay in the query: only the marked commits themselves are left out. A lesson
-        # branch does not count as pushed: a commit there may have no pull request, so only a mark clears it.
+        # A lesson branch does not count as pushed: a commit there may have no pull request.
         unpublished = module._run_git(checkout, "rev-list", "HEAD", "--not",
                                       f"--exclude=*/{lessons.LESSON_BRANCHES}*", "--remotes")
-        if unpublished and delivered:
-            unpublished = "\n".join(line for line in unpublished.splitlines() if line not in delivered)
         reasons = []
         if dirty is None or unpublished is None:
             reasons.append("cannot check commit and push state")
@@ -945,8 +938,8 @@ def saved_state(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
         detail = f"{checkout}: " + "; ".join(reasons)
         (not_saved if persist or any("cannot check" in reason for reason in reasons) else unpushed).append(detail)
     for row in applied:
-        if row.get("delivery") == lessons.NOT_PUSHED:
-            detail = f"{row['change']}: {lessons.NOT_PUSHED}: {row.get('error')}"
+        if row.get("delivery") in (lessons.NOT_PUSHED, lessons.CARRIED):
+            detail = f"{row['change']}: {row['delivery']}: {row.get('error')}"
             (not_saved if persist else unpushed).append(detail)
     not_saved = list(dict.fromkeys(not_saved))
     warnings = list(dict.fromkeys([*warnings, *kept, *unpushed]))
@@ -1523,14 +1516,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             else:
                 persist = next(step for step in plan if step["id"] == "persist").get("binding")
                 rows = lessons.deliver(module, session_id, bool(persist), lessons.routing_rules())
-                # An applied lesson may be a carried open loop or one found during this wrap.
-                items = [*handoff.get("resume", {}).get("open_loops", []),
-                         *(item for item in handoff.get("session_items", []) if item.get("recorded") is not True)]
-                output = {**handoff, "lesson_outcomes": rows,
-                          "lesson_asks": [ask_payload({**item, "ask_text": lessons.ask_text(row)},
-                                                      handoff.get("subject", {}), ask)
-                                          for item in items for row in rows if item.get("applied")
-                                          and tuple(row["identity"]) == module.session_item_identity(item)]}
+                output = copy.deepcopy(dict(handoff))
+                # An applied lesson may be a carried open loop or one found during this wrap. Its ask
+                # text was written at apply, before delivery made the commit, so it is written again.
+                items = [*output.get("resume", {}).get("open_loops", []),
+                         *(item for item in output.get("session_items", []) if item.get("recorded") is not True)]
+                asks = []
+                for item in items:
+                    for row in rows:
+                        if item.get("applied") and tuple(row["identity"]) == module.session_item_identity(item):
+                            item.update(ask_text=lessons.ask_text(row), commit=row.get("commit"))
+                            asks.append(ask_payload(item, output.get("subject", {}), ask))
+                output.update(lesson_outcomes=rows, lesson_asks=asks)
         elif args.operation == "apply-knowledge":
             if not auto_apply_state():
                 raise ValueError("apply-knowledge: the auto-apply setting is off")
