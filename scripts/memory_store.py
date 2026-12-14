@@ -81,7 +81,10 @@ def write(profile, kind, title, body, subject=None):
     rows = [f"kind: {kind}", f"title: {title.strip()}", *([f"subject: {subject.strip()}"] if subject else []),
             f"written: {now.strftime('%Y-%m-%dT%H:%M:%SZ')}", f"written_by: {tool}", f"session_id: {session}"]
     text = "---\n" + "\n".join(rows) + "\n---\n\n" + body.strip() + "\n"
-    stem = f"{now.date().isoformat()}-{slug(title) or 'entry'}"
+    # Cap the title part on a word boundary so a long title stays inside the filename limit.
+    name = slug(title)
+    name = name[:80].rsplit("-", 1)[0] if len(name) > 80 else name
+    stem = f"{now.date().isoformat()}-{name or 'entry'}"
     for number in range(1, 1000):
         path = folder / (f"{stem}.md" if number == 1 else f"{stem}-{number}.md")
         if (folder.parent / ARCHIVE / path.name).exists():  # Its citation path is taken.
