@@ -81,8 +81,10 @@ previous history entry,
 `resume.open_loops` that each carry a non-empty `context` and an anchor or disposition, `spawned_processes`, and `suggested_skills`.
 Pass all unrecorded session items in `session_items`. Each needs `type` (progress,
 commitment, decision, knowledge, lesson, artifact, or open_loop), `context` (at most
-600 characters except asks and lessons, whose complete text has no length limit), `disposition`, `session_id` of its producer, and `produced_at` (ISO
-timestamp with timezone). Decisions also need `author` and `location` (where decided).
+600 characters except asks and lessons, whose complete text has no length limit), `disposition`, and, for an item another session produced, its `session_id` and `produced_at` (ISO
+timestamp with timezone). Checkpoint fills a new item's missing `session_id` and `produced_at` with this
+session and the write time, records an item whose producer names no known session as this session's, and
+prints one line for each such correction; never copy a producer from a path or another source. Decisions also need `author` and `location` (where decided).
 Asks keep their complete `choices` alongside `context`. Lessons carry the full
 proposal in `context`: target file and section, proposed text or diff, and evidence,
 not a pointer. Preserve all of this through compaction, pickup, and wrap. Only items already saved in

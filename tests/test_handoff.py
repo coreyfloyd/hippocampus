@@ -649,6 +649,7 @@ def test_carried_items_preserve_producer_and_decision_and_summary(tmp_path, monk
               "disposition": "record", **({"author": "user", "location": "chat turn 5"} if kind == "decision" else {})}
              for kind in ("progress", "commitment", "decision", "knowledge", "lesson")]
     payload["session_items"] = items + [dict(items[0], recorded=True)]
+    module.append_ledger("earlier", {"kind": "touched_path", "path": str(tmp_path)})  # A real earlier session.
     first = module.checkpoint(payload, str(tmp_path), "current", "checkpoint")
     assert first.exit_code == 0, first.errors
     data = module.read_json(first.path)
@@ -686,7 +687,7 @@ def test_artifact_command_is_ledger_backed_and_retired_explicitly(tmp_path, monk
 
 
 @pytest.mark.parametrize("change, fragment", [
-    ({"type": "unknown"}, "type"), ({"session_id": ""}, "session_id"),
+    ({"type": "unknown"}, "type"),
     ({"produced_at": "yesterday"}, "produced_at"), ({"author": ""}, "author"),
     ({"location": ""}, "location"), ({"context": ""}, "context"),
     ({"disposition": ""}, "disposition"),

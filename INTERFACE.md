@@ -380,7 +380,11 @@ A checkpoint's input is the continuation JSON described in `skills/checkpoint/SK
 `resume.headline`, `resume.next_action`, `resume.session_summary`, `resume.open_loops[]` (each
 loop has a non-empty `context` and an anchor or a disposition), `spawned_processes`, and `session_items[]`. Each session item has a `type` (progress,
 commitment, decision, knowledge, lesson, artifact, or open_loop), `context` (at most 600
-characters), `disposition`, the producing `session_id`, and `produced_at`. A decision also
+characters), `disposition`, the producing `session_id`, and `produced_at`. Checkpoint fills a missing
+`session_id` and `produced_at` with the calling session and the write time; a producer that is
+neither the caller, a session in its resumed chain, nor a session with a ledger on the machine is
+replaced by the caller, with one printed line per correction. An untyped open loop with the same
+`context` as a typed supplied item is dropped, so the loop is written once. A decision also
 has `author` and `location`; an artifact has `location` and a `keep` or `remove`
 disposition. An item carried in a handoff keeps its producer's identity and date until a
 slot binding consumes it. Checkpoint retains every session item other than an artifact
