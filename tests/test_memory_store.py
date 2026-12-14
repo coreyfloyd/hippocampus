@@ -66,7 +66,7 @@ def test_set_up_creates_the_memory_layer_only_on_the_users_choice():
     assert (root / 'memory/kept.md').read_text() == 'kept entry\n'
     rerun = run(SETUP, 'plan')
     assert json.loads(rerun.stdout)['status'] == 'complete'
-    assert 'memory' not in json.loads(rerun.stdout)['lookup']['detected']
+    assert 'memory' in json.loads(rerun.stdout)['lookup']['detected']  # A plain folder once the layer is off.
 
 
 def test_both_tools_write_an_entry_and_the_listing_proposes_destinations_without_writing():

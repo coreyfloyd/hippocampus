@@ -331,6 +331,19 @@ def test_an_addition_outside_the_root_missing_built_in_or_not_a_folder_is_a_conf
     assert tree(root) == before
 
 
+def test_a_memory_folder_is_a_lookup_addition_only_while_the_memory_layer_is_off():
+    root = lookup_ready_root()
+    (root / 'memory').mkdir()
+    assert 'memory' in planned()['lookup']['detected']
+    approve(planned('--lookup-addition', 'memory'), '--lookup-addition', 'memory')
+    assert [row['path'] for row in planned()['lookup']['current']['additions']] == ['memory']
+
+    approve(planned('--lookup-clear', '--memory', 'on'), '--lookup-clear', '--memory', 'on')
+    assert 'memory' not in planned()['lookup']['detected']
+    refused = planned('--lookup-addition', 'memory')
+    assert not refused['ready'] and any('memory layer' in conflict for conflict in refused['conflicts'])
+
+
 def test_the_prompt_reminder_switch_is_shown_written_once_and_keeps_the_additions():
     lookup_ready_root()
     approve(planned('--lookup-addition', 'media'), '--lookup-addition', 'media')
