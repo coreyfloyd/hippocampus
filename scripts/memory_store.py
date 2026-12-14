@@ -41,6 +41,8 @@ def store(profile):
     root, values = validator.validate(path)
     if values.get("memory_enabled") != "true":
         raise ValueError("the memory layer is off; hippocampus-set-up turns it on with the user's choice")
+    if not (root / "memory").is_dir():  # Checked here, not in the profile check, so other skills still run.
+        raise ValueError(f"{root / 'memory'} is missing; hippocampus-set-up creates it again")
     return root, values, root / "memory"
 
 
@@ -130,6 +132,15 @@ def rules_documents(root, values):
     return documents
 
 
+def written(fields):
+    """The entry's written time as a timestamp; a missing or malformed one is a ValueError."""
+    try:
+        moment = datetime.datetime.strptime(fields.get("written", ""), "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        raise ValueError("the entry has no valid written time; the entry stays in memory/") from None
+    return moment.replace(tzinfo=datetime.timezone.utc).timestamp()
+
+
 def holds(path, body):
     """Whether the file's text contains the entry's body, whitespace aside."""
     return " ".join(body.split()) in " ".join(path.read_text(encoding="utf-8").split())
@@ -144,9 +155,8 @@ def retire(profile, entry, target):
     destination = pathlib.Path(target).expanduser()
     destination = (destination if destination.is_absolute() else root / destination).resolve()
     if any(destination.is_relative_to(place.resolve()) for place in (folder, root / ARCHIVE)):
-        raise ValueError(f"{target} is in the memory store, not a target; the entry stays in memory/")
-    # The target must be written after the entry, so nothing leaves memory/ before its target holds it.
-    if not destination.is_file() or destination.stat().st_mtime < path.stat().st_mtime:
+        raise ValueError(f"{target} is in the memory layer, not a target; the entry stays in memory/")
+    if not destination.is_file():
         raise ValueError(f"{target} is not written yet; the entry stays in memory/")
     citation = str(ARCHIVE / path.name)
     if fields["kind"] == "fact":
@@ -154,8 +164,13 @@ def retire(profile, entry, target):
             raise ValueError(f"a fact compiles into a wiki page; {target} is not in wiki/")
         if citation not in destination.read_text(encoding="utf-8"):
             raise ValueError(f"{target} does not cite {citation}; the entry stays in memory/")
-    elif destination not in rules_documents(root, values) and not holds(destination, body):
-        raise ValueError(f"{target} is not a rules document and does not hold the lesson; the entry stays in memory/")
+    elif not holds(destination, body):
+        if destination not in rules_documents(root, values):
+            raise ValueError(f"{target} is not a rules document and does not hold the lesson; the entry stays in memory/")
+        # A rules document reworded the lesson: it must have changed since the entry's written time
+        # (not the entry file's, which a git sync resets).
+        if destination.stat().st_mtime < written(fields):
+            raise ValueError(f"{target} is not written yet; the entry stays in memory/")
     archived = root / citation
     if archived.exists():
         raise ValueError(f"{citation} already exists; the entry stays in memory/")
