@@ -1349,3 +1349,16 @@ def test_a_retired_routing_owner_is_named_in_the_briefing_not_shown_as_no_surfac
     briefing = slim._briefing({'slims': []}, {'id': 'r', 'current': {'id': 's', 'record': record,
                                                                      'workspaces': {'acme/rules': '/w'}}})
     assert briefing['surfaces'] == [] and 'hippocampus-set-up' in briefing['surfaces_error']
+
+
+@pytest.mark.parametrize('routing', ['lesson-policy: sometimes\n',
+                                     'lesson-policy: apply\n\n## Lesson routing (mine)\n'])
+def test_broken_lesson_routing_never_authorizes_slim(tmp_path, tool, routing):
+    slim = Slim(tmp_path, tool)
+    write_policy(True, routing)
+    records = tmp_path / 'empty-records.json'
+    records.write_text(json.dumps({'records': []}))
+    refused = slim.run('plan', '--records', records)
+    assert refused.returncode == 1 and not refused.stdout
+    assert 'Traceback' not in refused.stderr
+    assert 'lesson-policy' in refused.stderr or 'Lesson routing' in refused.stderr

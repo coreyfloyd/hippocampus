@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from test_auto_apply_lessons import SESSION, Wrap
+from test_auto_apply_lessons import SESSION, Wrap, lesson
 
 
 @pytest.fixture(params=['claude', 'codex'])
@@ -95,8 +95,9 @@ def test_retained_sources_and_outputs_apply_the_same_way(tmp_path, tool, capture
     assert report['asks'] == [] and handoff['resume']['open_loops'] == []
 
 
-def test_a_fact_about_the_user_is_an_ordinary_ask_that_never_resolves_on_its_own(tmp_path, tool):
-    wrap = KnowledgeWrap(tmp_path, tool)
+@pytest.mark.parametrize('routing', [None, 'lesson-policy: sometimes\n'])
+def test_a_fact_about_the_user_is_an_ordinary_ask_that_never_resolves_on_its_own(tmp_path, tool, routing):
+    wrap = KnowledgeWrap(tmp_path, tool, routing=routing)
     wrap.plan()
     item = knowledge('The user reviews work from a phone.')
     fact = {'index': 0, 'capture': 'user_fact', 'text': 'Reviews work from a phone.',
@@ -124,8 +125,9 @@ def test_a_fact_about_the_user_is_an_ordinary_ask_that_never_resolves_on_its_own
     assert 'names which choice approves the save' in refused.stderr
 
 
-def test_capture_outside_the_knowledge_root_keeps_its_approval(tmp_path, tool):
-    wrap = KnowledgeWrap(tmp_path, tool)
+@pytest.mark.parametrize('routing', [None, 'lesson-policy: sometimes\n'])
+def test_capture_outside_the_knowledge_root_keeps_its_approval(tmp_path, tool, routing):
+    wrap = KnowledgeWrap(tmp_path, tool, routing=routing)
     wrap.plan()
     elsewhere = tmp_path / 'elsewhere/notes.md'
     elsewhere.parent.mkdir()
@@ -143,8 +145,9 @@ def test_capture_outside_the_knowledge_root_keeps_its_approval(tmp_path, tool):
     assert handoff['resume']['open_loops'] == [item]
 
 
-def test_a_capture_in_the_wrong_place_or_a_disabled_wiki_is_not_applied(tmp_path, tool):
-    wrap = KnowledgeWrap(tmp_path, tool, wiki=False)
+@pytest.mark.parametrize('routing', [None, 'lesson-policy: sometimes\n'])
+def test_a_capture_in_the_wrong_place_or_a_disabled_wiki_is_not_applied(tmp_path, tool, routing):
+    wrap = KnowledgeWrap(tmp_path, tool, wiki=False, routing=routing)
     wrap.plan()
     wrap.write('wiki/pickup.md')
     item = knowledge()
@@ -163,8 +166,9 @@ def test_a_capture_in_the_wrong_place_or_a_disabled_wiki_is_not_applied(tmp_path
     assert 'was not written' in data['knowledge_outcomes'][0]['error']
 
 
-def test_every_file_of_a_capture_is_in_its_folders_and_written_this_wrap(tmp_path, tool):
-    wrap = KnowledgeWrap(tmp_path, tool)
+@pytest.mark.parametrize('routing', [None, 'lesson-policy: sometimes\n'])
+def test_every_file_of_a_capture_is_in_its_folders_and_written_this_wrap(tmp_path, tool, routing):
+    wrap = KnowledgeWrap(tmp_path, tool, routing=routing)
     wrap.plan()
     wrap.write('wiki/a.md')
     wrap.write('context/rules.md', '# Changed\n')
@@ -269,8 +273,9 @@ def test_a_filing_row_cannot_settle_a_fact_about_the_user_without_the_users_answ
     assert report['asks'] == [] and handoff['resume']['open_loops'] == []
 
 
-def test_a_capture_row_cannot_settle_a_fact_about_the_user_without_the_users_answer(tmp_path, tool):
-    wrap = KnowledgeWrap(tmp_path, tool)
+@pytest.mark.parametrize('routing', [None, 'lesson-policy: sometimes\n'])
+def test_a_capture_row_cannot_settle_a_fact_about_the_user_without_the_users_answer(tmp_path, tool, routing):
+    wrap = KnowledgeWrap(tmp_path, tool, routing=routing)
     wrap.plan()
     item = knowledge('The user reviews work from a phone.')
     [carried] = wrap.capture([item], [fact_row()])['resume']['open_loops']
@@ -373,8 +378,9 @@ def test_a_capture_value_that_is_not_text_is_a_clear_error(tmp_path, tool):
         assert 'capture must be one of' in refused.stderr and 'Traceback' not in refused.stderr, refused.stderr
 
 
-def test_a_capture_profile_holding_policy_is_refused_not_silently_ignored(tmp_path, tool):
-    wrap = KnowledgeWrap(tmp_path, tool)
+@pytest.mark.parametrize('routing', [None, 'lesson-policy: sometimes\n'])
+def test_a_capture_profile_holding_policy_is_refused_not_silently_ignored(tmp_path, tool, routing):
+    wrap = KnowledgeWrap(tmp_path, tool, routing=routing)
     text = wrap.knowledge_profile.read_text()
     wrap.knowledge_profile.write_text(text.replace('---\n', '---\nauto_apply: false\n', 1))
     wrap.plan()
@@ -391,3 +397,58 @@ def test_a_tab_indented_profile_field_is_a_clean_refusal(tmp_path, tool):
     wrap.write('raw/derived/a.md')
     result = wrap.capture([knowledge()], [{'index': 0, 'capture': 'source', 'created': ['raw/derived/a.md']}], expect=1)
     assert 'Traceback' not in result.stderr and 'nested profile fields' in result.stderr, result.stderr
+
+
+@pytest.mark.parametrize('routing,error', [
+    ('lesson-policy: sometimes\n', 'lesson-policy'),
+    ('lesson-policy: apply\n\n## Lesson routing\n\nlesson-policy: propose\n', 'duplicate'),
+    ('lesson-policy: apply\n\n## Lesson routing (mine)\n', 'Lesson routing'),
+    ('lesson-pull-request-command: "unterminated\n', 'invalid quoted string'),
+])
+@pytest.mark.parametrize('capture,relative', [('wiki', 'wiki/a.md'),
+                                            ('source', 'raw/derived/a.md'),
+                                            ('output', 'output/a.md')])
+def test_broken_lesson_routing_still_captures_knowledge_and_reports_carried_lessons(
+        tmp_path, tool, routing, error, capture, relative):
+    wrap = KnowledgeWrap(tmp_path, tool, routing=routing)
+    state = wrap.plan()['auto_apply']
+    assert state['knowledge'] == 'apply' and state['lessons'] == 'failed'
+    assert error in state['reason']
+    wrap.write(relative)
+    carried = lesson()
+    data = wrap.capture([knowledge(), carried], [{'index': 0, 'capture': capture, 'created': [relative]}])
+    assert data['resume']['open_loops'] == [carried]
+    assert data['knowledge_outcomes'][0]['status'] == 'captured'
+    filed = wrap.file(data, [{'index': 0, 'rule': 'R4', 'status': 'not configured', 'reason': state['reason']}])
+    report, check, handoff = wrap.finish(filed)
+    assert check.returncode == 0, check.stderr
+    assert report['knowledge']['captured'][0]['created'] == [relative]
+    assert error in report['lessons']['auto_apply_refused']
+    assert report['lessons']['carried'] == [carried['context']]
+    assert handoff['resume']['open_loops'] == [carried]
+
+
+@pytest.mark.parametrize('broken', ['off', 'missing setting', 'invalid setting', 'invalid config',
+                                   'non-object config', 'unreadable config', 'unreadable profile'])
+def test_broken_lesson_routing_never_overrides_unavailable_setting(tmp_path, tool, broken):
+    wrap = KnowledgeWrap(tmp_path, tool, routing='lesson-policy: sometimes\n')
+    wrap.plan()
+    target = wrap.write('raw/derived/a.md')
+    if broken in ('off', 'missing setting', 'invalid setting'):
+        value = {'off': 'auto_apply: false\n', 'missing setting': '',
+                 'invalid setting': 'auto_apply: yes\n'}[broken]
+        wrap.policy.write_text(wrap.policy.read_text().replace('auto_apply: true\n', value))
+    elif broken == 'unreadable profile':
+        wrap.policy.unlink()
+        wrap.policy.mkdir()
+    else:
+        config = tmp_path / 'config.json'
+        if broken == 'unreadable config':
+            config.unlink()
+            config.mkdir()
+        else:
+            config.write_text('{' if broken == 'invalid config' else '[]')
+    result = wrap.capture([knowledge()], [{'index': 0, 'capture': 'source',
+                                           'created': ['raw/derived/a.md']}], expect=1)
+    assert not result.stdout and 'Traceback' not in result.stderr
+    assert target.read_text() == '# Article\n'

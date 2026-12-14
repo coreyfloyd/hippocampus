@@ -1158,6 +1158,21 @@ def auto_apply_state() -> dict[str, Any] | None:
     return {**state, "knowledge": "apply"}
 
 
+def partial_auto_apply_state() -> dict[str, Any] | None:
+    """Resolve knowledge independently of lesson errors, except retired policy owners."""
+    try:
+        return auto_apply_state()
+    except lessons.UpgradeRequired as error:
+        return {"lessons": "failed", "reason": f"auto-apply: {error}", "knowledge": "failed"}
+    except (OSError, ValueError) as error:
+        reason = f"auto-apply: {error}"
+    try:
+        knowledge_state = "apply" if lessons.enabled(_load_handoff_module().read_config()) else "failed"
+    except (OSError, ValueError):
+        knowledge_state = "failed"
+    return {"lessons": "failed", "reason": reason, "knowledge": knowledge_state}
+
+
 def lesson_section(filing: Mapping[str, Any], loops: Sequence[Mapping[str, Any]],
                    problems: list[str]) -> dict[str, Any] | None:
     """The report's lessons: what auto-apply did, or why the lesson routing stopped it."""
@@ -1165,8 +1180,8 @@ def lesson_section(filing: Mapping[str, Any], loops: Sequence[Mapping[str, Any]]
     try:
         state = auto_apply_state()
     except (OSError, ValueError) as error:
-        # The plan ran the wrap with the setting off; the refusal is reported, not a failure.
-        return {**(section or {}), "auto_apply_refused": f"auto-apply: {error}"}
+        return {**(section or {}), "auto_apply_refused": f"auto-apply: {error}",
+                "carried": [item.get("context") for item in loops if item.get("type") == "lesson"]}
     if state and state["lessons"] == "propose":
         section = {**(section or {}), "reason": state["reason"],
                    "carried": [item.get("context") for item in loops if item.get("type") == "lesson"]}
@@ -1478,12 +1493,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                       "ask": ask, "rerun_all_steps": True, "handoff": handoff}
             if args.unattended:
                 output["when_answer_needed"] = UNATTENDED_RULE
-            try:
-                auto_apply = auto_apply_state()
-            except (OSError, ValueError) as error:
-                # The wrap still plans every step, with the setting off, and names the problem.
-                auto_apply, output["auto_apply_refused"] = None, f"auto-apply: {error}"
-            if auto_apply:
+            auto_apply = partial_auto_apply_state()
+            if auto_apply and auto_apply["knowledge"] == "failed":
+                output["auto_apply_refused"] = auto_apply["reason"]
+            elif auto_apply:
                 output["auto_apply"] = auto_apply
         elif args.operation in ("apply-lessons", "deliver-lessons"):
             state = auto_apply_state()
@@ -1529,8 +1542,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                             asks.append(ask_payload(item, output.get("subject", {}), ask))
                 output.update(lesson_outcomes=rows, lesson_asks=asks)
         elif args.operation == "apply-knowledge":
-            if not auto_apply_state():
+            state = partial_auto_apply_state()
+            if not state:
                 raise ValueError("apply-knowledge: the auto-apply setting is off")
+            if state["knowledge"] != "apply":
+                raise ValueError(state["reason"])
             if not args.handoff or not args.knowledge:
                 raise ValueError("apply-knowledge requires --handoff and --knowledge")
             session_id = (handoff.get("subject") or {}).get("session_id") or session_id
