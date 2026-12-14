@@ -70,11 +70,13 @@ def write(profile, kind, title, body, subject=None):
             raise ValueError("title and subject must be one line")
     if not title.strip() or not body.strip():
         raise ValueError("an entry needs a title and a body")
-    # The writing session, for the citation: Codex's own thread takes priority over an inherited Claude one.
-    session, tool = next(((os.environ[key], tool) for key, tool in (
-        ("CODEX_THREAD_ID", "codex"), ("CLAUDE_SESSION_ID", "claude-code"),
-        ("CLAUDE_CODE_SESSION_ID", "claude-code")) if os.environ.get(key)),
-        ("unknown", "codex" if os.environ.get("HIPPOCAMPUS_HARNESS") == "codex" else "unknown"))
+    # The writing session, for the citation: Codex's own thread, or HIPPOCAMPUS_HARNESS=codex,
+    # takes priority over Claude session variables a Codex session inherited.
+    codex = os.environ.get("HIPPOCAMPUS_HARNESS") == "codex"
+    keys = (("CODEX_THREAD_ID", "codex"),) + (() if codex else (
+        ("CLAUDE_SESSION_ID", "claude-code"), ("CLAUDE_CODE_SESSION_ID", "claude-code")))
+    session, tool = next(((os.environ[key], tool) for key, tool in keys if os.environ.get(key)),
+                         ("unknown", "codex" if codex else "unknown"))
     now = datetime.datetime.now(datetime.timezone.utc)
     rows = [f"kind: {kind}", f"title: {title.strip()}", *([f"subject: {subject.strip()}"] if subject else []),
             f"written: {now.strftime('%Y-%m-%dT%H:%M:%SZ')}", f"written_by: {tool}", f"session_id: {session}"]
