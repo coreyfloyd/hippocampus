@@ -261,7 +261,8 @@ root's `memory/` for the configured knowledge profile, and refuses (exit 1) whil
 profile lacks `memory_enabled: true` or `memory/` is missing. `write --kind fact|lesson --title T [--subject S]`
 reads the body from standard input and creates `memory/<date>-<title>.md` with `kind`,
 `title`, `subject`, `written`, `written_by` (`claude-code` or `codex`, from the session
-variables in section 1 or `HIPPOCAMPUS_HARNESS=codex`) and `session_id`, never overwriting an entry. `list` writes nothing
+variables in section 1 or `HIPPOCAMPUS_HARNESS=codex`, which outranks inherited Claude session
+variables) and `session_id`, never overwriting an entry. `list` writes nothing
 and prints `memory`, `problems` (malformed entries) and `entries`, each with its fields and a
 `proposal`: a fact's `destination` `wiki page`, a `target` when exactly one wiki page's name
 matches its subject (a page path matches by its name) or title, its `candidates` and the `citation` path in

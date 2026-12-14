@@ -98,6 +98,10 @@ def test_write_names_the_codex_harness_and_refuses_any_line_separator():
     set_up('--memory', 'on')
     entry = write('lesson', 'Harness only', 'body\n', env={'HIPPOCAMPUS_HARNESS': 'codex'})
     assert entry['written_by'] == 'codex'
+    inherited = write('lesson', 'Started from Claude', 'body\n',
+                      env={'HIPPOCAMPUS_HARNESS': 'codex', 'CLAUDE_CODE_SESSION_ID': 'parent-claude'})
+    text = (knowledge_root() / inherited['entry']).read_text()
+    assert inherited['written_by'] == 'codex' and 'parent-claude' not in text
     sneaky = run(STORE, 'write', '--kind', 'fact', '--title', 'A\u2028kind: lesson', stdin='body')
     assert sneaky.returncode == 1 and 'one line' in sneaky.stderr
 
