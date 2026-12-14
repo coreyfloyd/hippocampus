@@ -32,6 +32,8 @@ def load_module(name, path):
 HERE = Path(__file__).resolve().parent
 handoff = load_module('sweep_handoff', HERE / 'handoff.py')
 checklist = load_module('sweep_checklist', HERE / 'checklist.py')
+over_limit = load_module('sweep_over_limit', HERE / 'over_limit.py')
+record_read = load_module('sweep_record_read', HERE / 'record_read.py')
 pickup = load_module('sweep_pickup', HERE.parent.parent / 'skills/pickup/scripts/pickup.py')
 SECTIONS = (
     ('asks_raised', 'Asks raised'),
@@ -515,6 +517,98 @@ def read_decisions(path, discovery):
         if key in result:
             raise ValueError('duplicate decision for unique item identity; inspect again')
         result[key] = row
+    return result
+
+
+REPOSITORY = re.compile(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+')
+
+
+def anchor_repository(value):
+    """Accept hosted repository/ticket references, never local paths or project labels."""
+    if not isinstance(value, str):
+        return None
+    if ':' not in value and '#' in value and not re.fullmatch(r'[^#]+#[1-9][0-9]*', value):
+        return None
+    reference = value.split('#', 1)[0]
+    slug = over_limit.repository_slug(reference) if ':' in reference else reference
+    if slug:
+        slug = re.sub(r'/issues/[1-9][0-9]*$', '', slug)
+    if slug and REPOSITORY.fullmatch(slug) and all(p not in ('.', '..') for p in slug.split('/')):
+        return slug
+    return None
+
+
+def destination_evidence(candidate, item):
+    """Resolve explicit anchors first, then only the producing session's checkout evidence."""
+    anchor = item.get('anchor')
+    if anchor is not None and not isinstance(anchor, dict):
+        raise ValueError('anchor must be an object')
+    values = [(anchor or {}).get(key) for key in ('ticket', 'project')]
+    if item.get('ticket'):
+        values.append(item['ticket'])
+    explicit = [value for value in values if value]
+    repositories = {anchor_repository(value) for value in explicit}
+    if explicit:
+        if None in repositories:
+            return None, 'item anchor does not name a supported hosted repository'
+        if len(repositories) != 1:
+            return None, 'item anchors conflict about the creation repository'
+        return repositories.pop(), 'item anchor names the repository; confirm the item belongs there'
+    roots = [candidate['handoff'].get('git', {}).get('repository_root'), candidate['directory']]
+    repositories = set()
+    for directory in dict.fromkeys(root for root in roots if root and root != 'unknown directory'):
+        # Do not let git discover the unrelated sweep runner's checkout.
+        if not Path(directory).is_absolute() or not Path(directory).is_dir():
+            return None, 'source session checkout is absent or is not an absolute directory'
+        try:
+            result = subprocess.run(['git', '-C', directory, 'remote', '-v'],
+                                    capture_output=True, text=True, timeout=30,
+                                    env=dict(os.environ, GIT_OPTIONAL_LOCKS='0'))
+        except (OSError, subprocess.SubprocessError) as error:
+            return None, f'source session repository could not be read: {error}'
+        if result.returncode:
+            return None, 'source session repository could not be read'
+        remotes = {}
+        for line in result.stdout.splitlines():
+            name, address = line.split('\t', 1)
+            url, direction = address.rsplit(' ', 1)
+            if direction == '(fetch)':
+                remotes[name] = url
+        remote = 'origin' if 'origin' in remotes else next(iter(remotes)) if len(remotes) == 1 else None
+        slug = anchor_repository(remotes[remote]) if remote else None
+        if not slug:
+            return None, 'source session repository has no unambiguous supported hosted remote'
+        repositories.add(slug)
+    if len(repositories) != 1:
+        return None, 'source session repository evidence is absent or conflicting'
+    return repositories.pop(), 'source session remote names the repository; confirm the item belongs there'
+
+
+def resolve_destinations(discovery, rows):
+    """Read-only evidence for offered items; the agent still judges rules and runs bindings."""
+    result = []
+    for candidate in discovery['candidates']:
+        for entry in candidate['items']:
+            key = (candidate['path'], identity_key(entry['identity']))
+            if key not in rows:
+                continue
+            if not entry.get('offered') or entry['identity_occurrences'] != 1:
+                raise ValueError('destination resolution requires a unique offered item; inspect again')
+            row = dict(handoff=candidate['path'], identity=entry['identity'], repository=None)
+            response = rows[key].get('search_response')
+            status, message = record_read.verdict(response if isinstance(response, str) else '',
+                                                  'open_ticket_search')
+            if status:
+                row.update(outcome='read failed', reason=message)
+            elif json.loads(response)['rows']:
+                row.update(outcome='matches', reason='Judge search matches before resolving a new ticket')
+            else:
+                repository, reason = destination_evidence(candidate, entry['item'])
+                row.update(repository=repository, reason=reason,
+                           outcome='resolved' if repository else 'unresolved')
+                if not repository:
+                    row['choices'] = [f'name the repository that owns this work ({reason})', 'leave the item carried']
+            result.append(row)
     return result
 
 
@@ -2020,7 +2114,7 @@ def execute_retention(config, now, save=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=('inspect', 'run', 'complete', 'undo', 'complete-undo', 'retention'))
+    parser.add_argument('command', choices=('inspect', 'resolve-destination', 'run', 'complete', 'undo', 'complete-undo', 'retention'))
     parser.add_argument('--scope', help='all or a directory')
     parser.add_argument('--decisions', type=Path)
     parser.add_argument('--user-profile', type=Path)
@@ -2065,7 +2159,7 @@ def main(argv=None):
                 print(json.dumps(output))
             return 0
         if args.scope is None:
-            raise ValueError('inspect and run require --scope')
+            raise ValueError('inspect, resolve-destination and run require --scope')
         evidence = read_open_sessions(args.open_sessions)
         if args.interactive and args.open_sessions is None and not config['open_session_checks']:
             raise ValueError('interactive sweep requires open-session inspection evidence, including an empty result')
@@ -2090,6 +2184,11 @@ def main(argv=None):
             discovery['batch']['apply_limit'] = config['apply_limit']
             if args.command == 'inspect':
                 print(json.dumps(discovery, indent=2))
+                return 0
+            if args.command == 'resolve-destination':
+                if args.decisions is None:
+                    raise ValueError('destination resolution requires --decisions with search responses')
+                print(json.dumps(resolve_destinations(discovery, read_decisions(args.decisions, discovery))))
                 return 0
             rows = {**replayed(discovery, record), **read_decisions(args.decisions, discovery)}
             profile_path = args.user_profile

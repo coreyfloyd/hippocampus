@@ -1073,6 +1073,41 @@ candidates. The engine treats `read_status: "ok"` as agent evidence, without
 performing a read or search. Missing, failed, unsupported or malformed reads
 remain `read failed`, never absence. Information-only R1 needs no read.
 
+After a successful empty `open_ticket_search`, the shared sweep procedure uses:
+
+```bash
+python3 scripts/lib/sweep.py resolve-destination --scope all --decisions /example/search-responses.json
+```
+
+Use the same scope and open-session evidence as inspection. Input is an array of
+`{"handoff":"<inspected path>","identity":<unchanged identity>,"search_response":"<complete JSON response>"}`.
+Only unique offered items are eligible; ambiguous identities yield no resolution,
+and non-offered/unknown identities are refused. Each output row retains `handoff`
+and `identity`, and adds `repository` (usable `owner/repo` or null), `outcome` and
+`reason`. Unknown/invalid responses yield `read failed`; valid nonempty searches
+yield `matches` for agent judgment. Neither reads repository evidence. Only a
+validated empty response yields `resolved` or `unresolved`.
+
+Repository evidence comes from supported item anchors first (`anchor.ticket`,
+`anchor.project`, or top-level `ticket`: hosted repository/issue URL,
+`owner/repo#number`, or `owner/repo`), otherwise the source handoff's
+`git.repository_root` and source working directory. Hosted URLs reuse the package's
+remote parser; destinations require two path segments. Source repositories use
+`origin`, else their sole remote. Missing/unreadable checkouts, local/unsupported
+remotes, ambiguous remotes and conflicting source identities remain unresolved.
+Unsupported or conflicting explicit anchors do not fall through to the source.
+Explicit anchors can identify cross-repository work; the agent confirms semantic
+ownership. The resolver never uses the sweep runner's checkout.
+
+The agent constructs R5 with the resolved repository as `destination`, a successful
+read, priority and priority reason; resolver `outcome` is not a filing field.
+Unresolved results include concrete `choices` naming the uncertainty and become
+R3 through the configured ask binding/owner, preserving text and identity. An
+unbound/failed ask retains its source. Before delivery the normal identity lookup
+reuses any saved ask; the resolver delivers nothing. The resolver neither chooses
+a filing rule nor executes bindings, and ticket-writer destination refusals stay
+unchanged. Claude Code and Codex use this same command and shared procedure.
+
 The agent supplies one result per `write_id` in a JSON array:
 
 ```json

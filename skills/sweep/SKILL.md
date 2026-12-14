@@ -93,6 +93,38 @@ choices naming the candidates; one matching open ticket becomes R2. Give R5
 `priority` and `priority_reason`. Give R1/R6 a `reason`; only information-only R1
 uses `information_only: true`. Give R3 and R4-to-ask concrete `choices`.
 
+After a **successful empty** search, resolve the creation repository before
+choosing R5. The search stays exactly `{"kind":"open_ticket_search","text":"carried item text"}`;
+it needs no repository. Save an array containing the offered item's `handoff`,
+unchanged `identity`, and `search_response` (the complete response as a JSON string):
+
+```bash
+python3 <package>/scripts/lib/sweep.py resolve-destination --scope <directory-or-all> \
+  --decisions <search-responses-file>
+```
+
+Pass the same open-session evidence as for inspection. This read-only command
+rechecks the offered batch and validates each response. `read failed` is unknown;
+retain the item and supply a failed read, never R5. `matches` requires your R2/R3
+judgment. Only validated empty results reach repository resolution. It uses
+usable item anchors first, otherwise the source session's stored repository root
+and working directory, with `origin` or the sole hosted remote. It never uses the
+runner's checkout or a directory basename. Unsupported or conflicting anchors,
+missing/unreadable checkouts and conflicting source repositories stay unresolved.
+An explicit anchor can name work owned outside the source repository; confirm
+semantic ownership yourself even when a repository resolves.
+
+For `resolved`, construct an R5 decision with `destination` equal to `repository`,
+`read_status: "ok"`, `priority` and `priority_reason`. For `unresolved`, construct
+R3 with `destination: "ask"`, the returned `reason` and concrete `choices` naming
+the uncertainty and how to select a repository or leave the item carried. Copy
+only `handoff` and `identity` from the result; resolver `outcome` is not a filing
+field. Preserve the original text and source context. Deliver this ask through
+the configured ask binding and owner, using the existing identity lookup before
+writing. Failed/unbound asks keep the handoff. A retry looks up the same identity
+and reuses a saved receipt. Never weaken the ticket writer's required repository.
+The resolver chooses no filing rule and runs no read or write binding.
+
 Prepare an array of decisions in a caller-owned temporary JSON file. Each row
 copies `handoff` from the candidate's `path`, copies the item's `identity`
 **unchanged**, and adds `rule`, `destination` when applicable, plus the fields
