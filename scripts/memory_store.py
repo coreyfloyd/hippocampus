@@ -118,12 +118,29 @@ def listing(profile):
     return {"memory": str(folder), "entries": entries, "problems": problems}
 
 
+def rules_documents(root, values):
+    """The profile's rules sources (or the package defaults) and each tool's composed rules file."""
+    rules = values.get("rules") or {}
+    documents = {(root / (rules.get(key) or default)).resolve()
+                 for key, default in validator.DEFAULT_RULES_DOCUMENTS.items()}
+    for row in rules.get("tools") or []:
+        composed = pathlib.Path(row["rules_target"]).expanduser()
+        if row["rules_target"] != "none" and composed.is_absolute():
+            documents.add(composed.resolve())
+    return documents
+
+
+def holds(path, body):
+    """Whether the file's text contains the entry's body, whitespace aside."""
+    return " ".join(body.split()) in " ".join(path.read_text(encoding="utf-8").split())
+
+
 def retire(profile, entry, target):
-    root, _, folder = store(profile)
+    root, values, folder = store(profile)
     path = (root / entry).resolve()
     if path.parent != folder.resolve() or not path.is_file():
         raise ValueError(f"{entry} is not an entry in memory/")
-    fields, _ = read_entry(path)
+    fields, body = read_entry(path)
     destination = pathlib.Path(target).expanduser()
     destination = (destination if destination.is_absolute() else root / destination).resolve()
     if any(destination.is_relative_to(place.resolve()) for place in (folder, root / ARCHIVE)):
@@ -137,6 +154,8 @@ def retire(profile, entry, target):
             raise ValueError(f"a fact compiles into a wiki page; {target} is not in wiki/")
         if citation not in destination.read_text(encoding="utf-8"):
             raise ValueError(f"{target} does not cite {citation}; the entry stays in memory/")
+    elif destination not in rules_documents(root, values) and not holds(destination, body):
+        raise ValueError(f"{target} is not a rules document and does not hold the lesson; the entry stays in memory/")
     archived = root / citation
     if archived.exists():
         raise ValueError(f"{citation} already exists; the entry stays in memory/")

@@ -203,7 +203,8 @@ page you find owns it or a new one) through `wiki-compile`, which cites the entr
 configured cross-tool rules document). After the target is written, run
 `memory_store.py retire --entry <entry> --target <written file>`, which moves the entry to
 `raw/archive/memory/`; it refuses while the target is unwritten, is in the memory store,
-or is a page that does not cite the entry, so the entry stays.
+is a page that does not cite a fact entry, or for a lesson is neither a rules document nor a
+file holding its text, so the entry stays.
 
 In both modes and under either policy, mechanically cross-check any index:
 every memory file gets one index line, every line points at an existing file.
