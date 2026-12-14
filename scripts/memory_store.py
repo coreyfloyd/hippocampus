@@ -112,7 +112,7 @@ def listing(profile):
             proposal.update(target=candidates[0] if len(candidates) == 1 else None, candidates=candidates,
                             citation=str(ARCHIVE / path.name))
         else:
-            proposal["target"] = rules.get("cross_tool_document")
+            proposal["target"] = rules.get("cross_tool_document") or validator.DEFAULT_RULES_DOCUMENTS["cross_tool_document"]
         entries.append({"entry": name, **{key: fields.get(key) for key in (
             "kind", "title", "subject", "written", "written_by", "session_id")}, "proposal": proposal})
     return {"memory": str(folder), "entries": entries, "problems": problems}

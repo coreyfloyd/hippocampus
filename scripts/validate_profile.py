@@ -18,6 +18,8 @@ RULE_FIELDS = {"preset", "cross_tool_document", "development_document", "tools"}
 OPTIONAL_RULE_FIELDS = {"development_root"}
 RULE_TOOL_FIELDS = {"tool", "rules_target", "memory"}
 RULE_TOOLS = {"claude-code", "codex"}
+# The package's rules sources, used where the profile has no rules section.
+DEFAULT_RULES_DOCUMENTS = {"cross_tool_document": "context/rules.md", "development_document": "context/development-rules.md"}
 
 
 def fail(message):

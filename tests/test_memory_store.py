@@ -90,6 +90,8 @@ def test_both_tools_write_an_entry_and_the_listing_proposes_destinations_without
     assert fact_row['proposal']['destination'] == 'wiki page'
     assert fact_row['proposal']['target'] == 'wiki/devices/build-server.md'
     assert lesson_row['proposal']['destination'] == 'rules'
+    # No rules section in the profile: the lesson names the package's default rules source.
+    assert lesson_row['proposal']['target'] == 'context/rules.md'
 
 
 def test_write_names_the_codex_harness_and_refuses_any_line_separator():
