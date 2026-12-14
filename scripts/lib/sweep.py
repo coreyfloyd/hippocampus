@@ -961,7 +961,7 @@ def recorded_outcome(row, session, index):
 
 
 def settle_lesson(row, outcome):
-    """Copy a lesson's outcome onto its row. A commit stays `applied` until it is delivered."""
+    """Copy a lesson's outcome onto its row. A lesson in a checkout stays `applied` until it is delivered."""
     if outcome['status'] == 'asked':
         # A new-skill lesson is never written: it stays carried, its handoff kept.
         carry_new_skill(row)
@@ -976,7 +976,7 @@ def settle_lesson(row, outcome):
         row.update({key: outcome[key] for key in LESSON_FIELDS if outcome.get(key) not in (None, [])})
         row.update(receipt=outcome.get('commit') or outcome.get('target'), destination=outcome.get('target'),
                    ask_required=bool(outcome.get('ask')) and not outcome.get('ask_delivered'),
-                   outcome='applied' if outcome.get('commit') and outcome.get('delivery') not in DELIVERED else done)
+                   outcome='applied' if outcome.get('checkout') and outcome.get('delivery') not in DELIVERED else done)
 
 
 def settle_capture(row, outcome):
@@ -1352,7 +1352,8 @@ def lesson_rows(report, *outcomes):
 
 def not_pushed(rows, error):
     for row in rows:
-        row.update(outcome='not pushed', delivery=checklist.lessons.NOT_PUSHED, error=error)
+        row.update(outcome='not pushed', error=error, delivery=checklist.lessons.NOT_PUSHED if row.get('commit')
+                   else checklist.lessons.CARRIED)
 
 
 def deliver_lessons(report, rows):
@@ -1722,7 +1723,7 @@ def finish_act(report, discovery, ask, path, save, send_ask):
             unpushed = [r for r in outcomes if r['outcome'] == 'not pushed']
             if unpushed:
                 row['reason'] = 'lesson commits not pushed: ' + '; '.join(
-                    r['commit'] + ': ' + r['error'] for r in unpushed)
+                    (r.get('commit') or 'not committed') + ': ' + r['error'] for r in unpushed)
             if not clean:
                 failed_check = next(check for check in (initial_check, live_check)
                                     if check is not None and not check['clean'])

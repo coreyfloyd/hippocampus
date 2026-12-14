@@ -236,15 +236,15 @@ python3 <checklist-module> deliver-lessons --user-profile <user-profile> \
   --repository-profile <repository-profile> --handoff <remaining-items>
 ```
 
-Keep its output as `<remaining-items>`. A commit the bound command pushed needs
-nothing more. Otherwise the module pushes the branch; when the remote moved it merges
-the remote's commits and pushes again, once. A repository that refuses a direct push,
+Keep its output as `<remaining-items>`. The module commits each lesson here: it pushes the
+lesson's commit and moves the branch only once the push is accepted; when the remote moved it
+pushes a merge with the remote's commits, once. A repository that refuses a direct push,
 or that the lesson routing's `lesson-pull-requests` names, gets the wrap's lessons for that
 checkout on one lesson branch cut from the remote, one commit each, and the lesson routing's
 `lesson-pull-request-command` opens one pull request that merges through the repository's
-checks; once it opens, the local commit keeps a delivered mark so later wraps do not count it as unpushed.
-A lesson still not pushed is `committed, not pushed` with its error. With
-persist unbound nothing is pushed, and the existing `Not pushed:` rule applies.
+checks; the checkout's branch never holds those lessons. A lesson still not pushed is
+`committed, not pushed`, or `carried, not pushed` when nothing was committed, with its error.
+With persist unbound nothing is pushed, and the existing `Not pushed:` rule applies.
 
 ### 5. Write and validate the handoff — fixed
 
@@ -524,7 +524,7 @@ its target, change, commit, branch and delivery (naming any pull request, and th
 default branch when the lesson is on another), every dropped lesson with its reason, and
 every failed lesson with its error. When the lesson routing forbids applying, print its
 `reason` and `carried` lessons instead. Asks raised appear in the final `asks` list. A
-lesson `committed, not pushed` counts under the saved line's rules: not saved with
+lesson `committed, not pushed` or `carried, not pushed` counts under the saved line's rules: not saved with
 persist bound, `Not pushed:` with it unbound.
 
 With the auto-apply setting on, also print the output's `knowledge`: every captured item with
