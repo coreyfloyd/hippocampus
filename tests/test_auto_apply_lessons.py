@@ -165,10 +165,10 @@ def test_each_lesson_is_one_commit_a_revert_removes_exactly(tmp_path, tool):
                       [row(0, target, 'First rule.\n', change='Add the first rule'),
                        row(1, target, 'Second rule.\n', change='Add the second rule')])
     assert data['resume']['open_loops'] == []
+    data = wrap.deliver(data)
     assert git(checkout, 'log', '--format=%s', '-2').splitlines() == ['lesson: Add the second rule',
                                                                        'lesson: Add the first rule']
     first = data['lesson_outcomes'][0]['commit']
-    data = wrap.deliver(data)
     assert git(checkout, 'rev-list', 'HEAD', '--not', '--remotes') == ''
     report, check, handoff = wrap.finish(wrap.file(data))
     assert check.returncode == 0, check.stderr
@@ -196,6 +196,7 @@ def test_commit_holds_only_the_lessons_lines_in_a_changed_file(tmp_path, tool):
     data = wrap.apply([lesson()], [row(0, target, change='Replace the green rule') | {
         'edits': [{'old': 'Keep tests green.', 'new': 'Keep every suite green.'}]}])
     assert data['lesson_outcomes'][0]['status'] == 'applied'
+    assert wrap.deliver(data)['lesson_outcomes'][0]['delivery'] == 'pushed'
     shown = git(checkout, 'show', '--format=', '--unified=0', 'HEAD')
     assert '+Keep every suite green.' in shown and '-Keep tests green.' in shown
     assert 'Uncommitted user line' not in shown and 'other.md' not in shown
@@ -324,13 +325,31 @@ def test_rejected_push_brings_in_the_remote_and_retries(tmp_path, tool):
     wrap = Wrap(tmp_path, tool)
     wrap.plan()
     data = wrap.apply([lesson()], [row(0, checkout / 'rules.md')])
-    commit = data['lesson_outcomes'][0]['commit']
     move_remote(other)
     report, check, _ = wrap.finish(wrap.file(wrap.deliver(data)))
     assert check.returncode == 0, check.stderr
     [applied] = report['lessons']['applied']
-    assert (applied['delivery'], applied['attempts'], applied['commit']) == ('pushed', 2, commit)
+    assert (applied['delivery'], applied['attempts']) == ('pushed', 2)
+    assert git(remote_of(checkout), 'show', '--format=%s', '-s', applied['commit']) == 'lesson: Add the suite rule'
+    assert applied['commit'] in git(remote_of(checkout), 'rev-list', 'main').split()
     assert (checkout / 'moved.md').exists()
+
+
+def remote_of(checkout):
+    return Path(git(checkout, 'remote', 'get-url', 'origin'))
+
+
+def committed_unpushed(tmp_path, tool, checkout):
+    """Apply and deliver with persist unbound, so the lesson is committed in the checkout only."""
+    wrap = Wrap(tmp_path, tool, persist=False)
+    wrap.plan()
+    data = wrap.deliver(wrap.apply([lesson()], [row(0, checkout / 'rules.md')]))
+    [outcome] = data['lesson_outcomes']
+    assert outcome['delivery'] == 'committed, not pushed'
+    assert outcome['commit'] == git(checkout, 'rev-parse', 'HEAD')
+    bound = Wrap(tmp_path, tool)
+    bound.plan()
+    return bound, data, outcome['commit']
 
 
 def backup_remote(tmp_path, checkout):
@@ -345,10 +364,7 @@ def backup_remote(tmp_path, checkout):
 def test_commit_on_another_remote_is_still_pushed_to_the_selected_one(tmp_path, tool):
     checkout, remote, _ = clone_pair(tmp_path)
     backup = backup_remote(tmp_path, checkout)
-    wrap = Wrap(tmp_path, tool)
-    wrap.plan()
-    data = wrap.apply([lesson()], [row(0, checkout / 'rules.md')])
-    commit = data['lesson_outcomes'][0]['commit']
+    wrap, data, commit = committed_unpushed(tmp_path, tool, checkout)
     git(checkout, 'push', '-q', 'backup', 'main')
     assert git(remote, 'rev-parse', 'main') != commit
     report, check, _ = wrap.finish(wrap.file(wrap.deliver(data)))
@@ -362,10 +378,7 @@ def test_commit_on_the_fetch_remote_is_still_pushed_to_the_push_remote(tmp_path,
     checkout, remote, _ = clone_pair(tmp_path)
     backup = backup_remote(tmp_path, checkout)
     git(checkout, 'config', 'branch.main.pushRemote', 'backup')
-    wrap = Wrap(tmp_path, tool)
-    wrap.plan()
-    data = wrap.apply([lesson()], [row(0, checkout / 'rules.md')])
-    commit = data['lesson_outcomes'][0]['commit']
+    wrap, data, commit = committed_unpushed(tmp_path, tool, checkout)
     git(checkout, 'push', '-q', 'origin', 'main')
     data = wrap.deliver(data)
     assert data['lesson_outcomes'][0]['delivery'] == 'pushed'
@@ -378,10 +391,10 @@ def test_push_rejected_twice_is_committed_not_pushed_and_not_saved(tmp_path, too
     wrap.plan()
     data = wrap.apply([lesson()], [row(0, checkout / 'rules.md')])
     move_remote(other)
-    # The remote moves again the moment its commits come in, so the one retry is rejected too.
-    hook = checkout / '.git/hooks/post-merge'
+    # The remote moves again at every push, so the one retry is rejected too.
+    hook = checkout / '.git/hooks/pre-push'
     hook.write_text(f'#!/bin/sh\nunset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE\ncd "{other}"\n'
-                    'echo again > again.md && git add . && git commit -qm again && git push -q origin main\n')
+                    'echo $$ >> again.md && git add . && git commit -qm again && git push -q origin main\n')
     hook.chmod(hook.stat().st_mode | stat.S_IEXEC)
     report, check, _ = wrap.finish(wrap.file(wrap.deliver(data)))
     [applied] = report['lessons']['applied']
@@ -390,7 +403,7 @@ def test_push_rejected_twice_is_committed_not_pushed_and_not_saved(tmp_path, too
     assert 'Not saved:' in report['saved_line'] and 'committed, not pushed' in report['saved_line']
     assert check.returncode == 1
     # The merge made for the retry is undone, so the branch holds only the lesson commit.
-    assert git(checkout, 'rev-parse', 'HEAD') == data['lesson_outcomes'][0]['commit']
+    assert git(checkout, 'rev-parse', 'HEAD') == applied['commit']
     assert not (checkout / 'moved.md').exists()
 
 
@@ -430,6 +443,12 @@ def assert_pull_request_delivery(report, check, checkout, remote, log, target_li
     assert (request['base'], request['branch'], request['remote']) == ('main', branch, 'origin')
     assert request['title'] == 'lesson: Add the suite rule'
     assert report['saved_line'].startswith('All saved and pushed:')
+
+
+def assert_checkout_untouched(checkout):
+    """The checkout's branch equals its remote's, and nothing in it is changed or staged."""
+    assert git(checkout, 'rev-parse', 'main') == git(remote_of(checkout), 'rev-parse', 'main')
+    assert git(checkout, 'status', '--porcelain') == ''
 
 
 def refuse_main(remote):
@@ -507,7 +526,7 @@ def test_a_duplicate_index_is_rejected_before_anything_is_applied(tmp_path, tool
     assert 'Run the suite first.' not in target.read_text()
 
 
-def test_a_later_local_merge_is_still_unpushed_after_a_delivered_mark(tmp_path, tool):
+def test_a_later_local_merge_is_still_unpushed_after_pull_request_delivery(tmp_path, tool):
     checkout, remote, other = clone_pair(tmp_path)
     refuse_main(remote)
     log, routing = pull_request_command(tmp_path)
@@ -542,9 +561,9 @@ def test_a_later_wrap_passes_after_pull_request_delivery(tmp_path, tool):
     report, check, _ = wrap.finish(wrap.file(data))
     assert_pull_request_delivery(report, check, checkout, remote, log)
     [first] = report['lessons']['applied']
-    # The local commit stays on main (re-applied in the same second it may even share its SHA).
-    assert set(git(checkout, 'rev-list', 'HEAD', '--not', '--remotes').split()) <= {first['local_commit']}
-    assert git(checkout, 'rev-parse', f"refs/hippocampus/delivered/{first['local_commit']}") == first['commit']
+    # Nothing is committed on the checkout's branch: the lesson reached the remote only on its branch.
+    assert 'local_commit' not in first
+    assert_checkout_untouched(checkout)
 
     # A later session wraps in the same checkout before the request merges.
     later = Wrap(tmp_path, tool, routing=routing, session='later-session')
@@ -573,39 +592,38 @@ def test_a_later_wrap_passes_after_pull_request_delivery(tmp_path, tool):
     assert report['saved_line'].startswith('All saved and pushed:')
 
 
-def test_a_failed_pull_request_command_leaves_no_delivered_mark(tmp_path, tool):
+def test_a_failed_pull_request_command_leaves_the_checkout_untouched(tmp_path, tool):
     checkout, remote, _ = clone_pair(tmp_path)
     refuse_main(remote)
     failing = tmp_path / 'fail-request.sh'
     failing.write_text('#!/bin/sh\ncat > /dev/null\necho "could not open the request" >&2\nexit 1\n')
     failing.chmod(0o755)
     wrap = Wrap(tmp_path, tool, routing=f'lesson-pull-request-command: {failing}\n')
-    # Fixed dates make the re-applied commit share the local commit's SHA, so the lesson branch
-    # holds the local commit itself and only the delivered mark may clear it.
-    wrap.env.update(GIT_AUTHOR_DATE='2026-11-05T12:00:00Z', GIT_COMMITTER_DATE='2026-11-05T12:00:00Z')
     wrap.plan()
     applied = wrap.apply([lesson()], [row(0, checkout / 'rules.md')])
-    [failed] = wrap.deliver(applied)['lesson_outcomes']
-    assert failed['delivery'] == 'committed, not pushed'
-    assert 'no pull request was opened' in failed['error']
+    data = wrap.deliver(applied)
+    [failed] = data['lesson_outcomes']
+    assert failed['delivery'] == 'carried, not pushed' and not failed.get('commit')
+    assert 'no pull request was opened' in failed['error'] and 'could not open the request' in failed['error']
     pushed = git(remote, 'rev-parse', failed['lesson_branch'])
-    assert pushed == failed['commit']
-    assert git(checkout, 'for-each-ref', 'refs/hippocampus/delivered/') == ''
-
-    # A later session in the same checkout still sees the lesson commit as not pushed.
-    log, routing = pull_request_command(tmp_path)
-    later = Wrap(tmp_path, tool, routing=routing, session='later-session')
-    later.plan()
-    data = later.deliver(later.apply([lesson('Later.')], [row(0, checkout / 'other.md', 'Later rule.\n')]))
-    report, check, _ = later.finish(later.file(data))
+    assert_checkout_untouched(checkout)
+    report, check, _ = wrap.finish(wrap.file(data))
     assert check.returncode == 1
-    assert 'Not saved:' in report['saved_line'] and 'changes were not pushed' in report['saved_line']
+    assert 'carried, not pushed' in report['saved_line'] and 'could not open the request' in report['saved_line']
 
-    # A retry in the first session reuses the pushed commit, opens the request, then marks it.
-    [retried] = wrap.deliver(applied)['lesson_outcomes']
+    # A later wrap in the checkout delivers it again and still does not report it saved.
+    report, check, _ = wrap.finish(wrap.file(wrap.deliver(applied)))
+    assert check.returncode == 1 and not report['saved_line'].startswith('All saved')
+    assert_checkout_untouched(checkout)
+
+    # Once the command works, a retry reuses the pushed lesson commit and opens the request.
+    _, routing = pull_request_command(tmp_path)
+    fixed = Wrap(tmp_path, tool, routing=routing)
+    fixed.plan()
+    [retried] = fixed.deliver(applied)['lesson_outcomes']
     assert retried['delivery'] == 'pull request' and retried['commit'] == pushed
-    assert git(remote, 'rev-parse', retried['lesson_branch']) == pushed
-    assert git(checkout, 'rev-parse', f"refs/hippocampus/delivered/{retried['local_commit']}") == pushed
+    assert 'local_commit' not in retried
+    assert_checkout_untouched(checkout)
 
 
 def test_refused_push_with_no_pull_request_command_is_reported_not_saved(tmp_path, tool):
@@ -618,20 +636,29 @@ def test_refused_push_with_no_pull_request_command_is_reported_not_saved(tmp_pat
     data = wrap.deliver(wrap.apply([lesson()], [row(0, checkout / 'rules.md')]))
     report, check, _ = wrap.finish(wrap.file(data))
     [applied] = report['lessons']['applied']
-    assert applied['delivery'] == 'committed, not pushed'
+    assert applied['delivery'] == 'carried, not pushed' and 'commit' not in applied
     assert 'lesson-pull-request-command' in applied['error']
+    assert 'carried, not pushed' in report['saved_line']
     assert check.returncode == 1
+    assert_checkout_untouched(checkout)
 
 
 def test_lesson_routing_requires_a_pull_request_for_a_repository(tmp_path, tool):
     checkout, remote, _ = clone_pair(tmp_path)
     _, command = pull_request_command(tmp_path)
     routing = f'{command}lesson-pull-requests:\n  - {tmp_path.name}/rules\n'
+    pushes = tmp_path / 'pushes.log'
+    hook = remote / 'hooks/update'
+    hook.write_text(f'#!/bin/sh\necho "$1" >> "{pushes}"\n')
+    hook.chmod(0o755)
     wrap = Wrap(tmp_path, tool, routing=routing)
     wrap.plan()
     data = wrap.deliver(wrap.apply([lesson('One.'), lesson('Two.')], [
         row(0, checkout / 'rules.md'), row(1, checkout / 'other.md', 'Second rule.\n')]))
     assert [r['delivery'] for r in data['lesson_outcomes']] == ['pull request', 'pull request']
+    # No push to main was attempted, and the checkout holds no lesson commit.
+    assert 'refs/heads/main' not in pushes.read_text().split()
+    assert_checkout_untouched(checkout)
     first, second = data['lesson_outcomes']
     assert first['lesson_branch'] == second['lesson_branch']
     assert git(remote, 'show', '--format=', '--name-only', first['commit']).split() == ['rules.md']
@@ -639,6 +666,19 @@ def test_lesson_routing_requires_a_pull_request_for_a_repository(tmp_path, tool)
     report, check, _ = wrap.finish(wrap.file(data))
     assert check.returncode == 0, check.stderr
     assert report['saved_line'].startswith('All saved and pushed:')
+
+
+def test_persist_unbound_on_a_listed_repository_commits_nothing(tmp_path, tool):
+    checkout, _, _ = clone_pair(tmp_path)
+    _, command = pull_request_command(tmp_path)
+    wrap = Wrap(tmp_path, tool, persist=False, routing=f'{command}lesson-pull-requests:\n  - {tmp_path.name}/rules\n')
+    wrap.plan()
+    report, _, _ = wrap.finish(wrap.file(wrap.deliver(wrap.apply([lesson()], [row(0, checkout / 'rules.md')]))))
+    [applied] = report['lessons']['applied']
+    assert applied['delivery'] == 'carried, not pushed' and 'commit' not in applied
+    assert 'persist is unbound' in applied['error']
+    assert 'carried, not pushed' in report['saved_line']
+    assert_checkout_untouched(checkout)
 
 
 def test_branch_other_than_default_is_named_in_the_report(tmp_path, tool):
@@ -707,6 +747,7 @@ def test_generated_copy_is_never_edited(tmp_path, tool):
     wrap = Wrap(tmp_path, tool, routing=routing)
     wrap.plan()
     data = wrap.apply([lesson()], [row(0, made)])
+    wrap.deliver(data)
     [outcome] = data['lesson_outcomes']
     assert outcome['target'] == str(source.resolve())
     assert outcome['surfaces'][0]['regeneration command'] == 'make rules'
@@ -725,7 +766,7 @@ def test_an_applied_lesson_is_settled_and_never_applied_twice(tmp_path, tool):
     wrap = Wrap(tmp_path, tool)
     target = checkout / 'rules.md'
     item = lesson()
-    wrap.apply([item], [row(0, target)])
+    wrap.deliver(wrap.apply([item], [row(0, target)]))
     again = wrap.apply([item], [row(0, target)])
     assert again['resume']['open_loops'] == []
     assert target.read_text().count('Run the suite first.') == 1
@@ -928,7 +969,8 @@ def test_a_failed_lesson_on_the_lesson_branch_leaves_nothing_for_the_next(tmp_pa
     outcomes = wrap.deliver(data)['lesson_outcomes']
     failed = next(row for row in outcomes if row['target'].endswith('rules.md'))
     second = next(row for row in outcomes if row['target'].endswith('other.md'))
-    assert failed['delivery'] == 'committed, not pushed' and second['delivery'] == 'pull request'
+    assert failed['delivery'] == 'carried, not pushed' and second['delivery'] == 'pull request'
+    assert_checkout_untouched(checkout)
     names = git(remote, 'show', '--format=', '--name-only', second['commit']).split()
     assert names == ['other.md']
 
@@ -997,16 +1039,18 @@ def test_a_lesson_creating_a_new_file_in_a_repository_is_committed_unless_ignore
     wrap.plan()
     data = wrap.apply([lesson()], [row(0, target)])
     [outcome] = data['lesson_outcomes']
-    assert outcome['status'] == 'applied' and target.read_text() == 'Run the suite first.\n'
+    assert outcome['status'] == 'applied'
     if ignored:
+        assert target.read_text() == 'Run the suite first.\n'
         assert outcome['commit'] is None and outcome['delivery'] == 'ignored by its repository'
         assert git(checkout, 'rev-parse', 'HEAD') == head
         return
-    assert outcome['commit'] == git(checkout, 'rev-parse', 'HEAD') != head
-    assert git(checkout, 'show', '--format=', '--name-only', 'HEAD').split() == ['new-rules.md']
-    assert git(checkout, 'status', '--porcelain=v1') == ''
     [delivered] = wrap.deliver(data)['lesson_outcomes']
     assert delivered['delivery'] == 'pushed', delivered.get('error')
+    assert target.read_text() == 'Run the suite first.\n'
+    assert delivered['commit'] == git(checkout, 'rev-parse', 'HEAD') != head
+    assert git(checkout, 'show', '--format=', '--name-only', 'HEAD').split() == ['new-rules.md']
+    assert git(checkout, 'status', '--porcelain=v1') == ''
     assert git(remote, 'show', '--format=', '--name-only', delivered['commit']).split() == ['new-rules.md']
 
 
@@ -1057,12 +1101,11 @@ def test_one_bad_target_fails_only_its_row_in_a_continued_pull_request_group(tmp
     assert first['delivery'] == second['delivery'] == 'pull request'
     # The same lessons come back for the session's existing branch, and one target has moved outside.
     lessons = load_lessons_module()
-    good = {**first, 'commit': first['local_commit'], 'lesson_commit': first['commit']}
-    bad = {**second, 'commit': second['local_commit'], 'lesson_commit': second['commit'],
-           'target': str(tmp_path / 'outside.md')}
+    good = {**first, 'commit': None, 'lesson_commit': first['commit']}
+    bad = {**second, 'commit': None, 'lesson_commit': second['commit'], 'target': str(tmp_path / 'outside.md')}
     updates = lessons._pull_requests(Path(checkout), 'origin', SESSION, [good, bad], str(tmp_path / 'open-request.sh'))
     assert updates[0]['delivery'] == 'pull request' and updates[0]['commit'] == first['commit']
-    assert updates[1]['delivery'] == 'committed, not pushed' and 'is not inside' in updates[1]['error']
+    assert updates[1]['delivery'] == 'carried, not pushed' and 'is not inside' in updates[1]['error']
     request = json.loads(log.read_text().strip().splitlines()[-1])
     assert [entry['path'] for entry in request['lessons']] == ['rules.md']
 

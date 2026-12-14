@@ -1,6 +1,6 @@
 ---
 name: improve-harness
-description: "Fold what a session taught into rules files, skills, agent definitions, or memory, with one placement per lesson. Use at wrap-up, or when the user says \"from now on\", \"remember this\", \"make this a durable rule\", \"always/never do X\", or asks where a rule belongs; also, on a schedule, to sweep the knowledge-root memory store. Interactive: proposes, then waits. Unattended: carries proposals."
+description: "Fold what a session taught into rules files, skills, agent definitions, or memory, with one placement per lesson. Use at wrap-up, or when the user says \"from now on\", \"remember this\", \"make this a durable rule\", \"always/never do X\", or asks where a rule belongs; also, on a schedule, to sweep the knowledge-root memory layer. Interactive: proposes, then waits. Unattended: carries proposals."
 ---
 
 # Improve Harness
@@ -202,8 +202,9 @@ page you find owns it or a new one) through `wiki-compile`, which cites the entr
 `lesson` goes to the rules destination the routing chooses (`proposal.target` is the
 configured cross-tool rules document). After the target is written, run
 `memory_store.py retire --entry <entry> --target <written file>`, which moves the entry to
-`raw/archive/memory/`; it refuses while the target is unwritten, is in the memory store,
-or is a page that does not cite the entry, so the entry stays.
+`raw/archive/memory/`; it refuses while the target is unwritten, is in the memory layer,
+is a page that does not cite a fact entry, or for a lesson is neither a rules document nor a
+file holding its text, so the entry stays.
 
 In both modes and under either policy, mechanically cross-check any index:
 every memory file gets one index line, every line points at an existing file.

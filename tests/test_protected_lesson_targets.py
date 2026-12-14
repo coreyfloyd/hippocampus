@@ -92,6 +92,7 @@ def test_a_target_outside_the_protected_globs_still_applies_and_commits(tmp_path
                       [row(0, checkout / 'rules.md'), row(1, checkout / 'sub/deep.md', change='Deep rule')])
     assert [outcome['status'] for outcome in data['lesson_outcomes']] == ['applied', 'applied']
     assert data['protected_asks'] == []
+    wrap.deliver(data)
     assert git(checkout, 'log', '--format=%s', '-1') == 'lesson: Deep rule'
 
 

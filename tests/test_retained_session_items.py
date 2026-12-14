@@ -171,6 +171,56 @@ def test_pickup_shows_the_lesson_and_the_successor_carries_its_identity(tmp_path
     assert lessons(checkpoint(tmp_path, 'B', tool)) == []
 
 
+def checkpoint_output(tmp_path, session, tool, items, open_loops=()):
+    payload = {'resume': {'headline': 'Work', 'next_action': 'Continue', 'open_loops': list(open_loops),
+                          'session_summary': f'Worked in {session}.'},
+               'spawned_processes': [], 'session_items': items}
+    result = command(tmp_path, session, 'scripts/lib/handoff.py', 'checkpoint', '--cwd', tmp_path,
+                     '--session-id', session, '--trigger', 'checkpoint', payload=payload, tool=tool)
+    assert result.returncode == 0, result.stderr + result.stdout
+    return result.stdout
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_an_item_whose_producer_names_no_session_is_recorded_as_the_caller(tmp_path, tool):
+    output = checkpoint_output(tmp_path, 'A', tool, [lesson(session='some-dir')])
+    assert lessons(handoff(tmp_path, 'A')) == [lesson()]
+    assert "'some-dir' names no session; recorded as A" in output
+    # The corrected item is retained, so a write that supplies nothing restores it.
+    assert lessons(checkpoint(tmp_path, 'A', tool)) == [lesson()]
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_an_item_without_a_producer_or_time_gets_the_callers(tmp_path, tool):
+    item = {key: value for key, value in lesson().items() if key not in ('session_id', 'produced_at')}
+    output = checkpoint_output(tmp_path, 'A', tool, [item])
+    [written] = lessons(handoff(tmp_path, 'A'))
+    assert written['session_id'] == 'A' and written['produced_at'].endswith('Z')
+    assert 'names no session' not in output
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_a_chain_members_item_keeps_its_producer(tmp_path, tool):
+    checkpoint(tmp_path, 'A', tool, items=[lesson()])
+    pickup(tmp_path, 'B', 'A', tool)
+    output = checkpoint_output(tmp_path, 'B', tool, [lesson()])
+    assert lessons(handoff(tmp_path, 'B')) == [lesson()]
+    assert 'names no session' not in output
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_an_untyped_copy_of_a_typed_item_is_written_once(tmp_path, tool):
+    untyped = {'context': lesson()['context'], 'disposition': 'route through improve-harness',
+               'anchor': 'AGENTS.md'}
+    checkpoint_output(tmp_path, 'A', tool, [lesson()], open_loops=[untyped])
+    loops = handoff(tmp_path, 'A')['resume']['open_loops']
+    assert [loop['context'] for loop in loops].count(lesson()['context']) == 1
+    result = command(tmp_path, 'B', 'skills/pickup/scripts/pickup.py', '--handoff', tmp_path / 'A.json', tool=tool)
+    assert result.returncode == 0, result.stderr + result.stdout
+    lines = [row['line'] for row in json.loads(result.stdout)['briefing']]
+    assert sum(lesson()['context'] in line for line in lines) == 1
+
+
 @pytest.mark.parametrize('tool', TOOLS)
 def test_another_sessions_items_are_never_restored_without_pickup(tmp_path, tool):
     checkpoint(tmp_path, 'A', tool, items=[lesson()])

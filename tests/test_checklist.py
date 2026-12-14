@@ -534,7 +534,7 @@ class ChecklistTests(unittest.TestCase):
             checkpoint, result, _ = self.wrap(directory, [{"type": "decision", "context": "no author"}])
             self.assertNotEqual(checkpoint.returncode, 0)
             self.assertEqual(result.returncode, 1)
-            self.assertIn("wrap failed: handoff invalid: open_loops[0].session_id must be a non-empty string", result.stderr)
+            self.assertIn("wrap failed: handoff invalid: open_loops[0].author is required for a decision", result.stderr)
             missing = subprocess.run([sys.executable, str(ENGINE), "wrap-check", "--written-handoff", str(Path(directory) / "absent.json")], text=True, capture_output=True)
             self.assertEqual(missing.returncode, 1)
             self.assertIn("handoff invalid: no file at", missing.stderr)

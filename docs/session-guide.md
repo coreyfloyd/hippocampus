@@ -128,8 +128,9 @@ Set `auto_apply: true` in the knowledge profile's frontmatter (off by default);
 A wrap then no longer shows the lesson table and waits, attended or unattended:
 
 - Each lesson it recommends is written to its source as one commit of its own, holding only
-  that lesson's lines, so reverting the commit removes it. A target outside git, or one its
-  repository does not track, is written without a commit. A rule you dictated is applied whatever its recommendation.
+  that lesson's lines, so reverting the commit removes it. The commit is made when the lesson
+  is delivered, so a branch that needs a pull request never gets it. A target outside git, or one its
+  repository does not track, is written at once without a commit. A rule you dictated is applied whatever its recommendation.
 - A lesson recommended "skip" is dropped and listed; it is not carried or asked about again.
 - A lesson for an always-loaded rules file is in effect before anyone reviews it. It also
   raises an ask naming the target, text, evidence and commit, and saying how to undo it.
@@ -138,13 +139,13 @@ A wrap then no longer shows the lesson table and waits, attended or unattended:
   brings in its commits and pushes once more. A repository that refuses a direct push gets
   the wrap's lessons for that checkout on one lesson branch, one commit each, with a pull
   request opened by the lesson routing's `lesson-pull-request-command`, which you set up to
-  merge through the repository's checks. Once the pull request opens, the local commit stays
-  on your branch with a delivered mark, so a later wrap in that checkout does not count it as unpushed, before or
-  after the request merges. With no such command the lesson is `committed, not pushed`.
-  With persist unbound nothing is pushed.
+  merge through the repository's checks. Your checkout's branch, index and files are left as
+  they were. When the pull request cannot be opened, the lesson is `carried, not pushed`, and
+  a later wrap in the session tries again. With persist unbound nothing is pushed; a lesson
+  for a repository the lesson routing lists then stays uncommitted.
 - The report lists each applied lesson with its target, change and commit, each dropped
   lesson with its reason, and each failure with its error. A failed lesson stays carried.
-  A lesson `committed, not pushed` counts as not saved.
+  A lesson `committed, not pushed` or `carried, not pushed` counts as not saved.
 - A file over its size limit, or named in a duplicate rule, is not put in front of you.
   The wrap keeps it as an over-limit record, by repository and path inside it, for a later
   unattended slim, and reports it in one line. Several sessions' findings for one file are
@@ -373,7 +374,8 @@ handoff JSON
 
 `session_items[]` is checkpoint **input**, not a stored top-level field. Every
 item has `type`, `context` (at most 600 characters except asks and lessons), `disposition` (what to do
-next), `session_id` (producer), and `produced_at` (ISO timestamp with timezone).
+next), `session_id` (producer), and `produced_at` (ISO timestamp with timezone);
+checkpoint fills the last two for a new item of the calling session.
 Asks and lessons keep complete text and choices at any length through checkpoint,
 compaction, pickup, and wrap. A lesson proposal includes its target file and section,
 proposed text or diff, and evidence. All seven types carry those fields:

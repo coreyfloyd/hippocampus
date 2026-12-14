@@ -41,6 +41,8 @@ def store(profile):
     root, values = validator.validate(path)
     if values.get("memory_enabled") != "true":
         raise ValueError("the memory layer is off; hippocampus-set-up turns it on with the user's choice")
+    if not (root / "memory").is_dir():  # Checked here, not in the profile check, so other skills still run.
+        raise ValueError(f"{root / 'memory'} is missing; hippocampus-set-up creates it again")
     return root, values, root / "memory"
 
 
@@ -68,16 +70,21 @@ def write(profile, kind, title, body, subject=None):
             raise ValueError("title and subject must be one line")
     if not title.strip() or not body.strip():
         raise ValueError("an entry needs a title and a body")
-    # The writing session, for the citation: Codex's own thread takes priority over an inherited Claude one.
-    session, tool = next(((os.environ[key], tool) for key, tool in (
-        ("CODEX_THREAD_ID", "codex"), ("CLAUDE_SESSION_ID", "claude-code"),
-        ("CLAUDE_CODE_SESSION_ID", "claude-code")) if os.environ.get(key)),
-        ("unknown", "codex" if os.environ.get("HIPPOCAMPUS_HARNESS") == "codex" else "unknown"))
+    # The writing session, for the citation: Codex's own thread, or HIPPOCAMPUS_HARNESS=codex,
+    # takes priority over Claude session variables a Codex session inherited.
+    codex = os.environ.get("HIPPOCAMPUS_HARNESS") == "codex"
+    keys = (("CODEX_THREAD_ID", "codex"),) + (() if codex else (
+        ("CLAUDE_SESSION_ID", "claude-code"), ("CLAUDE_CODE_SESSION_ID", "claude-code")))
+    session, tool = next(((os.environ[key], tool) for key, tool in keys if os.environ.get(key)),
+                         ("unknown", "codex" if codex else "unknown"))
     now = datetime.datetime.now(datetime.timezone.utc)
     rows = [f"kind: {kind}", f"title: {title.strip()}", *([f"subject: {subject.strip()}"] if subject else []),
             f"written: {now.strftime('%Y-%m-%dT%H:%M:%SZ')}", f"written_by: {tool}", f"session_id: {session}"]
     text = "---\n" + "\n".join(rows) + "\n---\n\n" + body.strip() + "\n"
-    stem = f"{now.date().isoformat()}-{slug(title) or 'entry'}"
+    # Cap the title part on a word boundary so a long title stays inside the filename limit.
+    name = slug(title)
+    name = name[:80].rsplit("-", 1)[0] if len(name) > 80 else name
+    stem = f"{now.date().isoformat()}-{name or 'entry'}"
     for number in range(1, 1000):
         path = folder / (f"{stem}.md" if number == 1 else f"{stem}-{number}.md")
         if (folder.parent / ARCHIVE / path.name).exists():  # Its citation path is taken.
@@ -112,24 +119,49 @@ def listing(profile):
             proposal.update(target=candidates[0] if len(candidates) == 1 else None, candidates=candidates,
                             citation=str(ARCHIVE / path.name))
         else:
-            proposal["target"] = rules.get("cross_tool_document")
+            proposal["target"] = rules.get("cross_tool_document") or validator.DEFAULT_RULES_DOCUMENTS["cross_tool_document"]
         entries.append({"entry": name, **{key: fields.get(key) for key in (
             "kind", "title", "subject", "written", "written_by", "session_id")}, "proposal": proposal})
     return {"memory": str(folder), "entries": entries, "problems": problems}
 
 
+def rules_documents(root, values):
+    """The profile's rules sources (or the package defaults) and each tool's composed rules file."""
+    rules = values.get("rules") or {}
+    documents = {(root / (rules.get(key) or default)).resolve()
+                 for key, default in validator.DEFAULT_RULES_DOCUMENTS.items()}
+    for row in rules.get("tools") or []:
+        composed = pathlib.Path(row["rules_target"]).expanduser()
+        if row["rules_target"] != "none" and composed.is_absolute():
+            documents.add(composed.resolve())
+    return documents
+
+
+def written(fields):
+    """The entry's written time as a timestamp; a missing or malformed one is a ValueError."""
+    try:
+        moment = datetime.datetime.strptime(fields.get("written", ""), "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        raise ValueError("the entry has no valid written time; the entry stays in memory/") from None
+    return moment.replace(tzinfo=datetime.timezone.utc).timestamp()
+
+
+def holds(path, body):
+    """Whether the file's text contains the entry's body, whitespace aside."""
+    return " ".join(body.split()) in " ".join(path.read_text(encoding="utf-8").split())
+
+
 def retire(profile, entry, target):
-    root, _, folder = store(profile)
+    root, values, folder = store(profile)
     path = (root / entry).resolve()
     if path.parent != folder.resolve() or not path.is_file():
         raise ValueError(f"{entry} is not an entry in memory/")
-    fields, _ = read_entry(path)
+    fields, body = read_entry(path)
     destination = pathlib.Path(target).expanduser()
     destination = (destination if destination.is_absolute() else root / destination).resolve()
     if any(destination.is_relative_to(place.resolve()) for place in (folder, root / ARCHIVE)):
-        raise ValueError(f"{target} is in the memory store, not a target; the entry stays in memory/")
-    # The target must be written after the entry, so nothing leaves memory/ before its target holds it.
-    if not destination.is_file() or destination.stat().st_mtime < path.stat().st_mtime:
+        raise ValueError(f"{target} is in the memory layer, not a target; the entry stays in memory/")
+    if not destination.is_file():
         raise ValueError(f"{target} is not written yet; the entry stays in memory/")
     citation = str(ARCHIVE / path.name)
     if fields["kind"] == "fact":
@@ -137,6 +169,13 @@ def retire(profile, entry, target):
             raise ValueError(f"a fact compiles into a wiki page; {target} is not in wiki/")
         if citation not in destination.read_text(encoding="utf-8"):
             raise ValueError(f"{target} does not cite {citation}; the entry stays in memory/")
+    elif not holds(destination, body):
+        if destination not in rules_documents(root, values):
+            raise ValueError(f"{target} is not a rules document and does not hold the lesson; the entry stays in memory/")
+        # A rules document reworded the lesson: it must have changed since the entry's written time
+        # (not the entry file's, which a git sync resets).
+        if destination.stat().st_mtime < written(fields):
+            raise ValueError(f"{target} is not written yet; the entry stays in memory/")
     archived = root / citation
     if archived.exists():
         raise ValueError(f"{citation} already exists; the entry stays in memory/")

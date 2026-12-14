@@ -101,7 +101,8 @@ only its rules section.
 `knowledge-lookup` searches the knowledge root's built-in locations (`wiki/`,
 `docs/`, `output/`, `raw/`) for every user. Only the user's own extra
 locations are configured here. Every `plan` reports `lookup`: `detected`
-(folders in the knowledge root beyond the built-in ones and not yet listed),
+(folders in the knowledge root beyond the built-in ones and not yet listed;
+`memory/` only while the memory layer is off),
 `current` (the additions and search-tool preference in the profile's
 `## Knowledge lookup` section) and `proposed`.
 
@@ -115,7 +116,7 @@ order, an optional `--lookup-tool <tool>`, or `--lookup-clear` to remove the
 additions and the tool. Each option changes only its own part of the section:
 passing additions replaces the whole list, so pass every entry the user keeps; a
 repeated entry is kept once. A path outside the root, a built-in
-location, or a path that is not a folder or Markdown file is a conflict. Show the
+location, `memory/` while the memory layer is on, or a path that is not a folder or Markdown file is a conflict. Show the
 exact `profile_diff`, then `apply` with the same options and the plan's
 `approval_fingerprint`. A rerun with the same answer, or with none, changes
 nothing.

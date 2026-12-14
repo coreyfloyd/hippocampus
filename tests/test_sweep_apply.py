@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from test_auto_apply_lessons import clone_pair, git, move_remote, write_policy
+from test_auto_apply_lessons import (assert_checkout_untouched, clone_pair, git, move_remote, pull_request_command,
+                                     refuse_main, write_policy)
 from test_sweep import ENGINE, assert_readable_report, command, decisions, read_run, sandbox, source, write_receipt  # noqa: F401
 
 PRODUCER = 'abandoned-session'
@@ -233,6 +234,24 @@ def test_remote_that_moved_is_brought_in_and_pushed_once(sandbox, tool):
     assert archived(sandbox, PRODUCER)
 
 
+def test_refused_direct_push_reaches_a_pull_request_and_leaves_the_checkout_untouched(sandbox, tool):
+    checkout, remote, _ = clone_pair(sandbox[0])
+    refuse_main(remote)
+    log, routing = pull_request_command(sandbox[0])
+    source(sandbox, PRODUCER, loops=[lesson()])
+    configure(sandbox)
+    write_policy(True, routing)
+    payload = start(sandbox)
+    run, _ = finish(sandbox, payload, agent(assessment(checkout / 'rules.md')))
+    row, = section(sandbox, run)['lessons_applied']
+    assert (row['delivery'], row['pull_request']) == ('pull request', 'https://example.invalid/pull/7')
+    assert git(remote, 'rev-parse', row['lesson_branch']) == row['commit'] and 'local_commit' not in row
+    assert json.loads(log.read_text().splitlines()[0])['branch'] == row['lesson_branch']
+    assert_checkout_untouched(checkout)
+    assert 'https://example.invalid/pull/7' in Path(payload['report']).read_text().split('```json')[0]
+    assert archived(sandbox, PRODUCER)
+
+
 def test_persist_unbound_reports_the_commit_and_keeps_the_handoff(sandbox, tool):
     checkout, remote, _ = clone_pair(sandbox[0])
     pushed = git(remote, 'rev-parse', 'main')
@@ -262,12 +281,14 @@ def test_delivery_waits_for_a_confirmed_persist(sandbox, tool, status, error, ex
     payload = start(sandbox)
     run, _ = finish(sandbox, payload, answer)
     row, = section(sandbox, run)['lessons_not_pushed']
-    assert row['commit'] == git(checkout, 'rev-parse', 'HEAD') and expected in row['error']
-    assert git(remote, 'rev-parse', 'main') == pushed and path.exists()
+    # Delivery never ran, so nothing is committed yet.
+    assert 'commit' not in row and row['delivery'] == 'carried, not pushed' and expected in row['error']
+    assert git(checkout, 'rev-parse', 'HEAD') == git(remote, 'rev-parse', 'main') == pushed and path.exists()
     assert expected in Path(payload['report']).read_text().split('```json')[0]
-    # The commit is not lost: the next run confirms persist and delivers it once.
+    # The lesson is not lost: the next run confirms persist and delivers it once.
     run, _ = finish(sandbox, start(sandbox), agent())
-    assert git(remote, 'rev-parse', 'main') == row['commit'] and archived(sandbox, PRODUCER)
+    assert git(remote, 'log', '--format=%s', f'{pushed}..main').splitlines() == ['lesson: Add the suite rule']
+    assert git(checkout, 'rev-parse', 'HEAD') == git(remote, 'rev-parse', 'main') and archived(sandbox, PRODUCER)
 
 
 def test_undo_lists_lesson_commits_and_reverts_none(sandbox, tool):
@@ -469,10 +490,12 @@ def test_session_named_open_on_the_persist_round_has_its_commit_left_unpushed(sa
     assert git(remote, 'rev-parse', 'main') == pushed
     row, = section(sandbox, run)['lessons_not_pushed']
     assert row['outcome'] == 'not pushed' and 'open' in row['error']
-    assert row['commit'] == git(checkout, 'rev-parse', 'HEAD') and not section(sandbox, run)['lessons_applied']
-    # Once the session is abandoned again, the next run delivers that commit once.
+    assert 'commit' not in row and not section(sandbox, run)['lessons_applied']
+    assert git(checkout, 'rev-parse', 'HEAD') == pushed
+    # Once the session is abandoned again, the next run delivers the lesson once.
     run, _ = finish(sandbox, start(sandbox), agent())
-    assert git(remote, 'rev-parse', 'main') == row['commit'] and archived(sandbox, PRODUCER)
+    assert git(remote, 'log', '--format=%s', f'{pushed}..main').splitlines() == ['lesson: Add the suite rule']
+    assert archived(sandbox, PRODUCER)
 
 
 def in_process(sandbox, monkeypatch):
@@ -509,12 +532,13 @@ def test_error_after_the_commit_does_not_report_a_failure_or_stop_delivery(sandb
     monkeypatch.setattr(module.handoff, step, fail_with(OSError('ledger step failed')))
     run = complete_in_process(sandbox, module, payload, [agent(assessment(checkout / 'rules.md'))(work)])
     row = section(sandbox, run)['filing_outcomes'][0]
-    assert row['outcome'] == 'applied' and row['commit'] == git(checkout, 'rev-parse', 'HEAD')
+    assert row['outcome'] == 'applied' and row['checkout'] == str(checkout.resolve())
     assert 'ledger step failed' in row['warning'] and 'error' not in row
     monkeypatch.undo()
     run, _ = finish(sandbox, payload, agent())
-    assert section(sandbox, run)['lessons_applied'][0]['delivery'] == 'pushed'
-    assert git(remote, 'rev-parse', 'main') == row['commit'] and archived(sandbox, PRODUCER)
+    delivered, = section(sandbox, run)['lessons_applied']
+    assert delivered['delivery'] == 'pushed'
+    assert git(remote, 'rev-parse', 'main') == delivered['commit'] and archived(sandbox, PRODUCER)
 
 
 @pytest.mark.parametrize('error', [RuntimeError('boom'), StopIteration(), IndexError('boom')])
@@ -565,7 +589,8 @@ def test_delivery_error_reports_the_commit_and_finishes_the_run(sandbox, tool, m
     run = complete_in_process(sandbox, module, payload, [agent()(persist)])
     assert run['phase'] == 'completed' and path.exists()
     row, = section(sandbox, run)['lessons_not_pushed']
-    assert str(error) in row['error'] and row['commit'] == git(checkout, 'rev-parse', 'HEAD')
+    assert str(error) in row['error'] and 'commit' not in row
+    assert git(checkout, 'status', '--porcelain') == ''
 
 
 def test_malformed_routing_fails_only_lessons_in_act_mode(sandbox, tool):
