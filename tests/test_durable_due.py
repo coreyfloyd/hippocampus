@@ -145,6 +145,79 @@ def test_a_pass_turn_is_never_activity(session):
     assert due(last_pass=ago(hours=5))[1]['due'] is None
 
 
+LOADERS = [
+    'Base directory for this skill: /fixture/skills/checkpoint\n# Checkpoint\nRun the checkpoint.',
+    'Skill /hippocampus:checkpoint is already loaded above; instructions unchanged. Arguments: durable',
+]
+
+
+def tool_result(harness, when):
+    if harness == 'codex':
+        return {'timestamp': when, 'type': 'response_item',
+                'payload': {'type': 'function_call_output', 'call_id': 'load', 'output': 'loaded'}}
+    return {'timestamp': when, 'type': 'user', 'message': {'role': 'user', 'content': [
+        {'type': 'tool_result', 'tool_use_id': 'load', 'content': 'loaded'}]}}
+
+
+@pytest.mark.parametrize('loader', LOADERS)
+@pytest.mark.parametrize('elapsed_hours', [1, 6])
+def test_skill_load_does_not_rearm_a_pass(session, loader, elapsed_hours):
+    harness, write, due, *_ = session
+    real = [prompt(harness, 'Fix the parser', ago(hours=10)), reply(harness, ago(hours=9))]
+    sent = ago(hours=elapsed_hours, minutes=5)
+    write(*real, *leading(harness, sent), prompt(harness, PASS, sent),
+          prompt(harness, loader, ago(hours=elapsed_hours, minutes=4)),
+          tool_result(harness, ago(hours=elapsed_hours, minutes=3)),
+          reply(harness, ago(hours=elapsed_hours)))
+    for _ in range(2):
+        code, answer = due('--idle-minutes', '17', '--active-hours', '3', last_pass=sent)
+        assert code == 0
+        assert answer['last_activity_at'] == real[-1]['timestamp'][:19] + 'Z'
+        assert answer['due'] is None
+
+
+def test_relayed_pass_with_multiple_skill_loads_has_no_activity(session):
+    harness, write, due, *_ = session
+    sent = ago(hours=6)
+    write(*leading(harness, sent), prompt(harness, f'<hc from="t1 scheduler">{PASS}</hc>', sent),
+          *(prompt(harness, loader, ago(hours=5, minutes=55)) for loader in LOADERS),
+          tool_result(harness, ago(hours=5, minutes=50)), reply(harness, ago(hours=5)))
+    code, answer = due('--idle-minutes', '17', '--active-hours', '3', last_pass=sent)
+    assert code == 0
+    assert answer['last_activity_at'] is None and answer['due'] is None
+
+
+@pytest.mark.parametrize('text', ['Please review the skill loading code',
+    '/hippocampus:checkpoint durable',
+    '<command-message>hippocampus:checkpoint</command-message>\n'
+    '<command-name>/hippocampus:checkpoint</command-name>\n<command-args>durable</command-args>'])
+@pytest.mark.parametrize('after_pass', [False, True])
+def test_real_work_and_manual_checkpoint_commands_restore_activity(session, text, after_pass):
+    harness, write, due, *_ = session
+    before = [prompt(harness, PASS, ago(hours=6)),
+              prompt(harness, LOADERS[0], ago(hours=5, minutes=59)),
+              reply(harness, ago(hours=5, minutes=58))] if after_pass else []
+    real = [prompt(harness, text, ago(minutes=2)), reply(harness, ago(minutes=1))]
+    write(*before, *real)
+    for flags, expected in [(('--idle-minutes', '17', '--active-hours', '8'), None),
+                            (('--idle-minutes', '17', '--active-hours', '3'), 'active'),
+                            (('--idle-minutes', '0.5', '--active-hours', '8'), 'idle')]:
+        code, answer = due(*flags, last_pass=ago(hours=6))
+        assert code == 0
+        assert answer['last_activity_at'] == real[-1]['timestamp'][:19] + 'Z'
+        assert answer['due'] == expected
+
+
+@pytest.mark.parametrize('loader', LOADERS)
+def test_loader_text_outside_a_pass_does_not_suppress_work(session, loader):
+    harness, write, due, *_ = session
+    real = [prompt(harness, loader, ago(minutes=30)), reply(harness, ago(minutes=25))]
+    write(*real)
+    code, answer = due('--idle-minutes', '17', last_pass=ago(hours=1))
+    assert code == 0 and answer['due'] == 'idle'
+    assert answer['last_activity_at'] == real[-1]['timestamp'][:19] + 'Z'
+
+
 def test_a_real_prompt_after_a_pass_is_activity_again(session):
     harness, write, due, *_ = session
     write(prompt(harness, PASS, ago(hours=3)), reply(harness, ago(hours=2, minutes=55)),

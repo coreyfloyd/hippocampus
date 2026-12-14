@@ -351,7 +351,7 @@ def _turn_output(row: Mapping[str, Any], codex: bool) -> bool:
 def last_activity(session_id: str, harness: str | None = None) -> datetime | None:
     """Newest transcript entry outside pass and timer turns; None when there is none.
 
-    A turn runs from its prompt to the next prompt, and also owns the rows
+    A turn runs from its prompt to the next substantive prompt, and also owns the rows
     written just before its prompt that are not turn output. Raises ValueError when the
     transcript cannot be found or read, so unknown activity is never 'quiet'.
     """
@@ -374,7 +374,11 @@ def last_activity(session_id: str, harness: str | None = None) -> datetime | Non
                 except ValueError:
                     when = None
                 text = incoming_text(row, codex)
-                if text and not text.startswith(INJECTED_PREFIXES):
+                # Skill loaders write user-shaped instructions inside the current pass.
+                skill_continuation = in_pass and text and text.startswith((
+                    "Base directory for this skill:",
+                    "Skill /hippocampus:checkpoint is already loaded above; instructions unchanged. Arguments:"))
+                if text and not text.startswith(INJECTED_PREFIXES) and not skill_continuation:
                     # Rows written just before a prompt (turn start, injected
                     # context, a queued prompt) belong to that prompt's turn.
                     in_pass = bool(PASS_PROMPT.match(text)) or maintenance_message(text)
