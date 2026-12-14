@@ -145,3 +145,19 @@ def test_an_entry_leaves_memory_only_after_its_target_is_written():
     assert json.loads(deleted.stdout)['action'] == 'archived'
     assert not (root / lesson['entry']).exists()
     assert (root / 'raw/archive/memory' / Path(lesson['entry']).name).is_file()
+
+
+def test_a_lesson_retires_only_to_a_rules_document_or_a_file_holding_it():
+    set_up('--memory', 'on')
+    root = knowledge_root()
+    lesson = write('lesson', 'Check the branch', 'Read the branch first.\n')
+    (root / 'docs/log.md').write_text('# Log\n\nUnrelated work.\n')
+    unrelated = run(STORE, 'retire', '--entry', lesson['entry'], '--target', 'docs/log.md')
+    assert unrelated.returncode == 1 and 'does not hold the lesson' in unrelated.stderr
+    assert (root / lesson['entry']).is_file()
+
+    (root / 'context').mkdir(exist_ok=True)
+    (root / 'context/rules.md').write_text('# Rules\n\n- Read the branch before you push.\n')
+    reworded = run(STORE, 'retire', '--entry', lesson['entry'], '--target', 'context/rules.md')
+    assert reworded.returncode == 0, reworded.stderr  # The rules source, reworded.
+    assert not (root / lesson['entry']).exists()
