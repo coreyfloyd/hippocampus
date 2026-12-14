@@ -134,7 +134,7 @@ def test_an_entry_leaves_memory_only_after_its_target_is_written():
     lesson = write('lesson', 'Check the branch', 'Read the branch first.\n')
     for itself in (lesson['entry'], again['entry']):
         refused = run(STORE, 'retire', '--entry', lesson['entry'], '--target', itself)
-        assert refused.returncode == 1 and 'memory store' in refused.stderr
+        assert refused.returncode == 1 and 'memory layer' in refused.stderr
     assert (root / lesson['entry']).is_file()
     missing = run(STORE, 'retire', '--entry', lesson['entry'], '--target', str(root / 'rules/agent-rules.md'))
     assert missing.returncode == 1 and (root / lesson['entry']).is_file()
@@ -145,6 +145,35 @@ def test_an_entry_leaves_memory_only_after_its_target_is_written():
     assert json.loads(deleted.stdout)['action'] == 'archived'
     assert not (root / lesson['entry']).exists()
     assert (root / 'raw/archive/memory' / Path(lesson['entry']).name).is_file()
+
+
+def test_retire_reads_the_written_field_not_the_entry_files_time():
+    set_up('--memory', 'on')
+    root = knowledge_root()
+    fact = write('fact', 'Build server runs nightly', 'Runs at 02:00.\n', '--subject', 'Build server')
+    lesson = write('lesson', 'Check the branch', 'Read the branch first.\n')
+    citation = json.loads(run(STORE, 'list').stdout)['entries'][0]['proposal']['citation']
+    (root / 'wiki/build-server.md').write_text(f'# Build server\n\n## Sources\n\n- {citation}\n')
+    (root / 'context').mkdir(exist_ok=True)
+    (root / 'context/rules.md').write_text('# Rules\n\n- Read the branch before you push.\n')
+    later = (root / 'context/rules.md').stat().st_mtime + 3600
+    for entry in (fact, lesson):  # A git sync rewrote the entries after their targets.
+        os.utime(root / entry['entry'], (later, later))
+    for entry, target in ((fact, 'wiki/build-server.md'), (lesson, 'context/rules.md')):
+        retired = run(STORE, 'retire', '--entry', entry['entry'], '--target', target)
+        assert retired.returncode == 0, retired.stderr
+
+
+def test_a_missing_memory_folder_stops_only_the_memory_layer():
+    set_up('--memory', 'on')
+    root = knowledge_root()
+    (root / 'memory').rmdir()
+    profile = Path(os.environ['XDG_CONFIG_HOME']) / 'hippocampus/profile.md'
+    checked = run(ROOT / 'scripts/validate_profile.py', str(profile))
+    assert checked.returncode == 0, checked.stderr
+    refused = run(STORE, 'write', '--kind', 'fact', '--title', 'Anything', stdin='text')
+    assert refused.returncode == 1 and 'is missing' in refused.stderr
+    assert not (root / 'memory').exists()
 
 
 def test_a_lesson_retires_only_to_a_rules_document_or_a_file_holding_it():

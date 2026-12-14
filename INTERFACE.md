@@ -258,7 +258,7 @@ the body. A failed validation removes what it created and leaves the profile unc
 
 `python3 scripts/memory_store.py [--profile P] write|list|retire` works on the knowledge
 root's `memory/` for the configured knowledge profile, and refuses (exit 1) while the
-profile lacks `memory_enabled: true`. `write --kind fact|lesson --title T [--subject S]`
+profile lacks `memory_enabled: true` or `memory/` is missing. `write --kind fact|lesson --title T [--subject S]`
 reads the body from standard input and creates `memory/<date>-<title>.md` with `kind`,
 `title`, `subject`, `written`, `written_by` (`claude-code` or `codex`, from the session
 variables in section 1 or `HIPPOCAMPUS_HARNESS=codex`) and `session_id`, never overwriting an entry. `list` writes nothing
@@ -267,10 +267,10 @@ and prints `memory`, `problems` (malformed entries) and `entries`, each with its
 matches its subject (a page path matches by its name) or title, its `candidates` and the `citation` path in
 `raw/archive/memory/`; a lesson's `destination` `rules` and the profile's
 `rules.cross_tool_document` as `target` (the package default `context/rules.md` when the profile has no `rules` section). `retire --entry E --target T` refuses unless the
-target file is outside `memory/` and `raw/archive/memory/` and was written after the
-entry; a fact's target must also be a wiki page citing the entry, and a lesson's target a rules
-source (the profile's or the package default), a tool's composed rules file, or a file holding
-the lesson's text. The entry then moves to
+target file exists outside `memory/` and `raw/archive/memory/`. A fact's target must be a
+wiki page citing the entry. A lesson's target must hold the lesson's text, or be a rules
+source (the profile's or the package default) or a tool's composed rules file changed since
+the entry's `written` time. The entry then moves to
 its path in `raw/archive/memory/`, the citation for a fact.
 
 ### Master index and output catalog

@@ -239,7 +239,8 @@ def validate(path, require_wiki=False, planned=()):
     # defect still fails with the same message either way).
     for key in ("raw", "output", "docs"):
         contained(root, root / key, key, planned)
-    if values.get("memory_enabled") == "true":
+    # A missing memory/ stops only memory_store.py, which reports it; other skills keep working.
+    if values.get("memory_enabled") == "true" and (root / "memory").exists():
         contained(root, root / "memory", "memory", planned)
     for key in ("operation_log_file", "decision_log_file"):
         contained_file(root, values.get(key), key, planned)
