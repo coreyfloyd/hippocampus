@@ -259,7 +259,7 @@ the body. A failed validation removes what it created and leaves the profile unc
 `python3 scripts/memory_store.py [--profile P] write|list|retire` works on the knowledge
 root's `memory/` for the configured knowledge profile, and refuses (exit 1) while the
 profile lacks `memory_enabled: true` or `memory/` is missing. `write --kind fact|lesson --title T [--subject S]`
-reads the body from standard input and creates `memory/<date>-<title>.md` with `kind`,
+reads the body from standard input and creates `memory/<date>-<title>.md` (the title part cut to at most 80 characters) with `kind`,
 `title`, `subject`, `written`, `written_by` (`claude-code` or `codex`, from the session
 variables in section 1 or `HIPPOCAMPUS_HARNESS=codex`, which outranks inherited Claude session
 variables) and `session_id`, never overwriting an entry. `list` writes nothing

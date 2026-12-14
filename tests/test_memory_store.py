@@ -106,6 +106,14 @@ def test_write_names_the_codex_harness_and_refuses_any_line_separator():
     assert sneaky.returncode == 1 and 'one line' in sneaky.stderr
 
 
+def test_a_long_title_still_writes_an_entry():
+    set_up('--memory', 'on')
+    entry = write('fact', 'word ' * 60, 'body\n')
+    assert (knowledge_root() / entry['entry']).is_file()
+    again = write('fact', 'word ' * 60, 'body\n')
+    assert again['entry'] != entry['entry']
+
+
 def test_a_subject_given_as_a_page_path_proposes_that_page():
     set_up('--memory', 'on')
     root = knowledge_root()
