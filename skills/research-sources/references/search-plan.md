@@ -32,3 +32,12 @@ invent a relevant catalog. A missing profile or local inventory is a coverage
 gap, not proof that no decision or installation exists. Surface material gaps
 with the recommendation. Quick and developer research keep these receipts
 concise and inline; they create no new artifact for the plan.
+
+Before writing that something does not exist (no plugin, skill, feature or
+tool does X), list the catalogs read to establish it: the directory or API
+listing of each relevant vendor's official catalog or marketplace and the
+installed inventory, each with its location and when it was read. A count or
+summary in a README, article or changelog is not a listing. State the claim
+only as wide as those listings; for a catalog that could not be read, say the
+claim is unchecked there. When the question names more than one vendor or tool,
+such as Claude Code and Codex, search and answer for each one named.

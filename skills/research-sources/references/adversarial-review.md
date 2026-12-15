@@ -23,6 +23,8 @@ Attack these in order, before spending effort checking individual facts:
    this user's setup, projects and work, or is the framing missing what matters?
 3. **Search coverage** — which planned angles were missed or dismissed without
    evidence, especially catalogs, past decisions, installed tools and complaints?
+   Does each claim that something does not exist name the catalog listings it
+   rests on, and does the report answer for every vendor or tool the question names?
 4. **Past decisions** — does a recommendation stretch a prior decision beyond
    its recorded scope or treat a new tradeoff as already settled?
 5. **Decisive claims** — spot-check the few claims the recommendation rests on
