@@ -34,3 +34,7 @@ Each target may supply ordered `extras` and `optional_extras`, `legacy_headers`,
 An optional `installed_checkout` identifies a stable installation; `checkout_required_file` verifies its entry point before publishing, and makes `INSTALLED_CHECKOUT` available to target paths. The running source directory is never its fallback.
 
 Artifact publication copies Markdown files from one configured source directory and writes a manifest with their installed paths and original source paths. Nested source directories are refused. All source, destination, ownership and size checks finish before any target is replaced. A publication failure restores replaced bytes and any migrated legacy symlink identities. This transaction does not include the caller's reporting callback.
+
+## Repository project instructions
+
+`scripts/compose_project_instructions.py DIR [--check]` composes a repository's `AGENTS.md` project section from its `CLAUDE.md`, removing the self-import and preserving the complete committed rules block and following text. An incomplete block or output at the project instruction byte limit leaves the target unchanged. `--check` reports drift without writing. The command accepts any explicit repository directory and reads no knowledge root or runtime configuration.
