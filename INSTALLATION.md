@@ -385,3 +385,7 @@ invent an ideas directory or create tasks, drafts, backfills or publications.
 The helper is installed inside `skills/absorb/scripts/`; no persistent service or
 separate skills platform is required. Local adapters own destination confirmations,
 external permissions, deduplication and read-back.
+
+## Installer composition API
+
+Installers may use the [configured installation publisher](docs/installation-composition.md) to compose explicit rule targets and publish source artifacts in one transaction. Source choices and destination paths remain in the caller's configuration.
