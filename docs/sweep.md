@@ -344,7 +344,29 @@ operation fields. The agent performs record reads and the open-ticket search
 before choosing R5: one match becomes R2, several become an R3 ask. Successful
 `read_status` is agent evidence; the engine does not repeat the read or search.
 The R5 search uses the read-only `record_read` skill's `open_ticket_search`
-request. Filing uses `record_writes.tickets` for new tickets and comments, and
+request. After a validated empty search, the shared skill calls the read-only
+`resolve-destination` command with the same scope/open-session evidence and a
+`--decisions` array of `handoff`, unchanged `identity`, and `search_response`
+(the complete JSON response as a string). The command accepts only unique,
+currently offered items. It validates the response itself: unknown reads return
+`read failed`, nonempty results return `matches`, and neither resolves a creation
+repository. Empty results resolve usable hosted anchor references first (ticket
+URL, `owner/repo#number`, or project `owner/repo`/hosted URL), else the producing
+session's repository root and working directory. `origin` wins, else the sole
+remote; local remotes and directory names supply no hosted identity. A supported
+explicit anchor can own cross-repository work; the agent confirms ownership.
+Conflicting/unsupported anchors, missing/unreadable checkouts, ambiguous remotes
+and conflicting source repository identities return `unresolved` with a reason
+and choices. The runner's checkout is never a fallback.
+
+A `resolved` result supplies `repository` for the agent's R5 `destination`, plus
+its recommended priority and reason. An `unresolved` result becomes an explicit
+R3 ask naming the item and uncertainty, through the configured ask owner and
+identity lookup. Failed/unbound asks retain the source; retries reuse a saved
+receipt. The resolver's `outcome` is evidence, not a filing field: build a new
+decision with the returned `handoff` and `identity`. This step runs no binding,
+chooses no semantic filing rule and does not loosen ticket-writer validation.
+Filing uses `record_writes.tickets` for new tickets and comments, and
 `record_writes.documents` for document
 changes. The plan carries the selected command; undo retains it with the receipt.
 Before every write the agent checks the selected record write or ask binding's durable identity
