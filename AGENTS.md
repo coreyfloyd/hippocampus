@@ -28,6 +28,12 @@ setting into the knowledge profile, and the refusals that send users to it) is
 kept so existing files have a migration path: "I want to provide a migration path
 for existing files. The setup step should catch it." (maintainer, 2026-11-20).
 
+## Mapped flows stay current
+
+A pull request that changes a flow shown on a published process map or requests
+page updates that map or page in the same pull request. When the map lives in
+another repository, open its update there and link it from this pull request.
+
 ## Vocabulary
 
 `docs/glossary.md` names every concept. Use its terms and never a word on an entry's
