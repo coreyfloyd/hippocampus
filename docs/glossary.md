@@ -121,7 +121,7 @@ The `## Lesson routing` section of the knowledge profile: where lessons go (it r
 _Avoid_: routing file
 
 **Protected target**:
-A path the lesson routing's `lesson-protected-targets` list matches: absolute path globs whose `*`, `?` and `[...]` match within one path segment. A lesson whose target, or the source it traces to, matches one is never written or committed by auto-apply; its exact proposed change goes to one ask (outcome `asked`), and it stays carried until its owner applies the change through that repository's own authorization and a later assessment drops it. Use it for a repository whose commits need a separate authorization the package cannot give.
+A path the lesson routing's `lesson-protected-targets` list matches: absolute path globs whose `*`, `?` and `[...]` match within one path segment. A lesson whose target, or the source it traces to, matches one is never written or committed by auto-apply; its exact proposed change goes to one ask (outcome `asked`), and it stays carried until its owner applies the change through that repository's own authorization and a later assessment drops it. The outcome records the target's content hash; a sweep assesses the lesson again only after the target changes. Use it for a repository whose commits need a separate authorization the package cannot give.
 
 **Automatic regeneration**:
 An optional declaration on a produced surface in the lesson routing, naming the step that already regenerates it (a hook, a sync job). slim-harness and improve-harness name that step in the review instead of asking about the surface or running a regeneration command; the surface's limits are still checked.
@@ -236,7 +236,7 @@ The file beside the sweep reports that keeps each judged item's decision by item
 _Avoid_: cursor, checkpoint (a checkpoint is a session's handoff write)
 
 **Apply limit**:
-`sweep.apply_limit`, default 10: the most items, lessons and knowledge together, one sweep run applies with the auto-apply setting on. Items beyond it stay carried, are reported, and a later run applies them.
+`sweep.apply_limit`, default 10: the most items, lessons and knowledge together, one sweep run applies with the auto-apply setting on. Copies of one item in several handoffs count once; a protected-target proposal whose target is unchanged does not count. Items beyond it stay carried, are reported, and a later run applies them.
 _Avoid_: cap, quota
 
 **Filing rules**:

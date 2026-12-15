@@ -186,6 +186,28 @@ def test_the_apply_limit_counts_knowledge_items_as_well_as_lessons(sandbox, tool
     assert planned['batch']['lessons_over_limit'] == 0
 
 
+def test_copies_of_one_lesson_in_several_handoffs_take_one_apply_slot(sandbox, tool):
+    copied = lesson('Run the suite before reporting ready.', produced_at='2026-11-01T12:00:00Z')
+    for number in range(5):
+        source(sandbox, f'copy-{number}', directory=sandbox[0], loops=[copied])
+    source(sandbox, 'second', directory=sandbox[0],
+           loops=[lesson('Read the brief before building.', produced_at='2026-11-02T12:00:00Z')])
+    source(sandbox, 'third', directory=sandbox[0],
+           loops=[lesson('Name the run in every report.', produced_at='2026-11-03T12:00:00Z')])
+    configure(sandbox)
+    configure_sweep(sandbox, apply_limit=2)
+
+    args = judge(sandbox, offered(inspect(sandbox)), dict(rule='R4', destination='lessons'))
+    payload = json.loads(command(sandbox, 'run', '--scope', 'all', *args,
+                                 '--user-profile', str(profile(sandbox))).stdout)
+    planned = read_run(Path(payload['report']))
+    applying = [w['identity']['text'] for w in planned['work'] if w['operation'] == 'apply_lesson']
+    assert sorted(applying) == ['Read the brief before building.'] + ['Run the suite before reporting ready.'] * 5
+    over = [row for row in section(sandbox, planned)['filing_outcomes'] if row.get('apply_limited')]
+    assert [row['identity']['text'] for row in over] == ['Name the run in every report.']
+    assert planned['batch']['items_over_limit'] == 1 and planned['batch']['lessons_over_limit'] == 1
+
+
 def record_path(sandbox):
     return sandbox[0] / 'reports' / 'judged-items.json'
 

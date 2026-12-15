@@ -80,7 +80,8 @@ items, apply nothing, and keep their source handoffs. Native proposals do not
 become an ask receipt that consumes their source items. With it on, act mode
 applies them; see [Apply lessons and knowledge](#apply-lessons-and-knowledge).
 At most the configured apply limit of items, lessons and knowledge together, is applied per run; the rest stay
-carried with `apply_limited: true` and a later run applies them.
+carried with `apply_limited: true` and a later run applies them. Copies of one item in several handoffs use one
+slot, and a protected-target proposal whose target is unchanged uses none.
 For an untyped legacy item going to a native step under R4, set `destination` to
 `"lessons"` or `"knowledge"`. That choice supplies its type for validation;
 the original item and identity stay unchanged. Other rules need no added type.
@@ -332,8 +333,9 @@ the proposal to hand to the skill creator; a row marked `skill_creator_waiting` 
 reported waiting for the skill. Once the skill is written, give its next row `skip`
 naming the written skill. A lesson for a protected target (the lesson routing's
 `lesson-protected-targets`) gets the ordinary apply row; `complete` writes nothing for
-it, raises one ask with the exact change and keeps it carried; once the change is in
-the file, give its next row `skip`.
+it, raises one ask with the exact change and keeps it carried. Later runs plan no apply
+row for it while the target file is unchanged; once the target changes it gets an apply
+row again, and if the change is in the file, give that row `skip`.
 
 For `apply_knowledge`, follow knowledge-capture's Auto-apply section for the item
 before calling `complete`, and return its row without `index`. Do not run
