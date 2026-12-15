@@ -593,11 +593,16 @@ def test_delivery_error_reports_the_commit_and_finishes_the_run(sandbox, tool, m
     assert git(checkout, 'status', '--porcelain') == ''
 
 
-def test_malformed_routing_fails_only_lessons_in_act_mode(sandbox, tool):
+@pytest.mark.parametrize('routing,error', [
+    ('lesson-policy: sometimes\n', 'lesson-policy'),
+    ('lesson-policy: apply\n\n## Lesson routing (mine)\n', 'Lesson routing'),
+    ('lesson-pull-request-command: "unterminated\n', 'invalid quoted string'),
+])
+def test_malformed_routing_fails_only_lessons_in_act_mode(sandbox, tool, routing, error):
     root, extra = knowledge_root(sandbox)
     lesson_path = source(sandbox, PRODUCER, loops=[lesson(), knowledge()])
     configure(sandbox)
-    write_policy(True, 'lesson-policy: sometimes\n')
+    write_policy(True, routing)
     args = decisions(sandbox, [dict(rule='R4', destination='lessons'), dict(rule='R4', destination='knowledge')])
     payload = json.loads(command(sandbox, 'run', '--scope', 'all', *args, '--user-profile', str(profile(sandbox))).stdout)
     assert sorted(work['operation'] for work in payload['work']) == ['apply_knowledge', 'native_step']
@@ -609,10 +614,10 @@ def test_malformed_routing_fails_only_lessons_in_act_mode(sandbox, tool):
         return agent(knowledge_row={'capture': 'source', 'created': ['raw/derived/a.md']})(work)
 
     run, _ = finish(sandbox, payload, answer, *extra)
-    assert 'lesson-policy' in run['errors'][0]['reason'] and run['auto_apply']['lessons'] == 'failed'
+    assert error in run['errors'][0]['reason'] and run['auto_apply']['lessons'] == 'failed'
     assert len(section(sandbox, run)['knowledge_captured']) == 1 and lesson_path.exists()
     native = next(row for row in section(sandbox, run)['filing_outcomes'] if row.get('native_step') == 'lessons')
-    assert 'lesson-policy' in native['reason']
+    assert error in native['reason']
 
 
 def test_a_retired_routing_file_refuses_knowledge_capture_as_the_wrap_does(sandbox, tool):

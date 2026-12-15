@@ -676,21 +676,30 @@ composes and checks it and executes record-write commands. It writes no handoff 
 | `wrap-cadence` | Read a hook payload on stdin and print `none`, `checkpoint`, `unattended-checklist`, or `checklist`. |
 | `actor-guard`, `is-completion-command` | Hook helpers. The first prints a deny decision; the second exits 0 when the command completes an unattended slate. |
 
-An operation that cannot run prints `checklist: <reason>` on stderr and nothing on stdout, exit 1. A malformed knowledge profile policy (a mistyped `auto_apply`, a duplicate or malformed `## Lesson routing` section) or a retired policy owner still in place (a standalone `routing.md`, `HIPPOCAMPUS_ROUTING`, or `auto_apply_lessons` in this configuration) is such an error for every operation that applies, naming `hippocampus-set-up` for the move (and, while `HIPPOCAMPUS_ROUTING` is exported, the step of unsetting it, saying when its file does not exist);
-`plan` and `report` name it in `auto_apply_refused` instead (below).
+An operation that cannot run prints `checklist: <reason>` on stderr and nothing on stdout, exit 1.
+A mistyped or unreadable `auto_apply` setting, unreadable configuration/profile, or a retired
+policy owner still in place (a standalone `routing.md`, `HIPPOCAMPUS_ROUTING`, or
+`auto_apply_lessons` in this configuration) refuses every operation that applies.
+Retired-owner errors name `hippocampus-set-up` for the move and, while
+`HIPPOCAMPUS_ROUTING` is exported, the step of unsetting it, saying when its file does not exist.
+`plan` succeeds without `auto_apply` and names the refusal in `auto_apply_refused`;
+`report` adds `lessons.auto_apply_refused` without failing. A sweep reports the same
+refusal and applies neither lessons nor knowledge.
 
 The auto-apply setting is the knowledge profile's `auto_apply` (section 2, Policy in the knowledge profile).
 With it on, `plan` adds `auto_apply` (`{"lessons": "apply", "knowledge": "apply"}`,
 or `{"lessons": "propose", "reason": ..., "knowledge": "apply"}` when the lesson routing's
-`lesson-policy: propose` forbids applying lessons), `file` adds `filing.lessons` and
-`filing.knowledge` (`captured`, `asked` and `failed` rows; a captured row lists `created` and
-`updated` paths relative to the knowledge root), and `report` adds `lessons` and `knowledge`.
-With it off, none of these appear and `record-over-limit` refuses. While a retired policy
-owner remains or the profile's policy cannot be read, `plan` still succeeds without `auto_apply` and adds `auto_apply_refused`
-(the reason, naming `hippocampus-set-up`); the operations that apply refuse, exit 1, and
-`report` adds `lessons.auto_apply_refused` without failing. A sweep reports the same refusal
-and applies neither lessons nor knowledge; for a `## Lesson routing` section it cannot read,
-only lessons.
+`lesson-policy: propose` forbids applying lessons). A malformed non-retired lesson routing
+(including duplicate sections, a near-miss heading or an invalid delivery value) instead
+returns `{"lessons": "failed", "reason": ..., "knowledge": "apply"}` when the setting is
+readable and on. Knowledge capture continues through its normal profile, file and user-fact
+checks; lesson application, delivery, over-limit recording and slim still refuse.
+`report` retains captured knowledge receipts and adds `lessons.auto_apply_refused` and
+`lessons.carried`. Sweep uses the same partial state, reports the lesson error and keeps lessons carried.
+`file` adds `filing.lessons` and `filing.knowledge` (`captured`, `asked` and `failed` rows;
+a captured row lists `created` and `updated` paths relative to the knowledge root), and
+`report` adds `lessons` and `knowledge`. With the setting off, none of these appear and
+`record-over-limit` refuses.
 
 **The spine** has five steps in this order: `record`, `knowledge`, `lessons`, `persist`,
 `handoff`. Only `persist` is a slot. Record is the package step calling per-kind record writes. Knowledge and lessons are native

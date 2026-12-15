@@ -200,7 +200,13 @@ profile's policy cannot be read:
 run every step as with the setting off, keep every item, and report the refusal
 with its `hippocampus-set-up` instruction.
 
-With the auto-apply setting on (`plan` returns `auto_apply`), the lessons step
+When `auto_apply.lessons` is `failed`, report its `reason`, keep every lesson,
+and skip lesson application, delivery, and the over-limit and duplicate-rule blocks.
+Knowledge capture still runs when `auto_apply.knowledge` is `apply`, with its normal
+profile, file and user-fact approval checks. This isolates malformed non-retired
+lesson routing; it does not override the whole-capability refusal above.
+
+With the auto-apply setting on and `auto_apply.lessons` equal to `apply`, the lessons step
 applies instead of waiting, in attended and unattended runs alike: follow
 improve-harness's Auto-apply section. When `auto_apply.lessons` is `propose`, the
 lesson routing forbids applying: run this step as if the setting were off, including
@@ -228,7 +234,7 @@ Run the bound command after steps 1–3 and their additions so it includes their
 edits. Send unsaved items through the filing pass, including when unbound. Ticket-state decisions
 and merge authorization belong to profiles and their bindings.
 
-With `auto_apply` in the plan, finish this step by delivering lesson commits, after
+With `auto_apply.lessons` equal to `apply`, finish this step by delivering lesson commits, after
 the bound command and also when persist is unbound:
 
 ```bash

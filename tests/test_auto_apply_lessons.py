@@ -827,7 +827,11 @@ def test_a_profile_problem_refuses_auto_apply_but_the_wrap_still_plans_and_finis
         write_policy(True, 'lesson-policy: apply\n\n## Lesson routing\n\nlesson-policy: propose\n')
     plan = wrap.plan()
     expected = 'auto_apply must be true or false' if broken == 'setting' else 'duplicate ## Lesson routing'
-    assert 'auto_apply' not in plan and expected in plan['auto_apply_refused']
+    if broken == 'setting':
+        assert 'auto_apply' not in plan and expected in plan['auto_apply_refused']
+    else:
+        assert plan['auto_apply']['knowledge'] == 'apply'
+        assert plan['auto_apply']['lessons'] == 'failed' and expected in plan['auto_apply']['reason']
     applied = wrap.run('apply-lessons', '--handoff', wrap.save('items.json', wrap.payload([lesson()])),
                        '--lessons', wrap.save('rows.json', []))
     assert applied.returncode == 1 and expected in applied.stderr  # Validation is not weakened.
@@ -905,15 +909,19 @@ def test_a_malformed_edit_is_rejected_before_anything_is_applied(tmp_path, tool)
 
 def test_a_malformed_lesson_routing_is_an_error_not_a_traceback(tmp_path, tool):
     wrap = Wrap(tmp_path, tool, routing='lesson-pull-request-command: "unterminated\n')
-    plan = wrap.plan()  # The wrap still plans, with the setting off and the error named.
-    assert 'auto_apply' not in plan and 'invalid quoted string' in plan['auto_apply_refused']
+    plan = wrap.plan()  # Knowledge still applies; lesson operations retain their strict gate.
+    assert plan['auto_apply']['knowledge'] == 'apply' and plan['auto_apply']['lessons'] == 'failed'
+    assert 'invalid quoted string' in plan['auto_apply']['reason']
     delivered = wrap.run('deliver-lessons', '--handoff', wrap.save('h.json', wrap.payload([])))
     assert delivered.returncode == 1 and 'Traceback' not in delivered.stderr
     assert 'invalid quoted string' in delivered.stderr
     handoff = wrap.save('h.json', wrap.payload([lesson()]))
     rows = wrap.save('rows.json', [])
-    commands = [('apply-lessons', '--handoff', handoff, '--lessons', rows),
-                ('apply-knowledge', '--handoff', handoff, '--knowledge', rows)]
+    # This lesson-only fixture has no knowledge root; capture reaches its own validation.
+    refused = wrap.run('apply-knowledge', '--handoff', handoff, '--knowledge', rows)
+    assert refused.returncode == 1 and 'knowledge_root' in refused.stderr
+    assert 'invalid quoted string' not in refused.stderr and 'Traceback' not in refused.stderr
+    commands = [('apply-lessons', '--handoff', handoff, '--lessons', rows)]
     # The over-limit record ships with its own ticket; once this module offers it, it is held
     # to the same rule.
     if 'record-over-limit' in wrap.run('--help').stdout:
@@ -1069,7 +1077,7 @@ def test_pull_request_entries_parse_however_they_are_indented(tmp_path, entries)
 @pytest.mark.parametrize('entry', ['\t-owner/one', '-owner/one', '\t- "unterminated', '  - "owner/one" trailing'])
 def test_an_unreadable_pull_request_entry_is_an_error_not_a_skip(tmp_path, tool, entry):
     wrap = Wrap(tmp_path, tool, routing=f'lesson-pull-requests:\n{entry}\n')
-    refused = wrap.plan()['auto_apply_refused']
+    refused = wrap.plan()['auto_apply']['reason']
     assert 'lesson-pull-requests' in refused or 'invalid quoted string' in refused
     delivered = wrap.run('deliver-lessons', '--handoff', wrap.save('h.json', wrap.payload([])))
     assert delivered.returncode == 1 and 'Traceback' not in delivered.stderr
