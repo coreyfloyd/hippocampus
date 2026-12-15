@@ -204,9 +204,13 @@ Watch-only reads the record and never writes it, so repeated watch-only runs
 show the same batch. The same holds whichever scheduler starts the run.
 
 With the auto-apply setting on, at most `apply_limit` items a run would apply,
-lessons and knowledge together and oldest first, are planned. Each item beyond the
-limit stays `carried` with `apply_limited: true` and a reason, its handoff is kept,
-and a later run applies it.
+lessons and knowledge together and oldest first, are planned. Copies of one item in
+several handoffs count once, since its shared ledger settles them together. Each item
+beyond the limit stays `carried` with `apply_limited: true` and a reason, its handoff
+is kept, and a later run applies it. A lesson proposed for a protected target takes no
+slot while its target file's content matches the hash recorded with the proposal: it
+stays `carried` with `protected_proposal: true`, and its recorded ask is raised again
+until delivered. Once the target changes, the lesson is assessed again.
 
 Every report from `run` has a `batch` object: `batch_size`, `items_offered`,
 `items_judged_earlier`, `items_left` (items still to judge: not offered,

@@ -1184,5 +1184,57 @@ def test_a_protected_target_becomes_one_ask_and_no_commit_and_a_delivered_ask_is
     assert not section(sandbox, run)['lessons_applied'] and path.exists() and not archived(sandbox, PRODUCER)
     assert git(checkout, 'rev-parse', 'HEAD') == head and (checkout / 'rules.md').read_text() == before
     run, rounds = finish(sandbox, start(sandbox), agent(assessment(checkout / 'rules.md')))
-    assert [work['operation'] for work in rounds[0]] == ['apply_lesson'] and not section(sandbox, run)['asks_raised']
-    assert lesson_row(sandbox, run)['outcome'] == 'carried' and git(checkout, 'rev-parse', 'HEAD') == head
+    assert not rounds[0] and not section(sandbox, run)['asks_raised']
+    row = lesson_row(sandbox, run)
+    assert row['outcome'] == 'carried' and row['reason'].startswith(PROTECTED_WAITING)
+    assert git(checkout, 'rev-parse', 'HEAD') == head
+
+
+PROTECTED_WAITING = 'Protected proposal awaiting its owner'
+OLDER, NEWER = 'Run the suite before reporting ready.', 'Read the brief before building.'
+
+
+def protected_then_newer(sandbox, ask=True):
+    """An older lesson proposed for a protected target, then a newer lesson, with one apply slot."""
+    checkout, _, _ = clone_pair(sandbox[0])
+    source(sandbox, PRODUCER, loops=[lesson(OLDER)])
+    configure(sandbox)
+    write_policy(True, f'lesson-protected-targets:\n  - {checkout}/rules.md\n')
+    finish(sandbox, start(sandbox, ask=ask), agent(assessment(checkout / 'rules.md')))
+    source(sandbox, 'newer-session', loops=[lesson(NEWER, produced_at='2026-11-02T12:00:00Z')])
+    config = json.loads(sandbox[2].read_text())
+    config['sweep']['apply_limit'] = 1
+    sandbox[2].write_text(json.dumps(config))
+    return checkout
+
+
+def planned_rows(sandbox, payload):
+    planned = read_run(Path(payload['report']))
+    rows = {row['identity']['text']: row for row in section(sandbox, planned)['filing_outcomes']}
+    applying = [work['identity']['text'] for work in planned['work'] if work['operation'] == 'apply_lesson']
+    return planned, rows, applying
+
+
+def test_a_protected_proposal_takes_no_apply_slot(sandbox, tool):
+    protected_then_newer(sandbox)
+    planned, rows, applying = planned_rows(sandbox, start(sandbox))
+    assert applying == [NEWER]
+    assert rows[OLDER]['outcome'] == 'carried' and rows[OLDER]['reason'].startswith(PROTECTED_WAITING)
+    assert not rows[OLDER].get('apply_limited') and not rows[NEWER].get('apply_limited')
+    assert not planned['batch']['apply_limit_reached'] and planned['batch']['items_over_limit'] == 0
+
+
+def test_a_protected_proposal_whose_target_changed_is_assessed_again(sandbox, tool):
+    checkout = protected_then_newer(sandbox)
+    (checkout / 'rules.md').write_text('# Rules\n\nKeep tests green.\nRun the suite first.\n')
+    planned, rows, applying = planned_rows(sandbox, start(sandbox))
+    assert applying == [OLDER]
+    assert rows[NEWER]['apply_limited'] and planned['batch']['items_over_limit'] == 1
+
+
+def test_an_undelivered_protected_proposal_raises_its_recorded_ask_without_an_assessment(sandbox, tool):
+    protected_then_newer(sandbox, ask=False)
+    planned, rows, applying = planned_rows(sandbox, start(sandbox))
+    assert applying == [NEWER] and rows[OLDER]['reason'].startswith(PROTECTED_WAITING)
+    ask, = [work for work in planned['work'] if work['operation'] == 'ask']
+    assert ask['choices'] == [] and 'not applied' in ask['ask']['text'] and 'Run the suite first.' in ask['ask']['text']

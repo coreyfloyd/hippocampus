@@ -553,6 +553,14 @@ def _protected(row: Mapping[str, Any]) -> str | None:
     return next((str(path) for path in paths if _compose_rules().protected_target(path, globs)), None)
 
 
+def target_fingerprint(path: str) -> str | None:
+    """A protected target's content hash; a later sweep assesses its lesson again only once it differs."""
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
 def proposal_text(item: Mapping[str, Any], outcome: Mapping[str, Any]) -> str:
     """A protected target's ask: the exact change, proposed and not applied, with no choices."""
     return (f"Lesson proposed, not applied: {outcome['target']} is a protected target, so it was not written "
@@ -728,7 +736,8 @@ def apply(handoff: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], module:
                 if protected is None:
                     outcome.update(_apply_one(row), status="applied")
                 else:
-                    outcome.update(status="asked", protected=True, target=protected)
+                    outcome.update(status="asked", protected=True, target=protected,
+                                   target_sha256=target_fingerprint(protected))
             except (LessonError, OSError, ValueError, subprocess.SubprocessError) as error:
                 outcome.update(status="failed", target=row["target"], error=str(error))
             except _compose_rules().ComposeError as error:  # A malformed Lesson routing section fails one lesson.
@@ -740,8 +749,11 @@ def apply(handoff: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], module:
                 annotated[row["index"]] = proposing(item, outcome)
                 if not record["delivered"]:
                     proposals.append(row["index"])
-                if not (prior and prior["status"] == "asked"):
-                    _record(module, session_id, {**outcome, **(record["outcome"] or {})})
+                # Recorded again when the target changed, so the sweep compares against its current content.
+                if not (prior and prior["status"] == "asked"
+                        and prior.get("target_sha256") == outcome["target_sha256"]):
+                    _record(module, session_id, {**outcome, **(record["outcome"] or {}),
+                                                 "target_sha256": outcome["target_sha256"]})
                 continue
             if outcome["status"] == "applied":
                 outcome["ask"] = outcome.pop("always_loaded")

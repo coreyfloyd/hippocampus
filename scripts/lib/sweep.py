@@ -870,8 +870,13 @@ def build_report(discovery, decisions, plan, ask, checks, interactive, started, 
             'reason': 'all items would be filed or dropped' if archive else 'unfiled items, unbound ask, or uncommitted files',
             **settled_loops(candidate)})
     # The oldest items, lessons and knowledge alike, are applied first; the rest wait for a later run.
+    # Copies of one item in several handoffs share one slot: its shared ledger settles them together.
     applying.sort(key=lambda entry: (produced(entry[1]['identity']), entry[1]['source_handoff']))
-    for section, row in applying[batch['apply_limit']:]:
+    slot = lambda row: handoff.session_item_identity(ledger_item(row))
+    allowed = set(list(dict.fromkeys(slot(row) for _, row in applying))[:batch['apply_limit']])
+    for section, row in applying:
+        if slot(row) in allowed:
+            continue
         section['would_apply'].remove(row)
         row.update(outcome='carried', apply_limited=True, reason='Apply limit reached; a later run applies it')
     protected = worktree_protection(discovery, report, checks)
@@ -1117,6 +1122,35 @@ def recorded_ask(section, row, found, directory, ask):
     return True
 
 
+def protected_proposal(section, row, found, directory, ask):
+    """A lesson proposed for a protected target takes no apply slot while the target is unchanged: it
+    stays carried, and its recorded ask is raised again until delivered. A changed target goes back to
+    the agent's assessment, which drops the lesson once its change is in the file."""
+    proposed = [(ledger, outcome) for ledger, outcome in found
+                if outcome['status'] == 'asked' and outcome.get('protected') is True
+                and outcome.get('target_sha256') is not None
+                and outcome['target_sha256'] == checklist.lessons.target_fingerprint(outcome['target'])]
+    if not proposed:
+        return False
+    ledger, outcome = proposed[0]
+    followup = None
+    if not any(outcome.get('ask_delivered') for _, outcome in found):
+        try:
+            payload = checklist.ask_payload(checklist.lessons.proposing(ledger_item(row), outcome),
+                                            {'session_id': ledger, 'working_directory': directory}, ask)
+        except (KeyError, ValueError):
+            return False  # An ask that cannot be rebuilt goes back to the agent's assessment.
+        followup = dict(row, ledger_session=ledger, item_kind='lesson', binding='ask', destination='ask',
+                        outcome='dry run' if ask else 'unbound', settles='lesson', directory=directory,
+                        reason=PROTECTED_REASON, ask=dict(payload, identity=row['identity']))
+    row.update(ledger_session=ledger, outcome='carried', protected_proposal=True,
+               reason='Protected proposal awaiting its owner: its target is unchanged since the ask, so it takes '
+                      'no apply slot')
+    if followup:
+        section['asks_raised'].append(followup)
+    return True
+
+
 def carry_new_skill(row):
     """The lesson's filing row stays carried, so its handoff is kept, until the user answers."""
     row.update(binding='ask', destination='ask', outcome='carried',
@@ -1135,8 +1169,9 @@ def plan_apply(section, row, session, index, directory, ask):
     except Exception as exc:
         row.update(outcome='failed', error=error_text(exc))
         return
-    if not prior and row['item_kind'] == 'lesson' and recorded_ask(
-            section, row, index['found'].get(handoff.session_item_identity(ledger_item(row)), []), directory, ask):
+    found = index['found'].get(handoff.session_item_identity(ledger_item(row)), [])
+    if not prior and row['item_kind'] == 'lesson' and (protected_proposal(section, row, found, directory, ask)
+                                                       or recorded_ask(section, row, found, directory, ask)):
         return
     if prior:
         settle_prior(row, prior)
@@ -1180,7 +1215,8 @@ def plan_act(report, discovery, ask, config, path, persist=None):
                 add_intent(report, row, directory, APPLY_OPERATIONS[row['binding']])
                 continue
             if row['outcome'] != 'dry run' and not (row['outcome'] == 'carried' and row.get('binding') in checklist.NATIVE
-                                                    and not row.get('ledger_damaged') and not row.get('apply_limited')):
+                                                    and not row.get('ledger_damaged') and not row.get('apply_limited')
+                                                    and not row.get('protected_proposal')):
                 continue
             if row['rule'] in ('R1', 'R6'):
                 row['outcome'] = 'dropped'
