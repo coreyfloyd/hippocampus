@@ -356,7 +356,9 @@ for the same cutoff.
 The researcher's written question, decision context, and angles to search before
 searching. It always includes vendor plugin catalogs, the user's past decisions,
 what is already installed, and user complaints. Coverage records show what each
-search found or why an angle could not be checked.
+search found or why an angle could not be checked. A claim that something does
+not exist names the catalog listings read, and a question naming several
+vendors or tools is answered for each.
 
 ## Adversarial review
 
