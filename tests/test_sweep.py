@@ -25,32 +25,48 @@ def readable_rows(text, row):
             return [leaf for child in value for leaf in values(child)]
         return [] if value is None else [str(value).lower() if isinstance(value, bool) else ' '.join(str(value).splitlines())]
 
-    body = text.split('```json\n', 1)[0]
+    body = text
     assert json.dumps(row, ensure_ascii=False, sort_keys=True) not in body
     return [line for line in body.splitlines() if line.startswith('- ')
             and all(value in line for value in values(row))]
 
 
 def assert_readable_report(text, data):
-    assert text.count('```json\n') == 1
-    payload = text.split('```json\n', 1)[1]
-    expected = json.dumps(data, indent=2, **({'ensure_ascii': False}
-                          if data['mode'] in ('act', 'watch-only') else {}))
-    assert payload == expected + '\n```\n'
-    assert json.loads(payload.rsplit('\n```', 1)[0]) == data
-    if 'directories' in data:
-        for section in data['directories'].values():
-            for rows in section.values():
-                for row in rows:
-                    matches = readable_rows(text, row)
-                    assert matches, row
-                    if row.get('rule'):
-                        assert any('Rule: ' + row['rule'] in line for line in matches)
-    else:
-        body = text.split('```json\n', 1)[0]
-        assert '## Items' in body
-        for row in data['items']:
+    assert '```json' not in text
+    assert '## Structured data' not in text
+    if data['mode'] in ('act', 'undo'):
+        assert 'Sweep journal:' in text and 'committed revision' in text
+    rows = ([row for section in data['directories'].values()
+             for key, entries in section.items() if key not in ('unfiled_items',)
+             for row in entries if row.get('outcome') not in ('not offered', 'ambiguous identity')]
+            if 'directories' in data else data['items'])
+    for row in rows:
+        # Each judged action is shown once, even if several recovery views share it.
+        if row.get('outcome') == 'kept' and row.get('path'):
+            assert row['path'] in text and ' '.join(row.get('reason', '').splitlines()) in text
+        else:
             assert readable_rows(text, row), row
+
+
+_OBSERVED_REPORTS = {}
+# Observe report-only state in the test driver, never add recovery files to the product.
+_OBSERVE_CLI = """
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location('sweep_test_cli', sys.argv[1])
+engine = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(engine)
+save = engine.save_operation
+observed = {}
+def observe(path, state):
+    save(path, state)
+    if state['mode'] in ('watch-only', 'retention'):
+        observed[str(path)] = state
+engine.save_operation = observe
+status = engine.main(sys.argv[2:])
+if observed:
+    print('TEST_REPORT_OBSERVATION=' + json.dumps(observed), file=sys.stderr)
+sys.exit(status)
+"""
 
 
 @pytest.fixture
@@ -85,8 +101,13 @@ def source(sandbox, name='source', directory=None, loops=None, version=2):
 
 
 def command(sandbox, *args, code=0):
-    result = subprocess.run([sys.executable, '-B', str(ENGINE), *args],
+    result = subprocess.run([sys.executable, '-B', '-c', _OBSERVE_CLI, str(ENGINE), *args],
                             env=sandbox[3], text=True, capture_output=True)
+    lines = result.stderr.splitlines(keepends=True)
+    for line in lines:
+        if line.startswith('TEST_REPORT_OBSERVATION='):
+            _OBSERVED_REPORTS.update(json.loads(line.split('=', 1)[1]))
+    result.stderr = ''.join(line for line in lines if not line.startswith('TEST_REPORT_OBSERVATION='))
     assert result.returncode == code, result.stderr
     return result
 
@@ -238,7 +259,7 @@ def test_duplicate_identities_in_one_handoff_are_retained_as_ambiguous(sandbox, 
         assert row['identity_occurrences'] == 2
         assert 'manual judgment' in row['reason']
         assert 'no filing decision applied' in row['reason']
-        assert len(readable_rows(text, row)) == outcomes.count(row)
+        assert not readable_rows(text, row)
     assert [item['identity_occurrences'] for item in inspected] == [2, 2, 1]
     assert outcomes[2]['outcome'] == 'dry run'
     assert section['items_dropped'] == [outcomes[2]]
@@ -476,10 +497,8 @@ def test_watch_report_covers_legacy_drop_and_changes_only_report(sandbox):
     assert path.read_bytes() == before
     assert list(sandbox[1].iterdir()) == [path]
     assert len(list((sandbox[0] / 'reports').iterdir())) == 1
-    headings = ['Asks raised', 'Open sessions with idle time', 'New tickets with priority',
-                'Comments added', 'Documents changed', 'Items dropped with reasons',
-                'Worktrees removed', 'Handoffs archived']
-    assert [text.index('### ' + h) for h in headings] == sorted(text.index('### ' + h) for h in headings)
+    assert '### Items dropped with reasons' in text and '### Handoffs archived' in text
+    assert '### Asks raised' not in text and 'None.' not in text
 
 
 def test_no_judgment_retains_every_item_and_parse_errors(sandbox):
@@ -1157,7 +1176,9 @@ def test_shared_eligible_worktree_is_removed_once_and_all_handoffs_archive(sandb
 
 
 def read_run(path):
-    return json.loads(Path(path).read_text().split('```json\n', 1)[1].rsplit('\n```', 1)[0])
+    path = Path(path)
+    journal = path.with_suffix('.journal.json')
+    return json.loads(journal.read_text())['payload'] if journal.exists() else _OBSERVED_REPORTS[str(path)]
 
 
 @pytest.mark.parametrize('days', [None, 2])
@@ -1280,7 +1301,7 @@ def test_approved_lint_findings_warn_and_allow_sweeping(sandbox, defect, reason,
     warning, = section['handoff_warnings']
     assert warning['path'] == str(path)
     assert any(reason in message for message in warning['warnings'])
-    assert reason in text.split('## Structured data')[0]
+    assert reason in text
     assert section['handoffs_archived'][0]['path'] == str(path)
     assert section['handoffs_archived'][0]['outcome'] == ('archived' if act else 'dry run')
     assert path.exists() is not act
@@ -1359,13 +1380,13 @@ def test_future_lint_messages_block_even_in_warn_only_fields(sandbox, monkeypatc
 
 
 @pytest.mark.parametrize('mode', ['watch-only', 'act'])
-def test_reports_have_readable_entries_and_unchanged_json(sandbox, mode):
+def test_reports_have_readable_entries_and_no_machine_payload(sandbox, mode):
     source(sandbox)
     profile = act_profile(sandbox) if mode == 'act' else bound_profile(sandbox)
     text, data = report(sandbox, *decisions(sandbox, [new_work()]),
                         '--user-profile', str(profile))
     assert_readable_report(text, data)
-    body = text.split('## Structured data')[0]
+    body = text
     assert "'session_ids':" not in body
     assert 'Destination: new ticket' in body
     assert 'Rule: R5' in body

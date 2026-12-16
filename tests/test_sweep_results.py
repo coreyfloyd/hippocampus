@@ -9,11 +9,14 @@ from test_record_writes import record_write
 
 import pytest
 from test_sweep import (sandbox, source, command, decisions, bound_profile,
-                        outside_report_snapshot, write_receipt, FIXTURE, archive_test_repository, assert_readable_report)
+                        outside_report_snapshot, write_receipt, FIXTURE, archive_test_repository, assert_readable_report, read_run)
 
 
-def read_run(path):
-    return json.loads(Path(path).read_text().split('```json\n', 1)[1].rsplit('\n```', 1)[0])
+def rewrite_run(path, run):
+    journal = Path(path).with_suffix('.journal.json')
+    envelope = json.loads(journal.read_text())
+    envelope['payload'] = run
+    journal.write_text(json.dumps(envelope))
 
 
 def act(sandbox, entries=None):
@@ -452,7 +455,7 @@ def test_undo_recovers_restoration_after_lost_report_save(sandbox):
     for row in result['items']:
         if row['kind'] == 'handoff':
             row['outcome'] = 'failed'
-    Path(payload['report']).write_text('```json\n' + json.dumps(result) + '\n```\n')
+    rewrite_run(payload['report'], result)
     payload = json.loads(command(sandbox, 'undo', '--run-id', run['run_id'], '--user-started').stdout)
     result = complete(sandbox, read_run(payload['report']), [], 'complete-undo')
     assert path.exists()
@@ -531,7 +534,7 @@ def test_open_session_ask_uses_post_write_checks_and_activity(sandbox, change, l
     if legacy_plan:
         run['discovery'].pop('open_session_evidence')
         journal = sandbox[0] / 'reports' / (run['run_id'] + '.md')
-        journal.write_text('```json\n' + json.dumps(run) + '\n```\n')
+        rewrite_run(journal, run)
     if change == 'closed':
         open_ids.write_text('')
     elif change == 'active':

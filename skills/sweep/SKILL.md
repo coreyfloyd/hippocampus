@@ -11,7 +11,7 @@ this skill's actual directory (`../..`); the shared command is
 may enable act mode in hippocampus configuration. The driving agent performs
 every binding call through the profile, following each binding's `command` and
 `instructions`, the same way the checklist wrap does. The engine journals a
-plan and records your results; it never executes bindings. See
+plan in a separate authoritative JSON sweep journal and records your results; it never executes bindings. See
 [the plan/results contract](../../INTERFACE.md#12-sweep-plan-and-results-contract).
 After results are recorded it removes eligible clean, merged linked worktrees
 and their local branches and archives completed handoffs. Never write a handoff
@@ -58,7 +58,7 @@ and the report counts them as `items_left`.
 Before choosing filing rules for an abandoned session, check each item's
 `identity_occurrences`, the number of copies of its identity in that handoff.
 A value greater than one is ambiguous: skip filing judgments
-for all those copies. The report retains each copy for manual judgment and
+for all those copies. The journal retains each copy for manual judgment and
 keeps the handoff, even if decisions were supplied. Do not distinguish copies
 by position or alter their producing identity. The same identity carried into
 a separate successor handoff is valid and does not trigger this check.
@@ -183,7 +183,7 @@ write and retain the ask. For configured ownership, `receipt` must be a JSON
 object with matching `owner_agent`, obtained by reading the saved ask; never
 substitute a request echo or an opaque acknowledgement. Even a direct
 presentation needs this saved-owner proof when the ask binding configures it.
-An act report missing `ask_binding` fails before settlement and keeps pending
+An act journal missing `ask_binding` fails before settlement and keeps pending
 work; never treat that missing field as permission for ownerless delivery.
 Invoke skill commands as skills; follow inline
 instructions where supplied. No executable adapter is needed. Preserve the
@@ -221,6 +221,31 @@ Before completion, refresh interactive session inspection and pass the updated
 checks rerun automatically. Worktree-retention and open-idle asks are deferred
 until these post-filing checks. For those asks in act mode, use only deferred
 intents, never inventory proposals.
+
+Keep both returned paths: `report` is concise Markdown; `journal` is complete
+JSON recovery state with `format`, `report`, `revision`, `payload`. Act uses
+`<run-id>.journal.json`; undo uses `<run-id>.undo.journal.json`. Only the journal
+is authoritative. Never extract recovery state from Markdown. Watch-only and
+retention write only their human report, no journal. Reports omit unoffered item
+rows and empty sections; the journal retains every detail and discovery candidate.
+
+Every save commits the journal before publishing its report. A publication
+failure exits nonzero, names the committed journal and keeps its reservation;
+retry the same command before further effects. Completed state releases its
+reservation only after the report is published. Completion follows the journal
+across report-location changes even if the report is stale or missing. A missing,
+corrupt, symlinked or inconsistent journal refuses safely; do not replace or
+clear it to make progress. The journal's revision exposes report freshness,
+not authenticated rollback detection.
+
+Old embedded-Markdown state is refused without conversion. Finish old pending
+act/undo runs with the matching old package before using this writer on the
+store, retaining all artifacts, intents and the reservation. Unknown act writes
+are uncertain; missing undo reversal results are failed. For old completed-run
+undo, point that package's report_location at its original reports and use a
+store with no pending new-format operation. Follow
+[previous-format recovery](../../docs/sweep.md#previous-format-recovery); do not
+try different versions concurrently against a reserved store.
 
 Read the returned JSON and report. If `phase` is `planned`, completion added
 asks after a slot, worktree or open-session check: perform only new `intent`
