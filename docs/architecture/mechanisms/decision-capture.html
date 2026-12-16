@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Decision capture and decision records</title>
+<style>:root{
+  --bg:#f6f7f9; --panel:#ffffff; --ink:#15181d; --dim:#5c6470; --line:#d5d9e0;
+  --node:#ffffff; --nodeline:#c3c9d4;
+  --hot:#d92b5c; --hotbg:#fdeaf0; --hotline:#d92b5c;
+  --off:#8b929c; --offbg:#eceef1;
+  --warn:#b3541e; --warnbg:#fdf0e6;
+  --ok:#0f8a6a; --okbg:#e6f5f0;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#0e1116; --panel:#161b22; --ink:#e7ecf3; --dim:#9aa4b2; --line:#2a313c;
+    --node:#1c222b; --nodeline:#39424f;
+    --hot:#ff5d86; --hotbg:#3a1424; --hotline:#ff5d86;
+    --off:#6f7885; --offbg:#20262f;
+    --warn:#e8a06a; --warnbg:#33241a;
+    --ok:#3ecfa5; --okbg:#12302a;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0e1116; --panel:#161b22; --ink:#e7ecf3; --dim:#9aa4b2; --line:#2a313c;
+  --node:#1c222b; --nodeline:#39424f;
+  --hot:#ff5d86; --hotbg:#3a1424; --hotline:#ff5d86;
+  --off:#6f7885; --offbg:#20262f;
+  --warn:#e8a06a; --warnbg:#33241a;
+  --ok:#3ecfa5; --okbg:#12302a;
+}
+:root[data-theme="light"]{
+  --bg:#f6f7f9; --panel:#ffffff; --ink:#15181d; --dim:#5c6470; --line:#d5d9e0;
+  --node:#ffffff; --nodeline:#c3c9d4;
+  --hot:#d92b5c; --hotbg:#fdeaf0; --hotline:#d92b5c;
+  --off:#8b929c; --offbg:#eceef1;
+  --warn:#b3541e; --warnbg:#fdf0e6;
+  --ok:#0f8a6a; --okbg:#e6f5f0;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;}
+.wrap{max-width:1180px;margin:0 auto;padding:28px 20px 80px}
+h1{font-size:26px;margin:0 0 4px;letter-spacing:-.02em}
+h2{font-size:19px;margin:0 0 2px;letter-spacing:-.01em}
+h3{font-size:14px;margin:18px 0 8px;color:var(--dim);text-transform:uppercase;letter-spacing:.07em}
+.sub{color:var(--dim);font-size:13px;margin:0}
+section{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+  padding:20px;margin:22px 0}
+section.hot{border-color:var(--hotline);box-shadow:0 0 0 3px color-mix(in srgb,var(--hotline) 12%,transparent)}
+.hotflag{display:inline-block;background:var(--hotbg);color:var(--hot);border:1px solid var(--hot);
+  border-radius:99px;padding:1px 9px;font-size:11px;font-weight:700;letter-spacing:.04em;
+  vertical-align:middle;margin-left:8px}
+.src{margin-top:14px;padding-top:10px;border-top:1px dashed var(--line);
+  font-family:var(--mono);font-size:11.5px;color:var(--dim);word-break:break-word}
+.src b{color:var(--dim);font-weight:600}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -4px;padding:0 4px}
+svg{display:block;max-width:100%;height:auto}
+svg text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+
+a{color:inherit} .back{font-size:13px;color:var(--dim)} ul.ev{font-family:var(--mono);font-size:12px;color:var(--dim);padding-left:18px} ul.ev li{margin:2px 0;word-break:break-word}
+p.own{margin:12px 0 0;font-size:14px} p.pin{color:var(--dim);font-size:12px;margin-top:16px}</style>
+</head>
+<body>
+<div class="wrap">
+<p class="back"><a href="../../index.html">Maps index</a></p>
+<section>
+<h2>Decision capture and decision records</h2>
+<p class="sub">Generic hippocampus contract. The decision writer and where records land: host bindings.</p>
+<div class="scroll"><svg viewBox="0 0 1110 448" role="img" aria-label="Decision capture and decision records"><defs><marker id="ar" markerWidth="9" markerHeight="9" refX="7.5" refY="3.2" orient="auto"><path d="M0,0 L8,3.2 L0,6.4 z" fill="var(--dim)"/></marker></defs><text x="8" y="20" font-size="11" font-weight="700" fill="var(--dim)" letter-spacing=".06em">TRIGGER</text><text x="236" y="20" font-size="11" font-weight="700" fill="var(--dim)" letter-spacing=".06em">STEPS</text><text x="570" y="20" font-size="11" font-weight="700" fill="var(--dim)" letter-spacing=".06em">LANDS IN (SYSTEM OF RECORD)</text><text x="866" y="20" font-size="11" font-weight="700" fill="var(--dim)" letter-spacing=".06em">READ NEXT BY</text><rect x="236" y="36" width="300" height="52" rx="8" stroke="var(--nodeline)" fill="var(--node)"/><text x="244" y="56" font-size="12.5" fill="var(--ink)">1. Capture: entry record, author_role</text><text x="244" y="71" font-size="12.5" fill="var(--ink)">user, location, decision_record</text><rect x="236" y="104" width="300" height="52" rx="8" stroke="var(--nodeline)" fill="var(--node)"/><text x="244" y="124" font-size="12.5" fill="var(--ink)">2. User present: approve now; absent: an</text><text x="244" y="139" font-size="12.5" fill="var(--ink)">R3 ask</text><path d="M266,88 L266,104" stroke="var(--dim)" stroke-width="1.3" marker-end="url(#ar)"/><rect x="236" y="172" width="300" height="52" rx="8" stroke="var(--nodeline)" fill="var(--node)"/><text x="244" y="192" font-size="12.5" fill="var(--ink)">3. Approved: decisions record write with</text><text x="244" y="207" font-size="12.5" fill="var(--ink)">approval_source</text><path d="M266,156 L266,172" stroke="var(--dim)" stroke-width="1.3" marker-end="url(#ar)"/><rect x="236" y="240" width="300" height="52" rx="8" stroke="var(--nodeline)" fill="var(--node)"/><text x="244" y="260" font-size="12.5" fill="var(--ink)">4. The writer lands a numbered record and</text><text x="244" y="275" font-size="12.5" fill="var(--ink)">regenerates the index</text><path d="M266,224 L266,240" stroke="var(--dim)" stroke-width="1.3" marker-end="url(#ar)"/><rect x="236" y="308" width="300" height="37" rx="8" stroke="var(--nodeline)" fill="var(--node)"/><text x="244" y="328" font-size="12.5" fill="var(--ink)">5. Agents read the index before asking</text><path d="M266,292 L266,308" stroke="var(--dim)" stroke-width="1.3" marker-end="url(#ar)"/><rect x="236" y="361" width="300" height="67" rx="8" stroke="var(--nodeline)" fill="var(--node)"/><text x="244" y="381" font-size="12.5" fill="var(--ink)">6. Agent decision with no ticket: agent</text><text x="244" y="396" font-size="12.5" fill="var(--ink)">decision log; tied to a ticket: ticket</text><text x="244" y="411" font-size="12.5" fill="var(--ink)">comment</text><path d="M266,345 L266,361" stroke="var(--dim)" stroke-width="1.3" marker-end="url(#ar)"/><rect x="8" y="36" width="200" height="67" rx="8" stroke="var(--nodeline)" fill="var(--node)"/><text x="16" y="56" font-size="12.5" fill="var(--ink)">Record step at wrap-up, a</text><text x="16" y="71" font-size="12.5" fill="var(--ink)">durable pass, the sweep, or</text><text x="16" y="86" font-size="12.5" fill="var(--ink)">&quot;capture decisions&quot;</text><path d="M208,69.5 C222,69.5 222,54 236,54" fill="none" stroke="var(--dim)" stroke-width="1.3" marker-end="url(#ar)"/><rect x="570" y="36" width="262" height="52" rx="8" stroke="var(--nodeline)" fill="var(--node)"/><text x="578" y="56" font-size="12.5" fill="var(--ink)">Numbered record and index.md in</text><text x="578" y="71" font-size="12.5" fill="var(--ink)">docs/decisions</text><rect x="866" y="36" width="236" height="52" rx="8" stroke="var(--nodeline)" fill="var(--node)"/><text x="874" y="56" font-size="12.5" fill="var(--ink)">Agents before asking</text><path d="M536,266 C553,266 553,62 570,62" fill="none" stroke="var(--dim)" stroke-width="1.3" marker-end="url(#ar)"/><path d="M832,62 L866,62" stroke="var(--dim)" stroke-width="1.3" marker-end="url(#ar)"/><rect x="570" y="104" width="262" height="37" rx="8" stroke="var(--nodeline)" fill="var(--node)"/><text x="578" y="124" font-size="12.5" fill="var(--ink)">R3 ask</text><rect x="866" y="104" width="236" height="37" rx="8" stroke="var(--nodeline)" fill="var(--node)"/><text x="874" y="124" font-size="12.5" fill="var(--ink)">The ask owner</text><path d="M536,130 C553,130 553,122.5 570,122.5" fill="none" stroke="var(--dim)" stroke-width="1.3" marker-end="url(#ar)"/><path d="M832,122.5 L866,122.5" stroke="var(--dim)" stroke-width="1.3" marker-end="url(#ar)"/><rect x="570" y="157" width="262" height="52" rx="8" stroke="var(--nodeline)" fill="var(--node)"/><text x="578" y="177" font-size="12.5" fill="var(--ink)">Agent decision log or ticket</text><text x="578" y="192" font-size="12.5" fill="var(--ink)">comment</text><rect x="866" y="157" width="236" height="52" rx="8" stroke="var(--nodeline)" fill="var(--node)"/><text x="874" y="177" font-size="12.5" fill="var(--ink)">Ticket owner</text><path d="M536,394.5 C553,394.5 553,183 570,183" fill="none" stroke="var(--dim)" stroke-width="1.3" marker-end="url(#ar)"/><path d="M832,183 L866,183" stroke="var(--dim)" stroke-width="1.3" marker-end="url(#ar)"/></svg></div>
+<p class="own"><b>Who owns what it produces:</b> The agent the user answered.</p>
+<h3>Code</h3>
+<ul class="ev"><li><a href="https://github.com/coreyfloyd/hippocampus/blob/424c0a1/skills/record/SKILL.md#L147-L196">skills/record/SKILL.md:147-196</a></li><li><a href="https://github.com/coreyfloyd/hippocampus/blob/424c0a1/scripts/lib/record_write.py#L72-L97">scripts/lib/record_write.py:72-97</a></li></ul>
+<p class="pin">The flow as built, drawn from hippocampus 424c0a1 on 2026-12-16. This is the lasting map: a pull request that changes this flow updates this page in the same pull request.</p>
+</section>
+</div>
+</body>
+</html>
