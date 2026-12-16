@@ -313,8 +313,10 @@ def test_planned_report_names_retained_source_without_listing_pending_inventory(
     assert str(source_path) in text and 'pending completion' in text
 
 
-def test_archive_move_survives_lost_following_save_without_duplicate_undo(sandbox, monkeypatch, capsys):
+@pytest.mark.parametrize('recreated', [False, True])
+def test_archive_move_survives_lost_following_save_without_duplicate_undo(sandbox, monkeypatch, capsys, recreated):
     source_path = source(sandbox, loops=[])
+    original = source_path.read_bytes()
     run = act(sandbox)
     engine = in_process(sandbox, monkeypatch)
     atomic = engine.atomic_write
@@ -331,15 +333,29 @@ def test_archive_move_survives_lost_following_save_without_duplicate_undo(sandbo
     assert engine.main(args) == 1
     assert failed and engine.pending_path().exists() and not source_path.exists()
     assert str(failed[0]) in capsys.readouterr().err
+    if recreated:
+        source(sandbox, loops=[{'context': 'New pending work', 'disposition': 'consider'}])
+        replacement = source_path.read_bytes()
     payload = json.loads(command(sandbox, *args).stdout)
     done = json.loads(Path(payload['journal']).read_text())['payload']
     assert done['phase'] == 'completed' and not engine.pending_path().exists()
     archives = [row for row in done['undo_items'] if row['kind'] == 'handoff']
     assert len(archives) == 1
-    assert Path(archives[0]['archive']).exists()
+    archive = Path(archives[0]['archive'])
+    assert archive.read_bytes() == original
+    if recreated:
+        assert source_path.read_bytes() == replacement
     undo = json.loads(command(sandbox, 'undo', '--run-id', run['run_id'], '--user-started').stdout)
     command(sandbox, 'complete-undo', '--run-id', run['run_id'], '--results', str(results))
-    assert source_path.exists()
+    restored = json.loads(Path(undo['journal']).read_text())['payload']
+    item = next(row for row in restored['items'] if row['kind'] == 'handoff')
+    if recreated:
+        assert item['outcome'] == 'conflict'
+        assert source_path.read_bytes() == replacement
+        assert archive.read_bytes() == original
+    else:
+        assert item['outcome'] == 'reversed'
+        assert source_path.read_bytes() == original
 
 
 def test_corrupt_completed_undo_refuses_before_report_publication(sandbox):

@@ -1619,11 +1619,13 @@ def resume_cleanup(report):
             entry = next(item for item in report['undo_items']
                          if item['kind'] == 'handoff' and item['path'] == row['path']
                          and item['archive'] == row['destination'])
-            if Path(row['path']).exists():
+            destination = Path(row['destination'])
+            if Path(row['path']).exists() and not (destination.exists() or destination.is_symlink()):
                 section['handoffs_archived'].remove(row)
                 report['undo_items'].remove(entry)
             else:
-                _, snapshot = read_handoff_source(Path(row['destination']))
+                # A recreated source does not undo a confirmed archive move.
+                _, snapshot = read_handoff_source(destination)
                 if any(snapshot[key] != value for key, value in entry['snapshot'].items()
                        if key != 'st_ctime_ns'):
                     raise ValueError('interrupted archive changed: ' + row['destination'])
