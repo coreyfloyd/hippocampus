@@ -421,13 +421,49 @@ def test_requested_ask_uses_carried_owner(tmp_path, provider):
 
 
 @pytest.mark.parametrize('provider', ['claude', 'codex'])
-def test_omitted_judgment_retains_original_without_effects(tmp_path, provider):
-    source = {**item('Omitted judgment'), 'session_id': 'fixture', 'disposition': 'File later'}
-    assert invoke(tmp_path, provider, items=[source], rows=[]).returncode == 0
+def test_an_empty_filing_set_with_carried_items_is_refused(tmp_path, provider):
+    sources = [{**item(f'Restored item {n}'), 'session_id': 'fixture', 'disposition': 'File later'} for n in range(3)]
+    result = invoke(tmp_path, provider, items=sources, rows=[])
+    assert result.returncode == 1
     assert not (tmp_path / 'store.json').exists()
-    assert json.loads((tmp_path / 'report.json').read_text())['unfiled'] == [source]
+    report = json.loads((tmp_path / 'report.json').read_text())
+    assert report['filed'] == [] and report['unfiled'] == sources
+    assert any('no filing rows for 3 carried items' in error for error in report['errors'])
     assert invoke(tmp_path, provider, durable=False, items=[]).returncode == 0
-    assert json.loads((tmp_path / 'handoff.json').read_text())['resume']['open_loops'] == [source]
+    assert json.loads((tmp_path / 'handoff.json').read_text())['resume']['open_loops'] == sources
+
+
+@pytest.mark.parametrize('provider', ['claude', 'codex'])
+def test_an_empty_filing_set_with_nothing_carried_succeeds(tmp_path, provider):
+    result = invoke(tmp_path, provider, items=[], rows=[])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads((tmp_path / 'report.json').read_text())['errors'] == []
+
+
+@pytest.mark.parametrize('provider', ['claude', 'codex'])
+def test_keep_rows_for_every_item_succeed_and_stay_carried(tmp_path, provider):
+    sources = [{**item(f'Kept item {n}'), 'session_id': 'fixture', 'disposition': 'File later'} for n in range(3)]
+    rows = [{'index': n, 'status': 'pending', 'reason': 'Waiting on the user'} for n in range(3)]
+    result = invoke(tmp_path, provider, items=sources, rows=rows)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not (tmp_path / 'store.json').exists()
+    report = json.loads((tmp_path / 'report.json').read_text())
+    assert report['errors'] == [] and report['unfiled'] == sources
+    assert [k['text'] for k in report['kept']] == [s['context'] for s in sources]
+    assert 'carried_without_row' not in report
+    assert json.loads((tmp_path / 'handoff.json').read_text())['resume']['open_loops'] == sources
+
+
+@pytest.mark.parametrize('rows', [
+    pytest.param([{'index': 0, 'status': 'pending'}], id='no-reason'),
+    pytest.param([{'index': 5, 'status': 'pending', 'reason': 'Later'}], id='out-of-range'),
+    pytest.param([{'index': 0, 'status': 'pending', 'reason': 'Later'},
+                  {'index': 0, 'rule': 'R2', 'status': 'pending', 'read_status': 'ok'}], id='shares-an-index')])
+def test_an_invalid_keep_row_refuses_the_set(tmp_path, rows):
+    source = {**item('Kept item'), 'session_id': 'fixture', 'disposition': 'File later'}
+    assert invoke(tmp_path, 'codex', items=[source], rows=rows).returncode == 1
+    assert not (tmp_path / 'store.json').exists()
+    assert 'filing set refused' in str(json.loads((tmp_path / 'report.json').read_text())['errors'])
 
 
 @pytest.mark.parametrize('provider', ['claude', 'codex'])
