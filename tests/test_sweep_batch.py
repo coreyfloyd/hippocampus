@@ -82,6 +82,41 @@ def test_a_store_larger_than_the_batch_is_judged_one_batch_per_run_oldest_first(
     assert run['batch']['items_left'] == 0 and not offered(inspect(sandbox))
 
 
+def test_the_batch_holds_distinct_identities_and_one_judgment_settles_every_copy(sandbox):
+    # A resumed chain copies one item into every successor's handoff.
+    shared = item('shared decision text', '2026-11-01T00:00:00Z')
+    for name in ('a', 'b', 'c'):
+        source(sandbox, name, directory=sandbox[0] / name, loops=[dict(shared)])
+    source(sandbox, 'd', directory=sandbox[0] / 'd', loops=[item('distinct', '2026-11-02T00:00:00Z')])
+    configure_sweep(sandbox, mode='act', batch_size=2)
+
+    inspected = inspect(sandbox)
+    batch = offered(inspected)
+    assert sorted(row['identity']['text'] for _, row in batch) == ['distinct', 'shared decision text']
+    assert inspected['batch']['items_offered'] == 2 and inspected['batch']['copies_offered'] == 2
+    copies = [i for c in inspected['candidates'] for i in c['items'] if i.get('copy_of')]
+    assert len(copies) == 2 and {i['copy_of'] for i in copies} == {p for p, r in batch if r['identity']['text'] == 'shared decision text'}
+
+    payload, run = run_act(sandbox, judge(sandbox, batch, DROP))
+    rows = [row for s in run['directories'].values() for row in s['filing_outcomes']]
+    assert [(row.get('rule'), row['outcome']) for row in rows] == [('R6', 'dropped')] * 4
+    assert run['batch']['items_left'] == 0
+    complete_empty(sandbox, payload)
+    assert not offered(inspect(sandbox))
+
+
+def test_items_left_counts_distinct_identities_and_names_decisions_left(sandbox):
+    shared = dict(item('carried decision', '2026-11-02T00:00:00Z'), type='decision', author='Fixture user',
+                  author_role='user', location='fixture conversation')
+    for name in ('a', 'b'):
+        source(sandbox, name, directory=sandbox[0] / name, loops=[dict(shared)])
+    source(sandbox, 'c', directory=sandbox[0] / 'c', loops=[item('oldest', '2026-11-01T00:00:00Z')])
+    configure_sweep(sandbox, batch_size=1)
+    args = judge(sandbox, offered(inspect(sandbox)), DROP)
+    run = read_run(Path(command(sandbox, 'run', '--scope', 'all', *args).stdout.strip()))
+    assert run['batch']['items_left'] == 1 and run['batch']['decisions_left'] == 1
+
+
 def test_judged_items_are_never_offered_again_and_their_decision_is_replanned(sandbox):
     source(sandbox, 'one', directory=sandbox[0] / 'one', loops=[item('first ticket', '2026-11-01T00:00:00Z')])
     source(sandbox, 'two', directory=sandbox[0] / 'two', loops=[item('second ticket', '2026-11-02T00:00:00Z')])
