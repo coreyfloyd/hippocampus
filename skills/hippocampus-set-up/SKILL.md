@@ -309,7 +309,9 @@ its lesson routing; never offer replacement slot commands.
 Offer the separate ask binding for decisions and approvals. It is one discovered
 command, `{"command": "<actual skill invocation>", "owner_agent": "<agent identifier>"}`,
 with no `consumes` field. Discover the configured durable agent identifier from
-the user's chosen writer; never invent an agent or use the user as owner. Verify
+the user's chosen writer; never invent an agent or use the user as owner. When
+the writer routes each ask to an owner itself, bind `"routed_owner": true` in
+place of `owner_agent`. Verify
 that the command supports saving this owner before binding it. Keep an existing
 command-only path until one real writer ask from each provider has proved the
 configured agent owner; setup itself never sends those proof asks.

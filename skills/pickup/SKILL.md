@@ -230,7 +230,7 @@ files nothing; the durable checkpoint is the only filing path.
    every entry of `inherited_to_file.items` in `resume.open_loops`, unchanged,
    including each copy of an identity that appears more than once (`count` counts
    identities). Rows index those positions; write rows only for the items you file.
-   When the user profile has no `ask.owner_agent`, write no ask-bound row (R3, or R4
+   When the user profile has no `ask.owner_agent` or `ask.routed_owner`, write no ask-bound row (R3, or R4
    with `destination: ask`): the pass would refuse the whole set.
 3. Run [checkpoint with `durable`](../checkpoint/SKILL.md#checkpoint-with-durable):
    `<checkpoint.sh> --durable --user-profile <user-profile> --filing <rows.json> --report <report-path>`.

@@ -40,7 +40,7 @@ all remote-tracking branches.
 
 Profiles with a `checklist-profile` JSON fence are composed by the standard-library
 module `scripts/lib/checklist.py`. The fence declares `name`, optional `bindings`,
-optional per-kind `record_writes` (see the record skill), optional `steps`, and an optional `ask: {"command": "/<user-bound-skill>", "owner_agent": "<agent identifier>"}`. The ask
+optional per-kind `record_writes` (see the record skill), optional `steps`, and an optional `ask: {"command": "/<user-bound-skill>", "owner_agent": "<agent identifier>"}` (or `"routed_owner": true` in place of `owner_agent`). The ask
 binding is one user command, not a slot or a spine step. Repository profiles
 cannot bind it. A binding has a `command` and a list of item types it
 `consumes`; a step has a unique `id`, an `after` anchor, and `instructions` (or
@@ -303,7 +303,9 @@ any carried owner. The writer must save that durable agent as the owner, never
 the user or source session. Preserve the source identity and require a receipt
 confirming the saved owner: `receipt` must be a JSON object with `owner_agent`
 equal to the binding, obtained by reading the written ask. A request echo is
-not proof of saving. Missing or mismatched ownership proof is a failed delivery
+not proof of saving. When the binding declares `routed_owner: true` instead,
+pass no owner: the writer chooses the durable agent for each ask (by its
+repository or project, say), and the receipt's non-empty `owner_agent` names it. Missing or mismatched ownership proof is a failed delivery
 and keeps the ask carried; do not mark it filed. This applies equally in Claude Code and Codex.
 These fields also appear in the filing report's `ask` payload. For R4 native items, preserve the native outcome and carry unsaved items;
 an ask acknowledgement does not replace a capture or lesson receipt. Always run

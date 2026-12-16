@@ -422,8 +422,8 @@ def file_item(source, decision, plan, ask, anchored_commitments=False):
 
 def deliver_ask(ask, payload, row):
     """Deliver one owned ask through the ask writer's lookup/write identity and receipt protocol."""
-    if not payload.get('owner_agent'):
-        raise ValueError('catch-up asks require a configured or carried durable agent owner')
+    if not payload.get('owner_agent') and not (ask or {}).get('routed_owner'):
+        raise ValueError('catch-up asks require a configured, carried or routed durable agent owner')
     result = record_write.execute(ask, 'asks', payload, row)
     if result['status'] == 'filed':
         checklist.require_ask_receipt(ask, result.get('receipt'), payload)
