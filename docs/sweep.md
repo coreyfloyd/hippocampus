@@ -178,11 +178,14 @@ the report was written; read its outcomes to distinguish failures from proposals
 
 ## Sweep batch and re-offer record
 
-A run offers at most `batch_size` items for judgment: items offered fewer times
+A run offers at most `batch_size` distinct items for judgment: items offered fewer times
 first, then oldest first by the time each item was produced, so items that keep
 failing never crowd out items not yet offered. Only unambiguous items of abandoned sessions count.
 `inspect` marks each item `offered` or `judged`, and its `batch` object
 names the batch size, the items offered and the items judged in earlier runs.
+An item copied into several handoffs (each resumed session carries its predecessor's
+items) takes one place: one copy is offered, its other copies name it in `copy_of`,
+and the decision for one copy applies to every copy that has none of its own.
 The agent judges only offered items. An item neither offered nor decided has the
 outcome `not offered`, and its handoff is kept for a later run.
 
@@ -212,10 +215,11 @@ slot while its target file's content matches the hash recorded with the proposal
 stays `carried` with `protected_proposal: true`, and its recorded ask is raised again
 until delivered. Once the target changes, the lesson is assessed again.
 
-Every run report displays batch counts; the act journal keeps the `batch` object: `batch_size`, `items_offered`,
-`items_judged_earlier`, `items_left` (items still to judge: not offered,
+Every run report displays batch counts; the act journal keeps the `batch` object: `batch_size`, `items_offered` (distinct items),
+`copies_offered`, `items_judged_earlier`, `items_left` (distinct items still to judge: not offered,
 offered and left undecided, or offered again; judged items held by the new-ticket
-limit or the apply limit are not counted, as later runs file them without judgment), `apply_limit`, `apply_limit_reached`,
+limit or the apply limit are not counted, as later runs file them without judgment), `decisions_left`
+(the decisions among them), `apply_limit`, `apply_limit_reached`,
 `items_over_limit` (every kind) and `lessons_over_limit` (lessons only). A store with every item judged reports `items_left: 0`.
 
 ## Sweep report

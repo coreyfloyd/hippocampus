@@ -50,7 +50,9 @@ write. Watch-only proposes asks without recording them as raised. Never read
 ask answers or interpret them as permission to wrap or close a session.
 
 Judge only items with `offered: true`. The inspect output's `batch` names the
-sweep batch: at most `batch_size` of the oldest items not yet judged. Items with
+sweep batch: at most `batch_size` of the oldest distinct items not yet judged.
+One copy of each item is offered; its copies in other handoffs carry `copy_of` and
+take the offered copy's decision, so give them none. Items with
 `judged: true` were judged by an earlier act run; the command plans their
 recorded decision, so give them no decision. Items left out stay for a later run
 and the report counts them as `items_left`.

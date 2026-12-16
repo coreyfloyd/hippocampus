@@ -420,9 +420,11 @@ def produced(identity):
 
 
 def offer(discovery, record, size):
-    """Offer unjudged items of abandoned sessions for judgment, at most size of them.
+    """Offer unjudged items of abandoned sessions for judgment, at most size distinct identities.
 
     Items offered fewer times go first, then the oldest, so items that keep failing never starve fresh ones.
+    One copy of each identity is offered; its other copies in other handoffs name it in `copy_of`
+    and take its judgment (hippocampus#522).
     """
     judged, offers = record['judged'], record['offers']
     waiting, earlier = [], 0
@@ -443,10 +445,37 @@ def offer(discovery, record, size):
         return entry[1]['offer_attempts'], produced(entry[1]['identity']), entry[0], entry[1]['identity']['text']
 
     waiting.sort(key=age)
-    for _, item in waiting[:size]:
+    first = {}
+    for path, item in waiting:
+        first.setdefault(identity_key(item['identity']), (path, item))
+    chosen = {key: entry for key, entry in list(first.items())[:size]}
+    for path, item in chosen.values():
         item['offered'] = True
-    discovery['batch'] = dict(batch_size=size, items_offered=min(size, len(waiting)),
+    copies = 0
+    for _, item in waiting:
+        key = identity_key(item['identity'])
+        if not item['offered'] and key in chosen:
+            item['copy_of'] = chosen[key][0]
+            copies += 1
+    discovery['batch'] = dict(batch_size=size, items_offered=len(chosen), copies_offered=copies,
                               items_judged_earlier=earlier)
+
+
+def one_judgment(discovery, decisions):
+    """A decision for one copy of an identity applies to every copy in other handoffs.
+
+    A copy with its own decision keeps it. Copies repeated inside one handoff stay ambiguous.
+    """
+    by_identity = {}
+    for (_, key), row in decisions.items():
+        by_identity.setdefault(key, row)
+    result = dict(decisions)
+    for candidate in discovery['candidates']:
+        for item in candidate['items']:
+            key = identity_key(item['identity'])
+            if key in by_identity and item['identity_occurrences'] == 1:
+                result.setdefault((candidate['path'], key), dict(by_identity[key], handoff=candidate['path']))
+    return result
 
 
 def replayed(discovery, record):
@@ -903,8 +932,11 @@ def build_report(discovery, decisions, plan, ask, checks, interactive, started, 
     if 'batch' in discovery:
         rows = [row for section in report['directories'].values() for row in section['filing_outcomes']]
         over = [row for row in rows if row.get('apply_limited')]
-        report['batch'] = dict(discovery['batch'],
-                               items_left=sum(1 for row in rows if row['outcome'] in (*REOFFERED, 'not offered')),
+        # Distinct identities, not copies: the real backlog.
+        left = {identity_key(row['identity']): row for row in rows if row['outcome'] in (*REOFFERED, 'not offered')}
+        report['batch'] = dict(discovery['batch'], items_left=len(left),
+                               decisions_left=sum(1 for row in left.values()
+                                                  if isinstance(row.get('item'), dict) and row['item'].get('type') == 'decision'),
                                apply_limit_reached=bool(over), items_over_limit=len(over),
                                lessons_over_limit=sum(1 for row in over if row.get('binding') == 'lessons'))
     report['nothing_to_do'] = not report['directories'] and not report['errors']
@@ -2447,7 +2479,7 @@ def main(argv=None):
                     raise ValueError('destination resolution requires --decisions with search responses')
                 print(json.dumps(resolve_destinations(discovery, read_decisions(args.decisions, discovery))))
                 return 0
-            rows = {**replayed(discovery, record), **read_decisions(args.decisions, discovery)}
+            rows = one_judgment(discovery, {**replayed(discovery, record), **read_decisions(args.decisions, discovery)})
             profile_path = args.user_profile
             if profile_path is None:
                 profile_path = Path(os.environ.get('CHECKLIST_USER_PROFILE') or

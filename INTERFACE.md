@@ -1227,10 +1227,12 @@ checks rerun without inheriting their earlier session ids; `complete` accepts
 `--open-sessions` to replace agent inspection evidence. These deferred asks and
 slot-pending asks return `phase: "planned"` with the expanded work list: perform
 only new `intent` entries and call `complete` again. Archive waits for those results.
-`inspect` and `run` offer at most `sweep.batch_size` (default 50) unambiguous
+`inspect` and `run` offer at most `sweep.batch_size` (default 50) distinct unambiguous
 items of abandoned sessions for judgment, fewest earlier offers first, then oldest
 by production time; each inspected item has `offered` and `judged`, and an
-unjudged one `offer_attempts`. An item neither offered nor decided
+unjudged one `offer_attempts`. One copy of an identity carried by several handoffs is
+offered; the others name it in `copy_of`, and a decision for one copy applies to every
+copy without its own. An item neither offered nor decided
 is `not offered` and keeps its handoff. An act run stores every decision whose
 outcome is not `pending judgment`, `read failed` or `failed` in the re-offer
 record, `judged-items.json` beside the reports, keyed by item identity; later runs
@@ -1243,8 +1245,8 @@ the record. At most
 `sweep.apply_limit` (default 10) items, lessons and knowledge together and oldest
 first, are planned for applying per run; the rest stay `carried` with
 `apply_limited: true` and keep their handoffs. Each
-`run` report has `batch`: `batch_size`, `items_offered`, `items_judged_earlier`,
-`items_left`, `apply_limit`, `apply_limit_reached`, `items_over_limit` (every kind)
+`run` report has `batch`: `batch_size`, `items_offered`, `copies_offered`, `items_judged_earlier`,
+`items_left` and `decisions_left` (distinct identities), `apply_limit`, `apply_limit_reached`, `items_over_limit` (every kind)
 and `lessons_over_limit` (lessons only).
 
 The global new-ticket limit (default 10) reserves a place for each planned
