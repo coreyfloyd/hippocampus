@@ -526,6 +526,34 @@ def test_a_duplicate_index_is_rejected_before_anything_is_applied(tmp_path, tool
     assert 'Run the suite first.' not in target.read_text()
 
 
+def test_rows_for_copies_of_one_lesson_apply_it_once(tmp_path, tool):
+    checkout, _, _ = clone_pair(tmp_path)
+    wrap = Wrap(tmp_path, tool)
+    wrap.plan()
+    target = checkout / 'rules.md'
+    head = git(checkout, 'rev-parse', 'HEAD')
+    # The same lesson carried twice (as a resumed chain copies it), judged once per copy.
+    copy = dict(lesson(), disposition='carried from the earlier session')
+    data = wrap.apply([lesson(), copy], [row(0, target), row(1, target, 'Run the suite first, again.\n')])
+    assert data['resume']['open_loops'] == []
+    data = wrap.deliver(data)
+    assert git(checkout, 'rev-list', '--count', f'{head}..HEAD') == '1'
+    assert target.read_text().count('Run the suite first.') == 1 and 'again' not in target.read_text()
+    assert [o['status'] for o in data['lesson_outcomes']] == ['applied']
+
+
+def test_a_skipped_lesson_drops_its_copies_too(tmp_path, tool):
+    checkout, _, _ = clone_pair(tmp_path)
+    wrap = Wrap(tmp_path, tool)
+    wrap.plan()
+    target = checkout / 'rules.md'
+    copy = dict(lesson(), disposition='carried from the earlier session')
+    data = wrap.apply([lesson(), copy], [{'index': 0, 'recommend': 'skip', 'reason': 'Noise'}, row(1, target)])
+    assert data['resume']['open_loops'] == []
+    assert 'Run the suite first.' not in target.read_text()
+    assert [o['status'] for o in data['lesson_outcomes']] == ['dropped']
+
+
 def test_a_later_local_merge_is_still_unpushed_after_pull_request_delivery(tmp_path, tool):
     checkout, remote, other = clone_pair(tmp_path)
     refuse_main(remote)

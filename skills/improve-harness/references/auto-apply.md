@@ -33,6 +33,9 @@ then write one row per lesson. `index` counts `resume.open_loops`, then unrecord
  {"index": 1, "recommend": "skip", "reason": "Future impact is noise"}]
 ```
 
+Copies of one lesson (one session item identity at several indices) are one lesson: the row with
+the lowest index decides for every copy, and the change is written and committed once.
+
 An edit with `old` replaces text that must appear exactly once; an edit without it appends
 `new`. Set `dictated: true` on a rule the user dictated: it is applied whatever its
 recommendation, so give it the apply fields. Set `always_loaded: true` when the target is
