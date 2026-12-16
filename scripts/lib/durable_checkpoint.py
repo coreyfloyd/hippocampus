@@ -52,6 +52,27 @@ def settled_rows(positions, rows):
     return result, settled, skipped
 
 
+def kept(rows, count):
+    """Split out keep rows: `status: pending` with a reason and no rule keeps an item carried as judged.
+
+    Returns the other rows and each kept index with its reason. A keep row with a bad index, or one
+    sharing an index with another row, refuses the whole set (hippocampus#529).
+    """
+    if not isinstance(rows, list):
+        return rows, {}
+    keep = [r for r in rows if isinstance(r, dict) and 'rule' not in r and r.get('status') == 'pending']
+    others = [r for r in rows if not any(r is k for k in keep)]
+    indices = [r.get('index') for r in keep]
+    used = [r.get('index') for r in others if isinstance(r, dict)]
+    for row in keep:
+        index, reason = row.get('index'), row.get('reason')
+        if type(index) is not int or not 0 <= index < count or indices.count(index) > 1 or index in used:
+            raise ValueError(f'filing set refused, nothing filed: keep row index {index!r} is invalid or repeated')
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError(f'filing set refused, nothing filed: keep row {index} needs a reason')
+    return others, {row['index']: row['reason'] for row in keep}
+
+
 def subset(data, rows):
     """Keep the items without a filing row out of the pass; they stay carried unchanged.
 
@@ -66,7 +87,7 @@ def subset(data, rows):
         return data, rows, []
     rowed = sorted(indices)
     position = {old: new for new, old in enumerate(rowed)}
-    left = [loop for index, loop in enumerate(loops) if index not in position]
+    left = [(index, loop) for index, loop in enumerate(loops) if index not in position]
     data = dict(data, resume=dict(data['resume'], open_loops=[loops[i] for i in rowed]))
     return data, [dict(row, index=position[row['index']]) for row in rows], left
 
@@ -125,16 +146,23 @@ def run(module, supplied, args):
             raise ValueError('checkpoint has no open_loops array; filing skipped')
         continuation = data['resume'].get('next_action', continuation)
         report.update(unfiled=copy.deepcopy(loops), next_action=continuation)
+        # An empty set while items are carried is an unjudged pass, not success (hippocampus#529).
+        if rows == [] and loops:
+            raise ValueError(f'no filing rows for {len(loops)} carried items: supply a row for each item judged, '
+                             'or a pending row with a reason to keep it; nothing filed')
         rows, report['already_settled'], skipped = settled_rows(initial.positions, rows)
+        rows, keep = kept(rows, len(loops))
         if skipped:
             report['skipped_rows'] = skipped
             report['errors'].append('filing rows could not be mapped to written loops; skipped without filing')
         data, rows, without_row = subset(data, rows)
-        if without_row:
-            report['carried_without_row'] = [
-                {'session_id': loop.get('session_id'), 'produced_at': loop.get('produced_at'),
-                 'type': loop.get('type'), 'text': loop.get('context')} if isinstance(loop, dict) else loop
-                for loop in without_row]
+        identity = lambda loop: ({'session_id': loop.get('session_id'), 'produced_at': loop.get('produced_at'),
+                                  'type': loop.get('type'), 'text': loop.get('context')} if isinstance(loop, dict) else loop)
+        if any(i not in keep for i, _ in without_row):
+            report['carried_without_row'] = [identity(loop) for i, loop in without_row if i not in keep]
+        if keep:
+            report['kept'] = [dict(identity(loops[i]), reason=reason) for i, reason in sorted(keep.items())]
+        without_row = [loop for _, loop in without_row]
         # Validate the entire set before dispatching asks. Their writer shares
         # the record lookup protocol; file_items validates the returned owner.
         try:

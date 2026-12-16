@@ -43,6 +43,12 @@ Reports contain `session_id`, `started_at`, `ended_at`, `filed`, `unfiled`, `ite
 Filing rows index the loops as supplied. Rows may cover a subset: an item without a row
 is left out of the pass and stays carried unchanged, and `carried_without_row` lists each
 such item's identity (`session_id`, `produced_at`, `type`, `text`).
+An empty set while the written handoff carries items is refused: `errors` names
+`no filing rows for N carried items`, nothing is filed, and the pass exits 1. A row
+`{"index": N, "status": "pending", "reason": "..."}` with no `rule` keeps its item
+carried as judged; `kept` lists each such item's identity with its reason, and the
+pass can exit 0. A keep row without a reason, out of range, or sharing an index with
+another row refuses the set.
 The rows present are validated as one set: one invalid row refuses the set
 (`filing set refused, nothing filed: <reason>` in `errors`), nothing is filed, and every
 item stays carried. Two passes that file the same identity (a pickup's durable checkpoint
