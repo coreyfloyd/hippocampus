@@ -163,13 +163,21 @@ def ask_binding(profile: Mapping[str, Any]) -> dict[str, str] | None:
     if "ask" not in profile:
         return None
     binding = profile["ask"]
-    if (not isinstance(binding, Mapping) or set(binding) - {"command", "owner_agent"}
+    if (not isinstance(binding, Mapping) or set(binding) - {"command", "owner_agent", "routed_owner"}
             or not isinstance(binding.get("command"), str) or not binding["command"].strip()):
-        raise ValueError(f"{profile.get('name', 'profile')}: ask requires a non-empty command and optional owner_agent")
+        raise ValueError(f"{profile.get('name', 'profile')}: ask requires a non-empty command and optional owner_agent "
+                         "or routed_owner")
     if "owner_agent" in binding and (not isinstance(binding["owner_agent"], str)
                                       or not binding["owner_agent"].strip()):
         raise ValueError(f"{profile.get('name', 'profile')}: ask.owner_agent requires a non-empty agent identifier")
+    if "routed_owner" in binding and (binding["routed_owner"] is not True or "owner_agent" in binding):
+        raise ValueError(f"{profile.get('name', 'profile')}: ask.routed_owner must be true and excludes owner_agent")
     return dict(binding)
+
+
+def has_ask_owner(binding: Mapping[str, Any] | None) -> bool:
+    """A configured owner, or the writer routing each ask to an owner it returns."""
+    return bool((binding or {}).get("owner_agent") or (binding or {}).get("routed_owner"))
 
 
 def load_ask_binding() -> dict[str, str] | None:
@@ -185,8 +193,13 @@ def require_ask_receipt(binding: Mapping[str, str] | None, receipt: Any,
                         payload: Mapping[str, Any] | None = None, *, required_owner: bool = False) -> None:
     """An agent-owned ask settles only with the writer's saved-owner acknowledgement."""
     owner = (binding or {}).get("owner_agent") or (payload or {}).get("owner_agent")
+    if not owner and (binding or {}).get("routed_owner"):
+        routed = receipt.get("owner_agent") if isinstance(receipt, Mapping) else None
+        if not isinstance(routed, str) or not routed.strip():
+            raise ValueError("ask receipt.owner_agent must name the owner the ask writer routed to")
+        return
     if required_owner and not owner:
-        raise ValueError("durable asks require a configured or carried owner_agent")
+        raise ValueError("durable asks require a configured or carried owner_agent, or routed_owner")
     if owner and (not isinstance(receipt, Mapping) or receipt.get("owner_agent") != owner):
         raise ValueError(f"ask receipt.owner_agent must confirm saved owner_agent {owner!r}")
 
@@ -1607,7 +1620,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             output = settle(plan, handoff, json.loads(args.receipts.read_text()))
         print(json.dumps(output, indent=2))
         return 1 if args.operation in ("file", "record") and (output.get("filing", {}).get("ticket_read", {}).get("status") == "failed" or any(
-            (row.get("binding") in record_write.KINDS or (row.get("binding") == "ask" and (ask or {}).get("owner_agent")))
+            (row.get("binding") in record_write.KINDS or (row.get("binding") == "ask" and has_ask_owner(ask)))
             and row.get("status") in ("failed", "uncertain", "pending") and row.get("ask_status") != "filed"
             for row in output.get("filing", {}).get("items", []))) else 0
     except (OSError, ValueError, TypeError, AttributeError) as error:

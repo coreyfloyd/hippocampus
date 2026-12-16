@@ -234,3 +234,21 @@ def test_resumed_sweep_rechecks_prior_success_owner_proof(tmp_path, monkeypatch)
         engine.complete_act({}, 'fixture', tmp_path / 'absent-results.json')
     assert report == before
     assert reservation.exists()
+
+@pytest.mark.parametrize('ask, accepted', [
+    ({'command': '/fixture-writer', 'routed_owner': True}, True),
+    ({'command': '/fixture-writer', 'routed_owner': False}, False),
+    ({'command': '/fixture-writer', 'routed_owner': True, 'owner_agent': 'fixture-agent'}, False),
+])
+def test_routed_owner_binding_excludes_a_fixed_owner(ask, accepted):
+    checklist = load('checklist')
+    if not accepted:
+        with pytest.raises(ValueError, match='routed_owner'):
+            checklist.ask_binding({'name': 'fixture', 'ask': ask})
+        return
+    binding = checklist.ask_binding({'name': 'fixture', 'ask': ask})
+    assert 'owner_agent' not in checklist.owned_ask(ITEM, binding)
+    checklist.require_ask_receipt(binding, {'owner_agent': 'routed-agent'}, ITEM, required_owner=True)
+    for receipt in ({}, {'owner_agent': ' '}, 'receipt'):
+        with pytest.raises(ValueError, match='routed'):
+            checklist.require_ask_receipt(binding, receipt, ITEM, required_owner=True)

@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 import sys
 
-from checklist import ask_binding, compose, load_profile, record_read_binding
+from checklist import ask_binding, compose, has_ask_owner, load_profile, record_read_binding
 import record_write
 from record_read import verdict
 from handoff import (ambient_session_id, carry_limit, pickup_filing, record_pickup,
@@ -55,8 +55,8 @@ def filing_prerequisite(items):
     if not any(writes.values()):
         return 'no record writes in the checklist user profile'
     # Decisions and items with choices may need the user's approval, raised as an ask.
-    if any(item.get('type') == 'decision' or item.get('choices') for item in items) and not (ask or {}).get('owner_agent'):
-        return 'no ask owner (ask.owner_agent) for the inherited items that need an ask'
+    if any(item.get('type') == 'decision' or item.get('choices') for item in items) and not has_ask_owner(ask):
+        return 'no ask owner (ask.owner_agent or ask.routed_owner) for the inherited items that need an ask'
     return None
 
 

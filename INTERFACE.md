@@ -427,7 +427,7 @@ items after the copy, with their original identities. `items` holds every copy o
 identity (supply all of them, or the copies left out are replaced); `count` counts
 identities, as the carry line does. With nothing inherited, `count` is 0 and `items` empty. With the
 setting false or absent the field is absent. When filing is on but the checklist user
-profile is missing or invalid, binds no record write, or has no `ask.owner_agent` while an
+profile is missing or invalid, binds no record write, or has no `ask.owner_agent` or `ask.routed_owner` while an
 inherited decision or item with `choices` may need an ask, the report has no field and one
 briefing line (`source: "pickup_filing"`) names the missing prerequisite; everything stays
 carried. That check covers only decisions and items with `choices`: any item becomes
@@ -773,7 +773,7 @@ the destination changed and must be preserved. A store rejection returns
 new receipt: they use the receipt from the confirmed write being reversed.
 
 **Ask binding and filing outcomes.** A user profile may declare
-`"ask": {"command": "/ask-step", "owner_agent": "example-agent"}`: one non-empty command and an optional non-empty agent identifier, separate
+`"ask": {"command": "/ask-step", "owner_agent": "example-agent"}`: one non-empty command and an optional non-empty agent identifier, or `"routed_owner": true` in its place, separate
 from slots and steps. Repository profiles cannot bind it. `plan` returns `ask`
 (or null) and `rerun_all_steps: true`; an attended run after an unattended run
 executes every step again and asks the user, without reusing pending results.
@@ -803,7 +803,10 @@ must store this durable agent as owner, never substitute the user or source
 session, and acknowledge only after ownership is saved. For configured ownership the
 acknowledgement is a JSON object in `receipt` with `owner_agent` equal to the
 configured identifier, read back from the saved ask. A request echo before
-saving is not a receipt. Missing or mismatched proof fails delivery and keeps
+saving is not a receipt. With `routed_owner` the binding passes no owner: the writer
+chooses the durable agent for each ask, and the receipt's `owner_agent` must be a
+non-empty identifier read back from the saved ask; this satisfies durable checkpoint's
+owner requirement. Missing or mismatched proof fails delivery and keeps
 the item pending; checklist filing/reporting, sweep completion and slim
 `ask-delivered` all enforce this check. Command-only bindings keep their
 existing receipt format. This contract applies

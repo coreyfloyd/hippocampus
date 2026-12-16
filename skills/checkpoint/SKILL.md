@@ -34,7 +34,7 @@ configured owner. Do not mark a deferred item filed to make a writer run.
 Run decision capture under the [record](../record/SKILL.md) decision-record contract:
 only user decisions, explicitly approved, file through the decisions record write.
 Without the user, deliver the full proposal as an R3 ask to the configured durable
-agent. The command refuses a pass without a decision-capture result: supply each
+agent, or, with `ask.routed_owner`, to the owner the ask writer routes it to. The command refuses a pass without a decision-capture result: supply each
 decision found as a `type: "decision"` session item, or, when you found none,
 `"decision_capture": {"found": 0, "reason": "<what you checked>"}` in the JSON. Promises become asks. Agent decisions tied to no ticket file as agent
 decision log entries; one tied to a ticket stays a comment on it.

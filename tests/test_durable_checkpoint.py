@@ -534,7 +534,7 @@ def test_an_item_settled_by_another_session_mid_pass_is_still_filed_from_the_wri
 
 
 @pytest.mark.parametrize('provider', ['claude', 'codex'])
-@pytest.mark.parametrize('delivery', ['ok', 'failed', 'lost', 'no-owner', 'unusable'])
+@pytest.mark.parametrize('delivery', ['ok', 'failed', 'lost', 'no-owner', 'unusable', 'routed', 'routed-unowned'])
 def test_unattended_decision_ask_reaches_the_ask_writer(tmp_path, monkeypatch, provider, delivery):
     import shlex
     from test_record_writes import requests
@@ -553,16 +553,21 @@ def test_unattended_decision_ask_reaches_the_ask_writer(tmp_path, monkeypatch, p
     def profile(binding):
         asks = store(tmp_path, delivery if delivery in ('failed', 'lost') else 'ok', 'asks')
         script = tmp_path / 'asks.py'
+        # A routing writer chooses the owner itself and returns it in the receipt.
+        owner = {'routed': "'routed-owner'", 'routed-unowned': 'None'}.get(delivery, "r['item'].get('owner_agent')")
         script.write_text(script.read_text().replace(
-            "data.append(receipt);", "receipt['owner_agent'] = r['item'].get('owner_agent'); data.append(receipt);"))
+            "data.append(receipt);", f"receipt['owner_agent'] = {owner}; data.append(receipt);"))
+        ownership = ({'routed_owner': True} if delivery.startswith('routed') else
+                     {} if delivery == 'no-owner' else {'owner_agent': 'fixture-owner'})
         return {'name': 'fixture', 'record_writes': {'decisions': binding},
-                'ask': {'command': shlex.join(asks['command']), **({'owner_agent': 'fixture-owner'} if delivery != 'no-owner' else {})}}
+                'ask': {'command': shlex.join(asks['command']), **ownership}}
     rows = [{'index': 0, 'rule': 'R7', 'status': 'pending', 'answer': 'approve',
              'approval_source': 'Fixture user response'}]
     result = invoke(tmp_path, provider, items=[decision], rows=rows, profile=profile)
-    assert result.returncode == (0 if delivery == 'ok' else 1), result.stderr
+    delivered = delivery in ('ok', 'routed')
+    assert result.returncode == (0 if delivered else 1), result.stderr
     report = json.loads((tmp_path / 'report.json').read_text())
-    if delivery != 'ok':
+    if not delivered:
         assert report['errors']
         assert report['unfiled'] == [decision]
         assert requests(tmp_path) == []
@@ -571,8 +576,10 @@ def test_unattended_decision_ask_reaches_the_ask_writer(tmp_path, monkeypatch, p
     assert report['next_action'] == 'Continue fixture work'
     [entry] = report['items']
     assert entry['status'] == 'pending' and entry['ask_status'] == 'filed'
-    assert entry['ask_receipt']['owner_agent'] == 'fixture-owner'
+    assert entry['ask_receipt']['owner_agent'] == ('routed-owner' if delivery == 'routed' else 'fixture-owner')
     [write] = [r for r in requests(tmp_path, 'asks') if r['operation'] == 'write']
+    if delivery == 'routed':
+        assert 'owner_agent' not in write['item']
     assert write['item']['choices'] == ['approve', 'decline']
     assert write['item']['decision_record'] == decision['decision_record']
     assert requests(tmp_path) == []
