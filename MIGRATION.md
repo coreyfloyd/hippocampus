@@ -76,3 +76,7 @@ Claude commands now use `/hippocampus:<skill>`; Codex uses plain names. Setup
 stays `hippocampus-set-up`. Existing Hippocampus knowledge profiles remain
 version 4 at `~/.config/hippocampus/profile.md`; do not replace that knowledge
 profile with your checklist profile. Your knowledge root does not move.
+
+## Sweep report/journal boundary
+
+Act and undo now recover only from their separate JSON sweep journals. Old embedded-Markdown state is refused and preserved. Before using the new writer on a store, finish old pending act/undo runs with the matching previous package, keeping its reservations and intents until completion. See [previous-format recovery](docs/sweep.md#previous-format-recovery) for commands, unknown-result handling and original report-location configuration for completed-run undo. No aliases, automatic conversion or compatibility reader are provided.

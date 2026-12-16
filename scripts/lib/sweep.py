@@ -1245,16 +1245,51 @@ def plan_act(report, discovery, ask, config, path, persist=None):
     for section in report['directories'].values():
         section['unfiled_items'] = [row for row in section['filing_outcomes'] if row['outcome'] != 'dropped']
     save_act(path, report)
-    # The store-scoped reservation survives process exit and report-location changes.
-    # Store lock serializes publication of the report and its reservation.
-    reserve(path, report)
 
 
 def reserve(path, report):
+    reservation = dict(run_id=report['run_id'], mode=report['mode'], journal=str(path))
+    if pending_path().is_symlink():
+        raise ValueError('reservation is a symbolic link')
+    if pending_path().exists():
+        if read_reservation() != reservation:
+            raise ValueError('journal does not own the store reservation')
+        return
     with pending_path().open('x') as handle:
-        json.dump(dict(run_id=report['run_id'], report=str(path), mode=report['mode']), handle)
+        json.dump(reservation, handle)
         handle.flush()
         os.fsync(handle.fileno())
+
+
+OLD_FORMAT = ('old embedded-Markdown recovery format is unsupported; preserve artifacts and '
+              'finish with the matching old package; see docs/sweep.md#previous-format-recovery')
+JOURNAL_FORMAT = 'hippocampus-sweep-journal-v1'
+
+
+class DurableSaveError(Exception):
+    """A failed save stops the operation, including inside per-source error handlers."""
+
+
+def read_reservation():
+    if pending_path().is_symlink():
+        raise ValueError('reservation is a symbolic link')
+    reservation = json.loads(pending_path().read_text())
+    if isinstance(reservation, dict) and 'report' in reservation:
+        raise ValueError(OLD_FORMAT)
+    if not isinstance(reservation, dict) or set(reservation) != {'run_id', 'mode', 'journal'}:
+        raise ValueError('invalid sweep reservation')
+    return reservation
+
+
+def reserved_operation(run_id, mode):
+    reservation = read_reservation()
+    if reservation['run_id'] != run_id or reservation['mode'] != mode:
+        raise ValueError('run id does not own the incomplete ' + mode + ' plan')
+    envelope = read_journal(Path(reservation['journal']))
+    report = envelope['payload']
+    if report['run_id'] != run_id or report['mode'] != mode:
+        raise ValueError('journal identity differs from the reservation')
+    return Path(envelope['report']), report
 
 
 def load_results(path, work, statuses):
@@ -1563,13 +1598,44 @@ def advance_lessons(report, protected):
     return any(row['outcome'] == 'intent' for row in report['work'])
 
 
+def resume_cleanup(report):
+    """Reconcile a saved pre-action boundary without repeating a confirmed effect."""
+    for section in report['directories'].values():
+        for row in list(section['worktrees_removed']):
+            if row['outcome'] != 'uncertain':
+                continue
+            if Path(row['path']).exists():
+                # No removal happened; repeat live safety checks before trying it.
+                section['worktrees_removed'].remove(row)
+                report['attempted_paths'] = [path for path in report.get('attempted_paths', [])
+                                             if path != row['path']]
+            else:
+                row.update(outcome='removed', reason='removal observed after interrupted save',
+                           branch_deleted=False, branch_error='local branch deletion not confirmed')
+                report['removed_paths'] = sorted(set(report.get('removed_paths', [])) | {row['path']})
+        for row in list(section['handoffs_archived']):
+            if row['outcome'] != 'uncertain':
+                continue
+            entry = next(item for item in report['undo_items']
+                         if item['kind'] == 'handoff' and item['path'] == row['path']
+                         and item['archive'] == row['destination'])
+            destination = Path(row['destination'])
+            if Path(row['path']).exists() and not (destination.exists() or destination.is_symlink()):
+                section['handoffs_archived'].remove(row)
+                report['undo_items'].remove(entry)
+            else:
+                # A recreated source does not undo a confirmed archive move.
+                _, snapshot = read_handoff_source(destination)
+                if any(snapshot[key] != value for key, value in entry['snapshot'].items()
+                       if key != 'st_ctime_ns'):
+                    raise ValueError('interrupted archive changed: ' + row['destination'])
+                row.update(outcome='archived', reason='archive move observed after interrupted save')
+
+
 def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=None):
-    reservation = json.loads(pending_path().read_text())
-    if reservation['run_id'] != run_id or reservation['mode'] != 'act':
-        raise ValueError('run id does not own the incomplete act plan')
-    path = Path(reservation['report'])
-    report = read_report(path)
+    path, report = reserved_operation(run_id, 'act')
     if report['phase'] == 'completed':
+        publish_committed(path, report)
         pending_path().unlink()
         return path, report
     if 'ask_binding' not in report:
@@ -1580,6 +1646,7 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
             if row.get('outcome') in ('written', 'already_written') or row.get('ask_status') == 'filed':
                 checklist.require_ask_receipt(report['ask_binding'], row.get('receipt'), row['ask'])
     rehydrate(report)
+    resume_cleanup(report)
     # Before any early return: a later call may omit it, and a live session must stay protected.
     discovery = report['discovery']
     if evidence is not None:
@@ -1742,8 +1809,12 @@ def finish_act(report, discovery, ask, path, save, send_ask):
     # All sections finish filing before a worktree can be removed. Include
     # sibling sources below the worktree root, not just exact directory peers.
     checks = report['open_session_checks'][0]
+    archived_sources = {row['path'] for section in report['directories'].values()
+                        for row in section['handoffs_archived'] if row['outcome'] == 'archived'}
     for candidate in discovery['candidates']:
         if any(Path(candidate['directory']) == Path(root) or Path(root) in Path(candidate['directory']).parents for root in report.get('removed_paths', [])):
+            continue
+        if candidate['path'] in archived_sources:
             continue
         try:
             check_handoff_source(candidate)
@@ -1839,6 +1910,8 @@ def finish_act(report, discovery, ask, path, save, send_ask):
             if candidate['session_id'] in report['open_session_checks'][0]['session_ids']:
                 continue
             source = candidate['path']
+            if source in archived_sources:
+                continue
             outcomes = [r for r in section['filing_outcomes'] if r['source_handoff'] == source]
             asks = [r for r in section['asks_raised'] if r['source_handoff'] == source]
             initial_check = candidate.get('archive_worktree_check')
@@ -1910,60 +1983,209 @@ def report_row(row):
     return '- ' + report_fields(ordered)
 
 
-def render_operation_report(report):
-    lines = ['# Sweep ' + report['mode'] + ' report', '', report.get('note', '')]
-    for key, value in report.items():
-        if key not in ('mode', 'note', 'items'):
-            lines.extend(['', report_fields(value, key.replace('_', ' '))])
-    lines.extend(['', '## Items', ''])
-    lines.extend([report_row(row) for row in report['items']] or ['None.'])
-    lines.extend(['', '## Structured data', '', '```json', json.dumps(report, indent=2), '```', ''])
-    return '\n'.join(lines)
+def report_header(report, journal=None, revision=None):
+    lines = ['# Sweep ' + report['mode'] + ' report', '']
+    for key in ('run_id', 'host', 'started_at', 'ended_at', 'scope', 'mode', 'phase', 'interactive'):
+        if key in report or key == 'phase':
+            lines.append(report_fields(report.get(key, 'completed'), key.replace('_', ' ')))
+    if journal is not None:
+        lines.extend(['', f'Sweep journal: {journal} (committed revision {revision}).'])
+    if report.get('note'):
+        lines.extend(['', report['note']])
+    return lines
 
 
-def render_report(report):
-    lines = ['# Sweep report', '', ('Watch-only: every action below is proposed; no action executed.' if report['mode'] == 'watch-only'
-              else 'Act: outcomes and receipts describe executed actions. New this run lists created tickets.'), '',
-             *[report_fields(report[key], key.replace('_', ' ')) for key in ('run_id', 'host', 'started_at', 'ended_at', 'scope', 'mode', 'interactive', 'open_session_checks',
-                                                                         *(('auto_apply',) if report.get('auto_apply') else ()),
-                                                                         *(('batch',) if 'batch' in report else ()))]]
+def human_row(row):
+    # Identity text and the item are already displayed by the primary text field.
+    row = dict(row)
+    if isinstance(row.get('identity'), dict):
+        row['identity'] = {key: value for key, value in row['identity'].items() if key != 'text'}
+    if 'item' in row:
+        row.pop('text', None)
+    return report_row(row)
+
+
+def render_operation_report(report, journal=None, revision=None):
+    lines = report_header(report, journal, revision)
+    for key in ('archive_retention_days', 'applied_note', 'applied_left_in_place'):
+        if report.get(key) is not None:
+            lines.extend(['', report_fields(report[key], key.replace('_', ' '))])
+    if report.get('items'):
+        lines.extend(['', '## Items', '', *[human_row(row) for row in report['items']]])
+    return '\n'.join(lines) + '\n'
+
+
+def render_report(report, journal=None, revision=None):
+    lines = report_header(report, journal, revision)
+    lines.extend(['', ('Watch-only: every action below is proposed; no action executed.'
+                      if report['mode'] == 'watch-only' else
+                      'Act: outcomes and receipts describe executed actions. New this run lists created tickets.')])
+    judged = sum(row.get('outcome') not in ('not offered', 'ambiguous identity') for section in report['directories'].values()
+                 for row in section['filing_outcomes'])
+    sources = {row['path'] for section in report['directories'].values()
+               for key in ('handoffs_archived', 'handoffs_kept', 'open_sessions') for row in section[key]}
+    sources.update(candidate['path'] for candidate in report.get('discovery', {}).get('candidates', []))
+    lines.extend([f'Run judged items: {judged:16d}', f'Run sources: {len(sources):16d}',
+                  f'Run work entries: {len(report.get("work", [])):16d}'])
+    # Counts use a fixed width so pending inventory growth adds no report bytes.
+    for key, value in report.get('batch', {}).items():
+        value = f'{value:16d}' if type(value) is int else report_fields(value)
+        lines.append('Batch ' + key.replace('_', ' ') + ': ' + value)
+    if report.get('auto_apply'):
+        lines.extend(['', report_fields(report['auto_apply'], 'auto apply')])
     if report['nothing_to_do']:
         lines.extend(['', 'Nothing to do.'])
     for directory, section in sorted(report['directories'].items()):
-        lines.extend(['', '## ' + directory])
-        for key, title in (*SECTIONS, *(APPLY_SECTIONS if report.get('auto_apply') else ()),
-                           ('handoff_warnings', 'Handoff lint warnings'), ('filing_outcomes', 'Every filing outcome'),
-                           ('worktrees_kept', 'Worktrees kept'), ('handoffs_kept', 'Handoffs kept'),
-                           *((('unfiled_items', 'Unfiled items'),) if report['mode'] == 'act' else ())):
-            lines.extend(['', '### ' + title])
-            lines.extend([report_row(row) for row in section.get(key, [])] or ['None.'])
+        section = dict(section)
+        kept = list(section['handoffs_kept'])
+        known = {row['path'] for row in (*kept, *section['handoffs_archived'], *section['open_sessions'])}
+        if report.get('phase') == 'planned':
+            for candidate in report.get('discovery', {}).get('candidates', []):
+                if candidate['directory'] == directory and candidate['path'] not in known:
+                    kept.append(dict(path=candidate['path'], outcome='kept', reason='pending completion'))
+                    known.add(candidate['path'])
+        ambiguous = {row.get('source_handoff') for row in section['filing_outcomes']
+                     if row['outcome'] == 'ambiguous identity'}
+        section['handoffs_kept'] = [dict(row, reason=row.get('reason', '') + '; ambiguous identity requires manual judgment')
+                                    if row['path'] in ambiguous else row for row in kept]
+        details, seen = [], set()
+        for key, title in (*(APPLY_SECTIONS if report.get('auto_apply') else ()), *SECTIONS,
+                           ('filing_outcomes', 'Judged filing outcomes'),
+                           ('handoff_warnings', 'Handoff lint warnings'),
+                           ('worktrees_kept', 'Worktrees kept'), ('handoffs_kept', 'Handoffs kept')):
+            rows = []
+            for row in section.get(key, []):
+                if row.get('outcome') in ('not offered', 'ambiguous identity'):
+                    continue
+                identity = (('source', key, row['path']) if key == 'handoffs_kept' else
+                            ('write', row['write_id']) if row.get('write_id') else
+                            ('row', json.dumps(row, sort_keys=True)))
+                if identity not in seen:
+                    seen.add(identity)
+                    rows.append(human_row(row))
+            if rows:
+                details.extend(['', '### ' + title, *rows])
+        if details:
+            lines.extend(['', '## ' + directory, *details])
     persists = [row for row in report.get('work', []) if row['operation'] == 'persist']
     if persists:
-        lines.extend(['', '## Persist for lesson commits', *[report_row(row) for row in persists]])
+        lines.extend(['', '## Persist for lesson commits', *[human_row(row) for row in persists]])
     if report['errors']:
         lines.extend(['', '## Errors; sources left in place', *[report_row(e) for e in report['errors']]])
-    lines.extend(['', '## Structured data', '', '```json', json.dumps(report, indent=2, ensure_ascii=False), '```', ''])
-    return '\n'.join(lines)
+    return '\n'.join(lines) + '\n'
 
 
-def save_operation(path, report):
-    """Atomically replace the durable operation journal after every outcome."""
+def atomic_write(path, text):
+    if path.is_symlink():
+        raise ValueError(str(path) + ' is a symbolic link')
     temporary = path.with_name(path.name + '.' + uuid.uuid4().hex + '.tmp')
     try:
         with temporary.open('x') as handle:
-            handle.write(render_report(report) if report['mode'] == 'act' else
-                         render_operation_report(report))
+            handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
+        if path.is_symlink():
+            raise ValueError(str(path) + ' is a symbolic link')
         temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)
 
 
-def read_report(path):
+def journal_path(path):
+    return path.with_suffix('.journal.json')
+
+
+def read_journal(path):
     if path.is_symlink():
-        raise ValueError('report is a symbolic link')
-    return json.loads(path.read_text().split('```json\n', 1)[1].rsplit('\n```', 1)[0])
+        raise ValueError('journal is a symbolic link: ' + str(path))
+    if not path.exists():
+        old_report = path.with_suffix('').with_suffix('.md')
+        if old_report.is_file() and not old_report.is_symlink():
+            with old_report.open() as handle:
+                if any(line.rstrip() == '```json' for line in handle):
+                    raise ValueError(OLD_FORMAT)
+        raise ValueError('sweep journal is missing: ' + str(path))
+    envelope = json.loads(path.read_text())
+    if not isinstance(envelope, dict) or envelope.get('format') != JOURNAL_FORMAT:
+        raise ValueError('unsupported sweep journal format: ' + str(path))
+    report = envelope.get('payload')
+    if (not isinstance(report, dict) or report.get('mode') not in ('act', 'undo')
+            or report.get('phase') not in ('planned', 'completed')
+            or type(envelope.get('revision')) is not int or envelope['revision'] < 1):
+        raise ValueError('invalid sweep journal state: ' + str(path))
+    associated = Path(envelope['report'])
+    expected = report['run_id'] + ('.undo.md' if report['mode'] == 'undo' else '.md')
+    if (not associated.is_absolute() or associated.name != expected
+            or journal_path(associated) != path or not isinstance(report.get('work'), list)):
+        raise ValueError('inconsistent sweep journal identity or report association: ' + str(path))
+    if not all(isinstance(row, dict) for row in report['work']):
+        raise ValueError('invalid journal work rows')
+    work = {row['write_id']: row for row in report['work']}
+    if len(work) != len(report['work']):
+        raise ValueError('duplicate journal work identities')
+    if report['mode'] == 'act':
+        directories = report.get('directories')
+        if (not isinstance(directories, dict) or not isinstance(report.get('discovery'), dict)
+                or not isinstance(report.get('undo_items'), list)):
+            raise ValueError('invalid act journal state')
+        if report['phase'] == 'completed' and any(row.get('outcome') == 'intent' for row in report['work']):
+            raise ValueError('completed journal contains pending intents')
+        for row in report['work']:
+            if row['run_id'] != report['run_id']:
+                raise ValueError('journal work belongs to another run')
+        for section in directories.values():
+            if not isinstance(section, dict):
+                raise ValueError('invalid journal directory state')
+            for rows in section.values():
+                if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+                    raise ValueError('invalid journal outcome rows')
+                for row in rows:
+                    if row.get('write_id') in work and row != work[row['write_id']]:
+                        raise ValueError('inconsistent shared work state in journal')
+    else:
+        for key in ('items', 'archive_restorations'):
+            if not isinstance(report.get(key), list) or not all(isinstance(row, dict) for row in report[key]):
+                raise ValueError('invalid undo journal state')
+    return envelope
+
+
+def publish_committed(path, report):
+    publish_report(path, report, read_journal(journal_path(path))['revision'])
+
+
+def publish_report(path, report, revision):
+    try:
+        atomic_write(path, (render_report if report['mode'] == 'act' else render_operation_report)(
+            report, journal_path(path), revision))
+    except (OSError, ValueError) as exc:
+        raise DurableSaveError(f'Journal committed at {journal_path(path)}; report publication failed: {exc}') from exc
+
+
+def save_operation(path, report):
+    """Commit complete state and its reservation before publishing the derived report."""
+    if report['mode'] not in ('act', 'undo'):
+        atomic_write(path, render_report(report) if 'directories' in report else render_operation_report(report))
+        return
+    journal = journal_path(path)
+    committed = False
+    try:
+        # Refuse either destination before committing any new state.
+        for target in (path, journal):
+            if target.is_symlink():
+                raise ValueError(str(target) + ' is a symbolic link')
+        revision = read_journal(journal)['revision'] + 1 if journal.exists() else 1
+        if pending_path().exists() or pending_path().is_symlink():
+            reservation = read_reservation()
+            if reservation != dict(run_id=report['run_id'], mode=report['mode'], journal=str(journal)):
+                raise ValueError('journal does not own the store reservation')
+        atomic_write(journal, json.dumps(dict(format=JOURNAL_FORMAT, report=str(path),
+                                             revision=revision, payload=report), indent=2, ensure_ascii=False) + '\n')
+        committed = True
+        reserve(journal, report)
+        publish_report(path, report, revision)
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        status = 'Journal committed at' if committed else 'Journal save failed at'
+        raise DurableSaveError(f'{status} {journal}; no next effect attempted: {exc}') from exc
 
 
 def auto_apply_for(discovery):
@@ -1998,17 +2220,18 @@ def left_in_place(original):
 
 
 def plan_undo(config, run_id):
-    if pending_path().exists():
-        reservation = json.loads(pending_path().read_text())
+    if pending_path().exists() or pending_path().is_symlink():
+        reservation = read_reservation()
         if reservation['run_id'] == run_id and reservation['mode'] == 'undo':
-            path = Path(reservation['report'])
-            return path, read_report(path)
+            path, report = reserved_operation(run_id, 'undo')
+            publish_committed(path, report)
+            return path, report
     require_idle()
-    original = read_report(run_path(config, run_id))
+    original = read_journal(journal_path(run_path(config, run_id)))['payload']
     if original.get('mode') != 'act' or original.get('phase') != 'completed':
         raise ValueError('undo requires a completed act run')
     path = run_path(config, run_id, '.undo.md')
-    report = read_report(path) if path.exists() else dict(
+    report = read_journal(journal_path(path))['payload'] if journal_path(path).exists() else dict(
         mode='undo', run_id=run_id, items=[dict(row, outcome='failed')
             for row in original['undo_items']],
         note='Worktree removal and local branch deletion cannot be reversed. '
@@ -2027,17 +2250,14 @@ def plan_undo(config, run_id):
             else:
                 report['work'].append(dict(row, operation='reverse'))
     save_operation(path, report)
-    reserve(path, report)
     return path, report
 
 
 def complete_undo(config, run_id, results_path):
-    reservation = json.loads(pending_path().read_text())
-    if reservation['run_id'] != run_id or reservation['mode'] != 'undo':
-        raise ValueError('run id does not own the incomplete undo plan')
-    path = Path(reservation['report'])
-    report = read_report(path)
+    path, report = reserved_operation(run_id, 'undo')
     if report.get('phase') == 'completed':
+        publish_committed(path, report)
+        forget_restored(dict(config, report_location=str(path.parent)), report)
         pending_path().unlink()
         return path, report
     if report.get('phase') != 'planned':
@@ -2055,6 +2275,7 @@ def complete_undo(config, run_id, results_path):
     for row in report['items']:
         if row['kind'] != 'handoff' or row['outcome'] != 'failed':
             continue
+        save_operation(path, report)
         try:
             source, target = Path(row['archive']), Path(row['path'])
             if (archive.is_symlink() or source.parent != archive or target.parent != store
@@ -2090,7 +2311,7 @@ def complete_undo(config, run_id, results_path):
         except (OSError, ValueError) as exc:
             row.update(outcome='failed', reason=str(exc))
         save_operation(path, report)
-    forget_restored(config, report)
+    forget_restored(dict(config, report_location=str(path.parent)), report)
     report['phase'] = 'completed'
     save_operation(path, report)
     pending_path().unlink()
@@ -2176,7 +2397,7 @@ def main(argv=None):
                                       lambda report: save_operation(path, report))
                     print(path)
                     return 0
-                output = dict(report=str(path), run_id=report['run_id'], work=report.get('work', []),
+                output = dict(report=str(path), journal=str(journal_path(path)), run_id=report['run_id'], work=report.get('work', []),
                               phase=report['phase'], archive_restorations=report.get('archive_restorations', []))
                 if report.get('applied_left_in_place'):
                     output['applied_left_in_place'] = report['applied_left_in_place']
@@ -2189,6 +2410,18 @@ def main(argv=None):
             raise ValueError('interactive sweep requires open-session inspection evidence, including an empty result')
         with store_lock():
             if args.command == 'run':
+                if pending_path().exists() or pending_path().is_symlink():
+                    reservation = read_reservation()
+                    if reservation['mode'] == 'act':
+                        path, saved = reserved_operation(reservation['run_id'], 'act')
+                        envelope = read_journal(journal_path(path))
+                        expected = render_report(saved, journal_path(path), envelope['revision'])
+                        if (saved['scope'] == args.scope and not path.is_symlink()
+                                and (not path.exists() or path.read_text() != expected)):
+                            publish_committed(path, saved)
+                            print(json.dumps(dict(report=str(path), journal=str(journal_path(path)),
+                                run_id=saved['run_id'], phase=saved['phase'], work=saved['work'])))
+                            return 0
                 require_idle()
             started = datetime.now(timezone.utc)
             checks = open_session_checks(config, evidence)
@@ -2232,21 +2465,20 @@ def main(argv=None):
                 raise ValueError('report location must be outside the handoff store')
             destination.mkdir(parents=True, exist_ok=True)
             path = destination / (report['run_id'] + '.md')
-            with path.open('x') as handle:
-                handle.write(render_report(report))
             if config['mode'] == 'act' and args.decisions is not None:
                 # Written before the plan publishes its reservation, so a failed write leaves no pending run.
                 save_judged(config, record_judged(report, discovery, record, rows))
                 plan_act(report, discovery, ask, config, path,
                          next(step for step in plan if step['id'] == 'persist').get('binding'))
-                print(json.dumps(dict(report=str(path), run_id=report['run_id'], work=report['work'], phase=report['phase'])))
+                print(json.dumps(dict(report=str(path), journal=str(journal_path(path)), run_id=report['run_id'], work=report['work'], phase=report['phase'])))
             else:
+                save_operation(path, report)
                 print(path)
         return 0
     except RuntimeError as exc:
         print(str(exc), file=sys.stderr)
         return 2
-    except (OSError, ValueError, TypeError, KeyError) as exc:
+    except (OSError, ValueError, TypeError, KeyError, DurableSaveError) as exc:
         print('sweep: ' + str(exc), file=sys.stderr)
         return 1
 

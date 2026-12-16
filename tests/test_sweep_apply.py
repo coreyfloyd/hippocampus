@@ -122,7 +122,7 @@ def test_carried_lesson_is_applied_pushed_and_its_handoff_archived(sandbox, tool
     assert row['destination'] == str((checkout / 'rules.md').resolve())
     assert git(checkout, 'log', '-1', '--format=%s') == 'lesson: Add the suite rule'
     assert archived(sandbox, PRODUCER)
-    assert head in Path(payload['report']).read_text().split('```json')[0]
+    assert head in Path(payload['report']).read_text()
 
 
 def test_skipped_lesson_is_dropped_and_the_handoff_archived(sandbox, tool):
@@ -248,7 +248,7 @@ def test_refused_direct_push_reaches_a_pull_request_and_leaves_the_checkout_unto
     assert git(remote, 'rev-parse', row['lesson_branch']) == row['commit'] and 'local_commit' not in row
     assert json.loads(log.read_text().splitlines()[0])['branch'] == row['lesson_branch']
     assert_checkout_untouched(checkout)
-    assert 'https://example.invalid/pull/7' in Path(payload['report']).read_text().split('```json')[0]
+    assert 'https://example.invalid/pull/7' in Path(payload['report']).read_text()
     assert archived(sandbox, PRODUCER)
 
 
@@ -284,7 +284,7 @@ def test_delivery_waits_for_a_confirmed_persist(sandbox, tool, status, error, ex
     # Delivery never ran, so nothing is committed yet.
     assert 'commit' not in row and row['delivery'] == 'carried, not pushed' and expected in row['error']
     assert git(checkout, 'rev-parse', 'HEAD') == git(remote, 'rev-parse', 'main') == pushed and path.exists()
-    assert expected in Path(payload['report']).read_text().split('```json')[0]
+    assert expected in Path(payload['report']).read_text()
     # The lesson is not lost: the next run confirms persist and delivers it once.
     run, _ = finish(sandbox, start(sandbox), agent())
     assert git(remote, 'log', '--format=%s', f'{pushed}..main').splitlines() == ['lesson: Add the suite rule']
@@ -305,7 +305,7 @@ def test_undo_lists_lesson_commits_and_reverts_none(sandbox, tool):
     results = sandbox[0] / 'undo-results.json'
     results.write_text('[]')
     done = json.loads(command(sandbox, 'complete-undo', '--run-id', run['run_id'], '--results', str(results)).stdout)
-    assert commit in Path(done['report']).read_text().split('```json')[0]
+    assert commit in Path(done['report']).read_text()
     assert path.exists() and 'Run the suite first.' in (checkout / 'rules.md').read_text()
     assert git(checkout, 'rev-parse', 'HEAD') == commit == git(remote, 'rev-parse', 'main')
     # The restored handoff never applies its lesson again.
@@ -385,7 +385,7 @@ def test_lesson_a_wrap_applied_is_found_in_any_ledger_and_reported_as_settled(sa
     assert settled['receipt'] == row['outcome']['commit'] and settled['outcome'] == 'already_written'
     damaged, = run['errors']
     assert damaged['path'].endswith(f'session-touched-paths.{ledger}.jsonl') and 'row 1' in damaged['reason']
-    assert 'session-touched-paths' in Path(payload['report']).read_text().split('```json')[0]
+    assert 'session-touched-paths' in Path(payload['report']).read_text()
     assert not section(sandbox, run)['lessons_applied']
     assert '### Already settled' in Path(payload['report']).read_text()
     assert archived(sandbox, 'successor')
@@ -463,7 +463,7 @@ def test_session_named_open_on_the_completing_call_has_nothing_applied(sandbox, 
     assert section(sandbox, run)['open_sessions'][0]['session_id'] == PRODUCER
     kept, = section(sandbox, run)['handoffs_kept']
     assert kept['path'] == str(path)
-    assert 'open' in Path(payload['report']).read_text().split('```json')[0]
+    assert 'open' in Path(payload['report']).read_text()
 
 
 def test_session_named_open_on_the_persist_round_has_its_commit_left_unpushed(sandbox, tool):
@@ -672,7 +672,7 @@ def test_unreadable_auto_apply_input_still_writes_a_watch_report(sandbox, tool, 
     args = decisions(sandbox, [dict(rule='R4', destination='lessons')])
     report = Path(command(sandbox, 'run', '--scope', 'all', *args, '--user-profile', str(profile(sandbox))).stdout.strip())
     run = read_run(report)
-    assert run['errors'][0]['path'] == 'auto-apply' and 'auto-apply' in report.read_text().split('```json')[0]
+    assert run['errors'][0]['path'] == 'auto-apply' and 'auto-apply' in report.read_text()
     assert not section(sandbox, run)['would_apply']
 
 
@@ -883,7 +883,7 @@ def test_watch_only_lists_settled_items_apart_from_what_it_would_apply(sandbox, 
     assert settled['outcome'] == 'already_written' and settled['receipt'] == row['outcome']['commit']
     would, = section(sandbox, run)['would_apply']
     assert would['identity']['text'] == 'A second lesson.'
-    text = report.read_text().split('```json')[0]
+    text = report.read_text()
     assert row['outcome']['commit'] in text.split('### Already settled')[1].split('###')[0]
     assert git(checkout, 'rev-parse', 'HEAD') == row['outcome']['commit']
 

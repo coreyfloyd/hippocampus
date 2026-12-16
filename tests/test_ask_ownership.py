@@ -164,12 +164,12 @@ def test_slim_new_retry_and_closed_asks_are_owned_and_receipted(tmp_path, monkey
 def test_reserved_sweep_without_binding_keeps_report_and_reservation(tmp_path, monkeypatch):
     engine = load('sweep')
     reservation = tmp_path / 'reservation.json'
-    reservation.write_text(json.dumps({'run_id': 'fixture', 'mode': 'act', 'report': str(tmp_path / 'report.md')}))
+    reservation.write_text(json.dumps({'run_id': 'fixture', 'mode': 'act', 'journal': str(tmp_path / 'report.journal.json')}))
     report = {'phase': 'planned', 'run_id': 'fixture', 'work': [], 'directories': {}}
     before = copy.deepcopy(report)
     before_bytes = reservation.read_bytes()
     monkeypatch.setattr(engine, 'pending_path', lambda: reservation)
-    monkeypatch.setattr(engine, 'read_report', lambda path: report)
+    monkeypatch.setattr(engine, 'reserved_operation', lambda run_id, mode: (tmp_path / 'report.md', report))
     with pytest.raises(ValueError, match='ask_binding'):
         engine.complete_act({}, 'fixture', tmp_path / 'absent-results.json')
     assert report == before
@@ -219,13 +219,13 @@ def test_unproven_stored_filed_ask_remains_recoverable():
 def test_resumed_sweep_rechecks_prior_success_owner_proof(tmp_path, monkeypatch):
     engine = load('sweep')
     reservation = tmp_path / 'reservation.json'
-    reservation.write_text(json.dumps({'run_id': 'fixture', 'mode': 'act', 'report': str(tmp_path / 'report.md')}))
+    reservation.write_text(json.dumps({'run_id': 'fixture', 'mode': 'act', 'journal': str(tmp_path / 'report.journal.json')}))
     report = {'phase': 'planned', 'run_id': 'fixture', 'ask_binding': BINDING,
               'directories': {}, 'discovery': {},
               'work': [{'write_id': 'fixture', 'operation': 'ask', 'outcome': 'written', 'ask': {'text': 'Retained ask'}, 'receipt': 'opaque'}]}
     before = copy.deepcopy(report)
     monkeypatch.setattr(engine, 'pending_path', lambda: reservation)
-    monkeypatch.setattr(engine, 'read_report', lambda path: copy.deepcopy(report))
+    monkeypatch.setattr(engine, 'reserved_operation', lambda run_id, mode: (tmp_path / 'report.md', copy.deepcopy(report)))
     monkeypatch.setattr(engine, 'read_open_sessions', lambda path: {})
     def reject_unvalidated_success(*args):
         raise AssertionError('An ask with unproven ownership reached post-filing checks')

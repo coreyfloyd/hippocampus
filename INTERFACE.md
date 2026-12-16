@@ -1052,6 +1052,34 @@ commands need no executable adapter or JSON stdin/stdout protocol.
 `$XDG_CONFIG_HOME/hippocampus/checklist-profile.md` (default `~/.config/hippocampus/checklist-profile.md`).
 Only the user profile supplies bindings.
 
+### Report and sweep journal
+
+Act and undo JSON expose separate `report` and `journal` paths. Act writes
+`<run-id>.md` and `<run-id>.journal.json`; undo writes `<run-id>.undo.md` and
+`<run-id>.undo.journal.json`. The journal envelope has `format`, `report`,
+`revision` and `payload`; format is `hippocampus-sweep-journal-v1` and payload
+is the complete operation state. Reports show judged outcomes once, counts,
+receipts, errors, retained-source reasons and their committed journal revision;
+they omit unoffered rows, empty sections and embedded machine data. Watch-only
+and retention have reports only, with no journal or recovery reader.
+
+Every save commits the journal atomically before publishing the report. After
+commit, a report failure exits nonzero before another effect, names the journal
+and retains or publishes the reservation. Retry the same command to publish the
+committed report and resume; even completed state retains its reservation until
+publication succeeds. Completion follows the reserved journal despite a changed
+report location or missing/stale report. Invalid, missing, symlinked or mismatched
+journals refuse without source changes or clearing the reservation; either
+artifact being a symlink refuses publication. No cross-file transaction or
+arbitrary older-copy rollback detection is promised.
+
+The new CLI refuses old embedded-Markdown state without changing its artifacts.
+Finish old reservations using the matching previous package before upgrade;
+never discard intents/reservations. See [previous-format recovery](docs/sweep.md#previous-format-recovery)
+for old completion and completed-run undo, including the original report location.
+The old CLI handles a new reservation as a missing `report` key and exits nonzero;
+concurrent mixed-version writers are unsupported.
+
 ### Plan, perform, complete
 
 ```bash
@@ -1060,7 +1088,7 @@ python3 scripts/lib/sweep.py complete --run-id <run-id> --results /example/resul
 ```
 
 Act `run` validates the agent's decisions, journals every planned write with
-outcome `intent`, and returns JSON containing `run_id`, `report`, `phase` and
+outcome `intent`, and returns JSON containing `run_id`, `report`, `journal`, `phase` and
 `work`. No archive or worktree removal happens at this step. Each work entry
 contains a stable `write_id`, `operation`, unchanged `identity`, producing
 `session_id`, `directory`, `source_handoff`, `text`, `rule` and `destination`.
@@ -1143,7 +1171,7 @@ receipts remain nonempty strings.
 
 A missing result is `uncertain`. Missing or malformed acknowledgements and
 lost replies must never be reported as failed. The engine flushes each result
-into the report before post-filing work. Failed and uncertain items keep their
+into the sweep journal before post-filing work. Failed and uncertain items keep their
 handoffs. Results cannot overwrite already recorded outcomes. A later run
 resolves uncertain writes through identity lookup. `already_written` does not
 count as new this run and does not belong to this run's undo journal.
@@ -1240,12 +1268,12 @@ slot reversal under the receipt. These obligations name no record service.
 
 Each command acquires the exclusive nonblocking lock on the handoff store's
 directory inode (or nearest existing ancestor). Before an act plan returns,
-it also saves a store-scoped reservation report pointer beside the store,
+it also saves a store-scoped reservation journal pointer beside the store,
 `.<store-name>.sweep-pending.json`. This survives the command exiting and a
 change of configured report location. A later `run`, undo or retention exits
 with `already running` until the reserved run completes; `inspect` remains
 read-only. `complete` follows that pointer and accepts only its owning run id.
-After recording all results and finalizing the run it releases the reservation.
+After recording all results, finalizing the run and publishing its report it releases the reservation. The reservation keys are exactly `run_id`, `mode`, `journal`.
 To recover an interrupted plan, complete that run with known receipts and
 `uncertain` for unknown writes. Do not discard its reservation or intents.
 
@@ -1291,7 +1319,7 @@ Undo also reserves the store between plan and completion; repeating a pending
 undo returns that same work list. Completion flushes results and exclusively
 restores archive snapshots, never
 overwriting a newer handoff or a changed archive. The undo report is
-`<run-id>.undo.md`; rerunning undo retries only failed items. Reversals use
+`<run-id>.undo.md` and its sweep journal is `<run-id>.undo.journal.json`; rerunning undo retries only failed items. Reversals use
 the original run id and receipt so an already completed reversal can be
 acknowledged after a lost reply. Worktree removal and local branch deletion
 cannot be undone. Asks and their activity history remain delivered. Lessons and captures

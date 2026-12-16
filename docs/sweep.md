@@ -1,6 +1,6 @@
 # Sweep command
 
-Sweep finds abandoned sessions and writes one sweep report. Invoke
+Sweep finds abandoned sessions and writes a concise sweep report. Act and undo also keep a complete sweep journal for recovery. Invoke
 `/hippocampus:sweep <directory-or-all>` in Claude Code, or ask Codex to use the
 `sweep` skill with that scope. Both use the same skill and standard-library
 command. A directory includes every handoff for its repository, across sibling
@@ -149,7 +149,7 @@ Unattended runs never request input. With no configured checks, interactive runs
 --open-sessions /example/open.json` on both commands. This evidence object has
 `session_ids` (an array) and `method` (a description of the read-only inspection).
 With configured checks, `--interactive` uses their results and agent evidence
-is optional. An empty result is explicit. The report records that evidence and lists open
+is optional. An empty result is explicit. The journal keeps that evidence; the report lists open
 sessions with their idle time. The skill presents the choices `wrap it`,
 `leave it`, `close it` directly for open idle sessions. This command neither
 waits for those choices nor acts on them. An open or recently active session
@@ -169,7 +169,7 @@ is absent it locks the nearest existing ancestor conservatively. A concurrent
 sweep over the same store exits 2 with `already running` and writes nothing.
 Other command/configuration failures exit 1. Successful inspect/run exits 0;
 a watch-only run prints its report path. An act plan or completion prints JSON
-with its report path, run id, phase and work list. Source parse failures appear inside
+with separate `report` and `journal` paths, run id, phase and work list. Source parse failures appear inside
 the report, so they do not prevent reporting the remaining sources. An item's
 planning or validation failure also stays in the report: its outcome is `failed`,
 with the source item, unchanged identity, chosen rule/destination and error. Its
@@ -212,7 +212,7 @@ slot while its target file's content matches the hash recorded with the proposal
 stays `carried` with `protected_proposal: true`, and its recorded ask is raised again
 until delivered. Once the target changes, the lesson is assessed again.
 
-Every report from `run` has a `batch` object: `batch_size`, `items_offered`,
+Every run report displays batch counts; the act journal keeps the `batch` object: `batch_size`, `items_offered`,
 `items_judged_earlier`, `items_left` (items still to judge: not offered,
 offered and left undecided, or offered again; judged items held by the new-ticket
 limit or the apply limit are not counted, as later runs file them without judgment), `apply_limit`, `apply_limit_reached`,
@@ -220,25 +220,56 @@ limit or the apply limit are not counted, as later runs file them without judgme
 
 ## Sweep report
 
-Each run writes exactly one new Markdown file named by its run id, containing
-text and an embedded JSON object for structured consumers. Parse the sole
-`json` fence to read that same run. The object includes run id, host, start and
-end times, scope, mode, open-session inspection results, parse errors, and
-`directories`. Every directory has these arrays in order:
+Every run writes a concise Markdown report: `<run-id>.md` for run,
+`<run-id>.undo.md` for undo, or `<uuid>.retention.md` for retention, under
+`report_location` outside the handoff store. It shows identity, phase, batch
+counts, judged actions with receipts, errors and one reason per retained source.
+An item appears once even when several recovery views share it. Empty sections,
+unoffered item rows, full pending inventories and embedded machine data are omitted.
+The number and text size of unoffered items do not add detail rows; numeric counts
+use fixed-width fields. Report size still grows with judged work and kept sources.
 
-1. `asks_raised`: proposed asks, source session/directory/ticket and choices.
-2. `open_sessions`: sessions protected by evidence, with idle seconds.
-3. `new_tickets`: proposed new tickets, recommended priority and reason.
-4. `comments_added`: proposed ticket comments.
-5. `documents_changed`: proposed document edits.
-6. `items_dropped`: proposed drops with the deciding rule and reason.
-7. `worktrees_removed`: proposed worktree removals with branch, commit and checks.
-8. `handoffs_archived`: proposed archives with source and destination.
+Act and undo also write `<run-id>.journal.json` and
+`<run-id>.undo.journal.json` respectively. These are the authoritative sweep
+journals. Each JSON envelope contains `format: "hippocampus-sweep-journal-v1"`,
+`report` (the associated absolute Markdown path), `revision` (a positive committed
+revision) and `payload` (the entire existing operation state). Read the JSON
+journal directly; never parse Markdown for recovery. The report names its journal
+and revision. It can be stale or missing without losing recovery state.
 
-`filing_outcomes` includes every item, including lessons/knowledge, pending
-judgments, ambiguous identities, failed items, read failures and unbound
-destinations. `worktrees_kept` and `handoffs_kept` explain retention. Every decided
-item names its rule.
+The act payload keeps `run_id`, mode, phase, host, times, scope, checks, errors,
+`batch`, full discovery including unoffered candidates, directory outcome views,
+work and undo records. Its directory arrays retain every detailed filing outcome,
+including pending, ambiguous, failed, read-failed and unbound items, plus original
+identities, commands, bindings, attempts and receipts. Repeated recovery views
+remain intact and shared work rows are rehydrated by write identity on completion.
+Undo preserves original receipts and reversal commands. The journal is not
+compacted or bounded by this change; it still incurs full-state rewrite costs.
+
+Watch-only and retention write only the human report, with no journal, embedded
+payload or reservation. Nothing reads these reports for completion or undo; a
+watch-only run no longer leaves its full proposal inventory on disk.
+
+At every durable save the journal is atomically replaced before the report is
+published, reusing the existing exclusive temporary write, flush, fsync and replace
+sequence. This is not a cross-file transaction or a new power-loss guarantee.
+The store reservation contains exactly `run_id`, `mode`, `journal`; it follows the
+journal across configured report-location changes. Completion and undo validate
+that journal's format, identity and observed shared state before effects. Missing,
+corrupt, symlinked or inconsistent journals fail without clearing the reservation
+or changing sources. Existing journal/report symlinks are refused before publication.
+
+A journal or report save failure exits nonzero before the next effect. After a
+journal commit, a report failure names that committed journal and keeps or publishes
+the reservation, at planning, each pre-removal/archive/restore save and completion
+end. Re-run the same command: a plan retry republishes a missing or stale report
+and returns the reserved work without replanning; completion retries refresh the
+report before releasing a completed reservation, without repeating confirmed
+writes. Otherwise complete the reserved run with known receipts and `uncertain`
+for unknown act writes. Do not discard reservations or intents. Restoring an
+arbitrary older same-run journal copy is not authenticated rollback: no external
+revision authority detects every manually substituted old copy.
+
 `dry run` means a proposal; nothing has been filed, dropped, archived, or
 removed. An uncommitted-files ask names the session, directory and files and
 always keeps its handoff. Proposed archives require every item to be fileable
@@ -395,15 +426,15 @@ the agent performs the new `intent` entries and
 completes the same run again. `phase: "completed"` ends the run.
 
 Every command takes the store lock. Between act planning and completion a
-durable report pointer beside the store (`.<store-name>.sweep-pending.json`)
+durable journal pointer beside the store (`.<store-name>.sweep-pending.json`)
 reserves that entire store. Later runs, undo and retention exit `already running`
 even if report configuration changes. Inspect remains available. Recover by
 completing the reserved run with known results and uncertain for unknowns; do
 not delete its intents or reservation. The reservation is released only after
-finalization. This prevents a second run from filing the same planned item or
+finalization and successful report publication. This prevents a second run from filing the same planned item or
 archiving it before the first run's results arrive.
 
-`new_tickets` is **new this run**, with priority and reason; `comments_added`
+In the act journal, `new_tickets` is **new this run**, with priority and reason; `comments_added`
 names matching tickets; `unfiled_items` names retained work and errors. The
 default new-ticket limit is 10 across the entire run. Each planned creation
 reserves capacity, conservatively including failures, unknown results and
@@ -459,7 +490,7 @@ These commands need no scope. Undo is planned separately from completion:
 python3 scripts/lib/sweep.py complete-undo --run-id <act-run-id> --results /example/reversals.json
 ```
 
-Undo reads the completed act report and journals a reversal work list plus
+Undo reads the completed act journal and journals a reversal work list plus
 archive restorations. Planning performs no reversal or restore. Confirmed record
 and slot writes belonging to this run are included; preexisting identities,
 failed/uncertain writes and asks are excluded. The agent uses the original
@@ -481,7 +512,7 @@ The agent supplies `write_id` and `status` (`reversed`, `conflict`, `failed`)
 plus a reason/error when needed. Missing results are failed. Completion flushes
 each result and restores archives under the conflict rules. Both commands
 acquire the handoff-store lock. Undo also reserves the store between steps,
-using the same durable report pointer as act; repeating an incomplete undo
+using the same durable journal pointer as act; repeating an incomplete undo
 returns its original work list. Retention remains separate and never runs
 implicitly during any sweep or undo operation.
 
@@ -491,14 +522,14 @@ branch deletion cannot be reversed by undo; their commits remain in the pushed
 trunk. Undo does not re-create those worktrees. It does not change ask activity
 records, delivered asks, remote branches, or unrelated record writes.
 
-Undo writes `<run-id>.undo.md` beside the original report. Its structured `items`
+Undo writes `<run-id>.undo.md` and `<run-id>.undo.journal.json` beside the original report. The journal payload's `items`
 list gives each record write and archive the outcome `reversed`, `conflict`, or
 `failed` and a reason when needed. Each outcome is flushed atomically; retries
 use the same reversal key (run id and receipt), so the binding must acknowledge
 `reversed` for an already completed reversal even after a lost response.
 Running undo again retries only failed items. Conflicts and successful reversals
 are retained without another attempt. A missing archived file, including one
-removed by retention, is reported as failed. Original act reports are retained.
+removed by retention, is reported as failed. Original act reports and journals are retained.
 
 Retention defaults to off: `archive_retention_days: null` deletes nothing.
 When configured, only regular `*.json` files directly in the resolved handoff
@@ -517,3 +548,45 @@ handoffs; it never deletes reports or changes record destinations.
 
 To drain an old backlog of carried items, use the separate
 [catch-up pass](filing-catchup.md); enabling periodic filing does not require it.
+
+## Previous-format recovery
+
+This release refuses old embedded-Markdown recovery state for completion and
+undo, exits nonzero with a link to these instructions, and preserves old reports,
+reservations and intents. There is no compatibility reader, alias or automatic
+conversion. A report alone cannot recover a new-format operation. Old CLIs refuse
+the new reservation with their handled missing-`report` error; that refusal is not
+support for cross-version concurrent writers.
+
+Before the new writer uses a store, finish every old pending act or undo run with
+the matching old package. Keep that package and all artifacts. Use its original
+configuration and handoff store, and set `sweep.report_location` to the original
+report directory. Read its old report with that package, recover actual receipts
+from destinations, then run:
+
+```bash
+python3 <matching-old-package>/scripts/lib/sweep.py complete --run-id <run-id> --results <act-results.json>
+python3 <matching-old-package>/scripts/lib/sweep.py complete-undo --run-id <run-id> --results <undo-results.json>
+```
+
+Use the command matching the reservation's mode. Unknown act writes are
+`uncertain`, never permission to repeat them; missing undo reversal results are
+`failed`, never success. Continue any later results rounds with that same package
+until it releases its reservation. Never delete a reservation or intents to
+unblock an upgrade or switch versions against an unfinished shared store.
+
+For an old completed run, use a matching old package and a store with no pending
+new-format operation. Its `sweep.report_location` must point to the directory
+holding the original `<run-id>.md` and any `<run-id>.undo.md`, because that package
+resolves completed-run undo there. Only on an explicit user request:
+
+```bash
+python3 <matching-old-package>/scripts/lib/sweep.py undo --run-id <run-id> --user-started
+python3 <matching-old-package>/scripts/lib/sweep.py complete-undo --run-id <run-id> --results <undo-results.json>
+```
+
+Keep original receipts and reversal commands; occupied paths and changed archives
+remain conflicts. Retention deletes eligible archive handoffs only, never reports
+or journals. A new-format reserved run needs its matching new package and journal;
+reverting the package alone does not convert state. Do not test recovery commands
+against live data.

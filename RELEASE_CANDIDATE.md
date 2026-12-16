@@ -6,6 +6,8 @@ Add reusable installation and repository instruction composition, and package th
 
 ## Included
 
+- Sweep reports are concise derived Markdown. Act and undo preserve full recovery state in separate JSON sweep journals; watch-only and retention write only their report.
+
 - Configured installation composition: explicit source selections and Claude Code/Codex targets, user-text preservation, legacy ownership checks, source-artifact publication and transactional rollback. Installation paths, source choices and reporting integration belong to the caller. See [the composition contract](docs/installation-composition.md).
 - Repository project instruction composition: generate the project section from CLAUDE.md, preserve the committed rules block and following text, refuse incomplete markers and oversized output, and support a read-only drift check.
 - Memory follow-ups: retirement requires a rules destination or a file containing the lesson; the default rules source is a lesson destination; retirement ordering uses content and written time; disabled memory remains available for lookup; memory filename titles are bounded. These changes shipped together through PR504.
@@ -17,7 +19,7 @@ Add reusable installation and repository instruction composition, and package th
 
 ## Migration
 
-Existing installations and profile formats need no migration. Installers opting into the new composition modules must supply their own configuration. Existing rules-composer entry points remain available.
+Existing installation and profile formats are unchanged. Sweep completion and undo now refuse old embedded-Markdown state: preserve artifacts and finish pending old runs with the matching previous package and valid results before the new writer uses that store. Never discard a reservation or intents to unblock upgrade. For old completed-run undo, configure the old package with the original report location. See [previous-format recovery](docs/sweep.md#previous-format-recovery). No compatibility reader, aliases, automatic conversion or concurrent mixed-version writers are supported. Installers opting into the new composition modules must supply their own configuration. Existing rules-composer entry points remain available.
 
 ## Compatibility and operational boundaries
 

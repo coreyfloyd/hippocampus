@@ -293,8 +293,12 @@ An interactive session idle for longer than the configured threshold that no ope
 _Avoid_: dead session, stale session
 
 **Sweep report**:
-The file one sweep run writes, grouped by directory: the asks it raised, the items it filed and where, the items it dropped and why, the sessions still open, the worktrees it removed, and, with the auto-apply setting on, the lessons and knowledge it applied or would apply and the commits it could not push. It gives status and asks for nothing; the asks themselves go through the ask binding.
+The concise human-readable view of a sweep run: identity, progress, judged actions and receipts, errors and retained-source reasons. Act and undo reports identify their authoritative sweep journal and its committed revision; the report is never a recovery input. Watch-only and retention write only this report. It gives status and asks for nothing; asks go through the ask binding.
 _Avoid_: digest, summary
+
+**Sweep journal**:
+The complete authoritative JSON recovery state of one act or undo sweep run, including discovery, intents, results, receipts and undo records. It is committed atomically before its derived sweep report. Scoped to sweep, distinct from the slim-harness edit journal; watch-only and retention have no sweep journal.
+_Avoid_: recovery report, embedded state
 
 ## Touched repository
 

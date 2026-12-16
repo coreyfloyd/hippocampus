@@ -117,7 +117,7 @@ def test_watch_only_reports_the_batch_and_records_nothing(sandbox):
     path = Path(command(sandbox, 'run', '--scope', 'all', *args).stdout.strip())
     run = read_run(path)
     assert run['batch']['items_left'] == 1
-    assert 'batch' in path.read_text().split('```json')[0]
+    assert 'batch' in path.read_text()
     assert [row['identity']['text'] for _, row in offered(inspect(sandbox))] == ['older']
 
 
