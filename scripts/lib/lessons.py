@@ -591,7 +591,8 @@ def apply(handoff: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], module:
     """Apply, drop or fail each assessed lesson; return the payload without settled items.
 
     `rows` index the filing pass's list: open loops, then unrecorded session items.
-    Lessons with no row stay carried. A lesson already applied is never applied again.
+    Lessons with no row stay carried. A lesson already applied is never applied again. Rows whose
+    items share one session item identity are one lesson: the first row by index decides for every copy.
     A new-skill lesson is never applied: a row recommending `apply` makes it `asked`, carried with
     its choices, until the user answers; a delivered ask is not raised again. A row's `answer` is the
     user's answer to that ask, one of its choices: `create the skill` records the yes in the ledger,
@@ -671,11 +672,19 @@ def apply(handoff: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], module:
     creators: list[int] = []
     waiting: list[int] = []
     handed: set[tuple[str, ...]] = set()
+    # Rows whose items share one session item identity are one lesson: the first row by index
+    # decides, and its copies take its outcome, so it is written and committed once (hippocampus#165).
+    first: dict[tuple[str, ...], int] = {}
+    copies: dict[int, int] = {}
     for row in sorted(rows, key=lambda row: row["index"]):
         item = items[row["index"]]
         identity = module.session_item_identity(item)
         if identity is None:
             raise ValueError(f"lessons: item {row['index']} has no session item identity")
+        if identity in first:
+            copies[row["index"]] = first[identity]
+            continue
+        first[identity] = row["index"]
         prior = known.get(identity)
         if prior and prior["status"] == "dropped":
             dropped.append(item)
@@ -767,6 +776,13 @@ def apply(handoff: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], module:
                     removed.append(item)
                 continue
         _record(module, session_id, outcome)
+    for index, source in copies.items():
+        if items[source] in removed:
+            removed.append(items[index])
+        if items[source] in dropped:
+            dropped.append(items[index])
+        if source in annotated:
+            annotated[index] = annotated[source]
     result = copy.deepcopy(dict(handoff))
     if "resume" in result and "open_loops" in result["resume"]:
         result["resume"]["open_loops"] = [annotated.get(index, item) for index, item in enumerate(loops)
