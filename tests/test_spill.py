@@ -56,6 +56,74 @@ def test_each_writer_spills(tmp_path, writer):
     assert data['spilled_count'] == 3
 
 
+@pytest.mark.parametrize('provider', ['claude', 'codex'])
+@pytest.mark.parametrize('writer', ['wrap', 'durable'])
+def test_wrap_validation_accepts_ledger_retained_spilled_items(tmp_path, monkeypatch, provider, writer):
+    from test_durable_checkpoint import invoke
+    configure(tmp_path)
+    monkeypatch.setenv('HIPPOCAMPUS_CONFIG', str(tmp_path / 'config.json'))
+    source = items('fixture')
+    rows = [dict(index=i, rule='R4', status='declined', reason='Keep for later') for i in range(7)]
+    if writer == 'durable':
+        result = invoke(tmp_path, provider, items=source, rows=rows,
+                        profile=lambda _: {'name': 'fixture'})
+        assert result.returncode == 1, result.stderr  # Durable filing still reports the unfiled items.
+        assert json.loads((tmp_path / 'report.json').read_text())['errors'] == []
+        path = tmp_path / 'handoff.json'
+    else:
+        configure(tmp_path, 'report')
+        checkpoint(tmp_path, 'fixture', provider, items=source)
+        filing = tmp_path / 'filing.json'
+        filing.write_text(json.dumps(rows))
+        result = command(tmp_path, 'fixture', 'scripts/lib/checklist.py', 'file',
+                         '--handoff', tmp_path / 'fixture.json', '--filing', filing, tool=provider)
+        assert result.returncode == 0, result.stderr
+        payload = json.loads(result.stdout)
+        configure(tmp_path)
+        result = command(tmp_path, 'fixture', 'scripts/lib/handoff.py', 'checkpoint',
+                         '--cwd', tmp_path, '--session-id', 'fixture', '--trigger', 'wrap',
+                         payload=payload, tool=provider)
+        assert result.returncode == 0, result.stderr
+        path = tmp_path / 'fixture.json'
+    data = json.loads(path.read_text())
+    assert len(data['resume']['open_loops']) == 4 and data['spilled_count'] == 3
+    checked = command(tmp_path, 'fixture', 'scripts/lib/checklist.py', 'wrap-check',
+                      '--written-handoff', path, tool=provider)
+    assert checked.returncode == 0, checked.stderr
+    # The count alone must not excuse a lost copy or a different copy of an identity.
+    written = data['resume']['open_loops']
+    spilled = next(loop for loop in source if loop not in written)
+    row = next(row for row in data['filing']['items'] if row['item'] == spilled)
+    row['item'] = dict(spilled, disposition='Different disposition')
+    path.write_text(json.dumps(data))
+    checked = command(tmp_path, 'fixture', 'scripts/lib/checklist.py', 'wrap-check',
+                      '--written-handoff', path, tool=provider)
+    assert checked.returncode == 1 and 'retained item missing from handoff' in checked.stderr
+    row['item'] = spilled
+    path.write_text(json.dumps(data))
+    (tmp_path / 'ledger/session-touched-paths.fixture.jsonl').unlink()
+    checked = command(tmp_path, 'fixture', 'scripts/lib/checklist.py', 'wrap-check',
+                      '--written-handoff', path, tool=provider)
+    assert checked.returncode == 1 and 'retained item missing from handoff' in checked.stderr
+
+
+@pytest.mark.parametrize('status', ['pending', 'failed', 'read failed', 'uncertain'])
+def test_spill_preserves_real_filing_failures(tmp_path, monkeypatch, status):
+    from test_durable_checkpoint import invoke, owned_ask_profile
+    configure(tmp_path)
+    monkeypatch.setenv('HIPPOCAMPUS_CONFIG', str(tmp_path / 'config.json'))
+    source = [dict(loop, type='commitment', choices=['approve', 'defer']) for loop in items('fixture')]
+    rows = [dict(index=i, rule='R3', status=status, error='Not ready') for i in range(7)]
+    result = invoke(tmp_path, 'codex', items=source, rows=rows, profile=owned_ask_profile)
+    assert result.returncode == 1, result.stderr
+    checked = command(tmp_path, 'fixture', 'scripts/lib/checklist.py', 'wrap-check',
+                      '--written-handoff', tmp_path / 'handoff.json',
+                      '--user-profile', tmp_path / 'profile.json')
+    assert checked.returncode == 1
+    assert 'retained item missing from handoff' not in checked.stderr
+    assert ('read failed: Not ready' if status == 'read failed' else 'still carried with bound ask') in checked.stderr
+
+
 def test_pickup_preserves_every_identity_and_own_items_take_priority(tmp_path):
     configure(tmp_path)
     checkpoint(tmp_path, 'A', 'codex', items=items(count=5))
