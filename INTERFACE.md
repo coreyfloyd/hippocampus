@@ -771,6 +771,11 @@ write, lookup returns either `{"status":"not_found"}` or
 `{"status":"found","receipt":{"identity":<same identity>,"destination":"durable location"}}`.
 A write returns `{"status":"saved","receipt":<same receipt shape>}`.
 
+Ticket requests validate `item.anchor` before invoking the binding: an object,
+omission or null is supported; any other shape produces a structured failure
+and preserves the item and producing identity without lookup or write. An explicit
+destination does not bypass this check. String anchors are not parsed.
+
 Sweep undo uses `reverse` with `kind`, the original `identity` and `receipt`,
 the original `run_id`, and `write_operation`. It returns exactly
 `{"status":"reversed"}`, or `{"status":"conflict","reason":"..."}` when

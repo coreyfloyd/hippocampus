@@ -68,6 +68,49 @@ def item(text='change', **extra):
                 produced_at='2026-11-03T12:00:00Z', **extra)
 
 
+@pytest.mark.parametrize('anchor', ['example/project#7', [], 7, False])
+@pytest.mark.parametrize('destination', [None, 'tickets:chosen'])
+def test_ticket_anchor_rejected_before_any_binding_call(tmp_path, anchor, destination):
+    source = item(anchor=anchor)
+    filing = row(**({'destination': destination} if destination else {}))
+    result = record_write.execute(store(tmp_path), 'tickets', source, filing)
+    assert result['status'] == 'failed'
+    assert 'anchor must be an object' in result['error']
+    assert 'Traceback' not in str(result)
+    assert requests(tmp_path) == []
+    assert source == item(anchor=anchor)
+    assert filing == row(**({'destination': destination} if destination else {}))
+
+
+@pytest.mark.parametrize('anchor_fields', [{}, {'anchor': None}, {'anchor': {}},
+                                        {'anchor': {'ticket': 'example/project#7'}},
+                                        {'ticket': 'example/project#7'}])
+@pytest.mark.parametrize('destination', [None, 'tickets:chosen'])
+def test_supported_ticket_requests_lookup_and_reuse_receipts(tmp_path, anchor_fields, destination):
+    source = item(**anchor_fields)
+    filing = row(**({'destination': destination} if destination else {}))
+    binding = store(tmp_path)
+    first = record_write.execute(binding, 'tickets', source, filing)
+    assert first['status'] == 'filed'
+    assert first['receipt']['identity'] == record_write.identity(source)
+    retry = record_write.execute(binding, 'tickets', source, filing)
+    assert retry['receipt'] == first['receipt']
+    calls = requests(tmp_path)
+    assert [call['operation'] for call in calls] == ['lookup', 'write', 'lookup']
+    assert all(call['item'] == source and call['filing'] == filing for call in calls)
+
+
+@pytest.mark.parametrize('missing', ['session_id', 'produced_at', 'context'])
+def test_ticket_anchor_validation_does_not_supply_missing_identity(tmp_path, missing):
+    source = item(anchor={'ticket': 'example/project#7'})
+    del source[missing]
+    result = record_write.execute(store(tmp_path), 'tickets', source, row())
+    assert result['status'] == 'failed'
+    assert 'identity requires' in result['error']
+    assert missing not in source
+    assert requests(tmp_path) == []
+
+
 def payload(items):
     return {'subject': {'session_id': 'successor'}, 'resume': {'headline': 'Session items reconciled', 'session_summary': 'Reconciled the session items with the record stores.', 'open_loops': items}}
 

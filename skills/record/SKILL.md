@@ -26,6 +26,12 @@ scheduled_jobs when bound, otherwise tickets. Unapproved user decisions go to as
 R1 and R6 still drop with a reason; knowledge and lessons keep their native steps.
 Read-dependent rules require a successful record read before any write.
 Do not invent a successful read when the binding is unavailable.
+An R2 pending row remains eligible for a ticket write; a retention reason does
+not suppress lookup or writing. In a durable checkpoint, retain an item with
+`{"index": N, "status": "pending", "reason": "..."}` and no rule instead.
+Ticket requests accept an object anchor, an omitted anchor, or null. A non-object
+anchor fails before lookup, even with an explicit destination; keep the original
+item and identity rather than parsing a string anchor.
 
 ```bash
 python3 <package>/scripts/lib/checklist.py record --user-profile <profile> \

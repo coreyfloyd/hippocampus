@@ -108,6 +108,8 @@ def check_request(kind: str, item: Mapping[str, Any], row: Mapping[str, Any]) ->
     if kind == 'asks':
         # An ask carries a copy of the item it asks the user about; no item rule applies to it.
         return
+    if kind == 'tickets':
+        ticket_anchor(item)
     if kind == 'documents' and item.get('type') == 'decision':
         raise Rejected(DOCUMENTS_REFUSAL)
     if kind != 'decisions' and user_decision(item):
