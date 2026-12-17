@@ -1122,9 +1122,20 @@ position. A successor keeps the original identity. Per-operation fields are:
 | `ask` | ask binding, or direct presentation for interactive open sessions | `ticket` (possibly null), `choices`; open sessions also carry `activity_at` |
 
 R1/R2 reads use the profile's `record_read`; R5 uses its `open_ticket_search`
-request before choosing a new ticket. One match becomes R2 and its
-`destination` names that match; several become R3 with choices listing the
-candidates. The engine treats `read_status: "ok"` as agent evidence, without
+request before choosing a new ticket. One relevant open match becomes R2 and its
+`destination` explicitly names that selected ticket. This also applies to a
+carried ticket selected after a status read covering all requested references.
+Use the selected row's reference or link accepted by the configured tickets
+record write, including opaque references and cross-repository targets; preserve
+item text, producing identity and source context. Closed, not-found, unrelated
+or unknown tickets do not justify R2. Several plausible matches become R3 with
+choices listing the candidates; unresolved relevance requires an ask, not a
+guessed target. A nonempty unrelated search does not permit creation. Missing,
+blank or unusable R2 destinations fail that item and retain its source, without
+a creation fallback or blocking independent valid rows. The target travels
+through the intent and identity lookup to the comment request and receipt;
+a retry reuses the saved destination and receipt without adding a comment.
+The engine treats `read_status: "ok"` as agent evidence, without
 performing a read or search. Missing, failed, unsupported or malformed reads
 remain `read failed`, never absence. Information-only R1 needs no read.
 

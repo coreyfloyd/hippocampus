@@ -142,6 +142,18 @@ reported. R1/R2/R5 reads must succeed; failed or unsupported reads remain
 `read failed`, never evidence that no ticket exists. Missing decisions stay
 `pending judgment`. Stale and unknown decisions fail explicitly, as do multiple
 decisions for an identity that occurs only once in its source handoff.
+For R2, explicitly put the selected relevant open ticket in `destination`, whether
+it came from checking a carried ticket's status or from an open-ticket search.
+Use the selected validated row's reference or link accepted by the configured
+tickets record write, including opaque references and tickets outside the source
+repository. Preserve the original item, identity and source context. Status reads
+must cover the requested references; closed, not-found, unknown or unrelated
+tickets cannot justify R2. Several plausible matches require an R3 ask with named
+choices. An unrelated nonempty search is not permission to create a ticket.
+Missing, blank or unusable comment destinations fail with a retained source and
+no creation fallback; independent valid items continue. The selected target and
+identity travel through the intent, lookup and comment request to the confirmed
+receipt. Retries use the saved destination and receipt, without another comment.
 A direct run without decisions is a watch-only inventory even with act
 configured: it archives no handoff and removes no worktree.
 
