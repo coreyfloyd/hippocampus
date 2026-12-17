@@ -108,6 +108,31 @@ def test_spilled_copy_of_written_identity_remains_listed_and_copied(tmp_path):
     assert [row['item'] for row in listing(tmp_path, 'B')] == twins
 
 
+@pytest.mark.parametrize('tool', ['claude', 'codex'])
+def test_pre_compaction_preserves_spilled_copies_of_written_identity(tmp_path, tool):
+    (tmp_path / 'config.json').write_text(json.dumps({'carry_limit': 1, 'carry_limit_mode': 'spill'}))
+    twins = [lesson(context='Same identity', disposition=disposition)
+             for disposition in ('File the proposal', 'Discuss the proposal')]
+    checkpoint(tmp_path, 'A', tool, items=twins)
+    assert [row['item'] for row in listing(tmp_path, 'A')] == twins
+    script = 'scripts/codex-hook.py' if tool == 'codex' else 'scripts/lib/handoff.py'
+    for _ in range(2):
+        result = command(tmp_path, 'A', script, 'pre-compact', tool=tool,
+                         payload={'session_id': 'A', 'cwd': str(tmp_path), 'trigger': 'auto',
+                                  'transcript_path': str(tmp_path / 'codex/sessions/A.jsonl')})
+        assert result.returncode == 0, result.stderr
+        data = handoff(tmp_path, 'A')
+        assert len(data['resume']['open_loops']) == 1
+        assert data['spilled_count'] == 1
+        rows = listing(tmp_path, 'A')
+        assert [row['item'] for row in rows] == twins
+        assert rows[0]['identity'] == rows[1]['identity']
+        assert sum(row['spilled'] for row in rows) == 1
+    # Both copies remain available after an ordinary checkpoint restores from the ledger.
+    checkpoint(tmp_path, 'A', tool)
+    assert [row['item'] for row in listing(tmp_path, 'A')] == twins
+
+
 @pytest.mark.parametrize('mode', ['report', 'invalid'])
 def test_report_and_invalid_mode_keep_every_item(tmp_path, mode):
     configure(tmp_path, mode)

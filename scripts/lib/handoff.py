@@ -2451,6 +2451,9 @@ def pre_compact(payload: Mapping[str, Any], raw_input: str | None = None) -> Non
     resume.setdefault("headline", "Continue from the pre-compaction checkpoint")
     resume.setdefault("next_action", "Read retained session history and touched tickets; verify git state before continuing.")
     resume.setdefault("open_loops", [])
+    if supplied.get("spilled_count"):
+        # This automatic rewrite must re-supply every copy before replacing ledger rows.
+        resume["open_loops"] = [row["item"] for row in carried_items(supplied, session_id)]
     records = _ledger_records(ledger_path(session_id))
     resume["history_entry"] = (f"Pre-compaction checkpoint: captured {len(records)} ledger facts and current git state; "
                                "retained the last agent-written continuation.")
