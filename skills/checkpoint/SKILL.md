@@ -26,6 +26,9 @@ for each item you judge, including those restored from earlier checkpoints. An i
 without a row stays carried unchanged; one invalid row refuses the whole set and
 files nothing.
 An empty set while items are carried is refused (exit 1, "no filing rows for N carried items"); to keep an item on purpose, give it `{"index": N, "status": "pending", "reason": "..."}` with no rule.
+An R2 pending row can execute a ticket write even when its reason says to retain
+the item. Use the no-rule form for retention; it preserves the payload without
+requiring or fabricating producing identity or a receipt.
 For an ask awaiting the user's answer that must be delivered now, use
 `status: "pending"` with `ask_delivery: "requested"`. This explicitly requests
 lookup and delivery; it is not a receipt. Plain pending, dropped, failed,

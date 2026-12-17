@@ -42,8 +42,14 @@ def invoke(tmp_path, provider, mode='ok', durable=True, items=None, rows=None, p
 
 
 @pytest.mark.parametrize('provider', ['claude', 'codex'])
-def test_durable_files_receipt_and_keeps_continuation(tmp_path, provider):
-    result = invoke(tmp_path, provider)
+@pytest.mark.parametrize('destination', [None, 'tickets:chosen'])
+def test_durable_files_receipt_and_keeps_continuation(tmp_path, provider, destination):
+    source = {**item(anchor={'ticket': 'example/project#7'}), 'session_id': 'fixture',
+              'disposition': 'File in fixture record'}
+    row = dict(index=0, rule='R2', status='pending', read_status='ok')
+    if destination:
+        row['destination'] = destination
+    result = invoke(tmp_path, provider, items=[source], rows=[row])
     assert result.returncode == 0, result.stderr
     data = json.loads((tmp_path / 'handoff.json').read_text())
     assert data['resume']['open_loops'] == []
@@ -52,7 +58,9 @@ def test_durable_files_receipt_and_keeps_continuation(tmp_path, provider):
     report = json.loads((tmp_path / 'report.json').read_text())
     assert report['filed'][0]['receipt']['destination'] == 'tickets:0'
     assert report['unfiled'] == []
-    assert invoke(tmp_path, provider).returncode == 0
+    assert report['filed'][0]['receipt']['identity'] == {
+        'session_id': source['session_id'], 'produced_at': source['produced_at'], 'text': source['context']}
+    assert invoke(tmp_path, provider, items=[source], rows=[row]).returncode == 0
     assert len(json.loads((tmp_path / 'store.json').read_text())) == 1
 
 
@@ -61,6 +69,43 @@ def test_failed_filing_stays_carried_and_reported(tmp_path):
     assert result.returncode == 1
     assert json.loads((tmp_path / 'handoff.json').read_text())['resume']['open_loops']
     assert json.loads((tmp_path / 'report.json').read_text())['unfiled']
+
+
+@pytest.mark.parametrize('provider', ['claude', 'codex'])
+@pytest.mark.parametrize('anchor', ['example/project#7', [], 7, False])
+@pytest.mark.parametrize('destination', [None, 'tickets:chosen'])
+def test_malformed_ticket_anchor_is_carried_without_binding_calls(tmp_path, provider, anchor, destination):
+    from test_record_writes import requests
+    source = {**item(anchor=anchor), 'session_id': 'fixture', 'disposition': 'File later'}
+    row = dict(index=0, rule='R2', status='pending', read_status='ok', reason='Retain for later')
+    if destination:
+        row['destination'] = destination
+    result = invoke(tmp_path, provider, items=[source], rows=[row])
+    assert result.returncode == 1, result.stdout + result.stderr
+    report = json.loads((tmp_path / 'report.json').read_text())
+    assert report['items'][0]['status'] == 'failed'
+    assert 'anchor must be an object' in report['items'][0]['error']
+    assert 'Traceback' not in result.stdout + result.stderr + json.dumps(report)
+    assert requests(tmp_path) == []
+    assert report['unfiled'] == [source]
+    assert json.loads((tmp_path / 'handoff.json').read_text())['resume']['open_loops'] == [source]
+
+
+@pytest.mark.parametrize('provider', ['claude', 'codex'])
+def test_keep_rows_retain_untyped_inherited_items_without_identity_or_valid_anchor(tmp_path, provider):
+    from test_record_writes import requests
+    sources = [{'context': 'Inherited without identity', 'disposition': 'File later'},
+               {'context': 'Inherited with string anchor', 'anchor': 'example/project#7',
+                'disposition': 'File later'}]
+    rows = [dict(index=n, status='pending', reason='Retain unchanged') for n in range(len(sources))]
+    result = invoke(tmp_path, provider, items=[], loops=sources, rows=rows)
+    assert result.returncode == 0, result.stdout + result.stderr
+    report = json.loads((tmp_path / 'report.json').read_text())
+    assert requests(tmp_path) == []
+    assert report['filed'] == []
+    assert all('receipt' not in row for row in report['items'])
+    assert report['unfiled'] == sources
+    assert json.loads((tmp_path / 'handoff.json').read_text())['resume']['open_loops'] == sources
 
 
 def test_an_unknown_producer_is_reported_as_the_caller(tmp_path):
