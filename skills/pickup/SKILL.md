@@ -212,7 +212,19 @@ attribute the state to the binding and do not invent additional current state.
 This read makes no record writes and instructs no re-claim. List carried items;
 any transfer belongs to the user's own tools.
 
-Render any briefing line whose `source` is `carry_limit` (the inherited carry
+With `carry_limit_mode: "spill"`, the written handoff holds the newest own items
+first, then the newest inherited items under `carry_limit`; unretained items always
+stay written. The mode defaults to `report`, which keeps existing behavior.
+`spilled_count` names items omitted from the handoff but unsettled in its ledger.
+Pickup copies those items and their identities to the successor in Claude Code and
+Codex. Use `python3 <handoff.py> carried-items --path <handoff> --session-id <session>`
+to list written and spilled items (`<handoff.py>` is `../../scripts/lib/handoff.py`
+relative to the checkpoint skill directory). To file them, supply the listed
+`item` values in order as `resume.open_loops` to a durable checkpoint; filing rows
+index that complete list. Do not treat spilling as filing or dropping.
+
+Render any briefing line whose `source` is `spilled_items` (the spilled count and
+durable checkpoint filing route), `carry_limit` (the inherited carry
 size is over the carry limit) or `pickup_filing` (pickup filing is on but a
 prerequisite is missing, so everything stays carried) as given.
 

@@ -618,6 +618,7 @@ configuration JSON object             # shared settings, not a profile
 ├── pickup: object                    # pickup filing setting
 │   └── filing: boolean               # report inherited items to file at pickup, default false
 ├── carry_limit: positive integer or false # carry size reported above it, default 300; false is off
+├── carry_limit_mode: report or spill # default report; spill keeps excess retained items in the ledger
 └── unattended: object                # optional unattended-mode integration
     ├── state_module                  # Python file providing state_path and read_state
     ├── completion_command            # regex identifying the slate completion command

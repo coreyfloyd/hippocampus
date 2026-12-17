@@ -21,7 +21,19 @@ Use [checklist](../checklist/SKILL.md) for profiles, planning, native receipts a
 filing judgments. Do not remove worktrees, finish the session, cancel its work,
 or release its processes. Preserve its next action. Ordinary checkpoint stays carry-only.
 
-Restore retained items before choosing filing rows. Supply one indexed filing row
+Restore retained items before choosing filing rows. When `carry_limit_mode` is
+`spill`, the handoff omits excess retained items and records `spilled_count`.
+Run `python3 <handoff.py> carried-items --path <handoff> --session-id <session>`
+(`<handoff.py>` is `../../scripts/lib/handoff.py` relative to this skill directory).
+It lists written and spilled items with identities. Supply all listed `item`
+values in order as `resume.open_loops`; filing rows index that supplied list.
+The durable checkpoint files spilled items with the same receipts as written ones,
+and bounds its final handoff again. Spilling never settles an item. This applies
+in Claude Code and Codex. The mode defaults to `report`, preserving existing behavior;
+`carry_limit` sets the bound, and `false` disables it. Do not turn spill on without
+the user's direction. Render the writer's spilled count and durable-checkpoint line.
+
+Supply one indexed filing row
 for each item you judge, including those restored from earlier checkpoints. An item
 without a row stays carried unchanged; one invalid row refuses the whole set and
 files nothing.

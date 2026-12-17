@@ -140,6 +140,9 @@ def carried_items(data, path):
         raise ValueError('resume.open_loops must be an array')
     if not all(isinstance(item, dict) for item in loops):
         raise ValueError('carried item must be an object')
+    if data.get('spilled_count'):
+        session = data.get('subject', {}).get('session_id', '')
+        loops = [row['item'] for row in handoff.carried_items(data, session)]
     return [{'item': item, 'identity': item_identity(item, data, path)} for item in loops]
 
 
