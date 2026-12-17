@@ -1,6 +1,6 @@
 # Resolve missing sweep ticket destinations
 
-Spec — 2026-12-17. Candidate for approval; approval pending. Independent review: pending (one authorized pass).
+Spec — 2026-12-17. Candidate for approval; approval pending. Independent review: PASS, round 1 ([full attributed report](2026-12-17-sweep-ticket-destinations-eval-spec.md)); no material findings or open product decisions. Only review metadata changed after the reviewed candidate; its behavior and criteria are unchanged.
 
 Ticket: [hippocampus#509 — Resolve missing sweep ticket destinations](https://github.com/coreyfloyd/hippocampus/issues/509).
 
