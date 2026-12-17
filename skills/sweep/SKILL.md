@@ -92,7 +92,21 @@ Use the profile's read-only `record_read` skill for R1 already-recorded checks,
 R2 ticket status, and the `open_ticket_search` request before an R5 decision. A failed, unbound, unsupported or
 malformed read is unknown: supply `read_status: "failed"` and the error. Never
 write as part of those reads. For multiple plausible matches, choose R3 with
-choices naming the candidates; one matching open ticket becomes R2. Give R5
+choices naming the candidates. For R2, explicitly set `destination` to the selected
+open ticket's target accepted by the configured tickets record write (its reference
+or link from the validated row). Do this both when checking a carried ticket's
+status and when selecting one relevant open search match, including a ticket
+outside the source repository. Preserve the producing identity, original text
+and source context. Do not infer a target from an anchor or leave it implicit in
+`matches`; the judgment itself must carry it. Opaque record references are valid;
+do not construct a GitHub URL or infer the ticket from the runner's checkout.
+Validate status-response coverage against all requested references before selecting:
+closed, not-found, unknown and unrelated tickets do not justify R2. Several plausible
+destinations require R3 with named choices; an unrelated nonempty result is not
+an empty search and cannot authorize R5. Unknown relevance stays unresolved for
+an ask rather than a guessed comment or creation. A missing, blank or unusable
+R2 destination fails that item, keeps its source, and never falls back to R5;
+continue independent valid items. Give R5
 `priority` and `priority_reason`. Give R1/R6 a `reason`; only information-only R1
 uses `information_only: true`. Give R3 and R4-to-ask concrete `choices`.
 
