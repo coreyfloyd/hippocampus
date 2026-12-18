@@ -68,6 +68,10 @@ Settled direction: check at write, settle with evidence on every filing path. Di
 - [ ] The glossary, the interface document, the catch-up document and the checkpoint, checklist and record skills describe the write-time check and the evidence settlement, in Claude Code and Codex.
   - Check: reviewed by agents at review (repository rule: no wording tests).
 
+### Documentation (scheduled durable pass timing)
+- [ ] The glossary's **Scheduled durable pass** entry and the session guide's passage that says "Passes are timed to the prompt cache" record why an idle pass is due after 50 quiet minutes (20 for Codex): the pass runs before the provider's prompt cache expires (about an hour after the last activity in Claude Code) and before the idle session is compacted, so it works from cached, uncompacted context (the maintainer, 2026-12-18). The interface document's "When a scheduled pass is due" states the same reason or links to the glossary entry.
+  - Check: reviewed by agents at review (repository rule: no wording tests).
+
 ### [S5 — As a user, I want the pre-compaction write to stay inside its time limit with this change, so that compaction never loses my handoff](#s5)
 - [ ] The pre-compaction write and the stop skeleton never fail on the decision check and print neither its failure line nor the S2 count line, whatever decisions they carry.
   - Check: a test retains 3 incomplete decisions and runs the pre-compaction hook and the stop skeleton through the Claude and Codex adapters; asserts exit 0, the handoff written with all 3 carried, and neither line in the output.
