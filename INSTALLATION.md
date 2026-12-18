@@ -37,6 +37,13 @@ way. A `hippocampus` marketplace from outside the runtime root, such as a
 development checkout, stops the Claude helper before it changes anything. Run
 `claude plugin marketplace remove hippocampus`, which also uninstalls the plugin
 and can delete its saved options and data, then run the helper again.
+Installed from a release, the helper also records Claude Code trust for that
+release's `skills` folder (`projects.<path>.hasTrustDialogAccepted` in
+`.claude.json`, which lives in `CLAUDE_CONFIG_DIR` when that is set and in your
+home folder otherwise). Claude Code checks trust on the resolved
+`releases/<version>/skills` path, so a session that adds the `current/skills`
+folder would otherwise ask again after every upgrade. A malformed account file
+is left unchanged with a warning.
 The Codex installer links all skills, records ownership, and verifies hook trust
 with `codex app-server` `hooks/list`; failed verification restores the prior install.
 Both installers refuse while the old standalone package remains installed in

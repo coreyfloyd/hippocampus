@@ -141,6 +141,13 @@ this helper for every Claude Code install, including upgrading an existing
 `install.sh` installation; invoking the native plugin command directly does not
 perform that cutover. `--claude PATH` selects the executable. Concurrent helper
 invocations are refused while a cutover holds the lock.
+Installed from a release, the helper also records Claude Code trust for that
+release's `skills` folder (`projects.<path>.hasTrustDialogAccepted` in
+`.claude.json`, which lives in `CLAUDE_CONFIG_DIR` when that is set and in your
+home folder otherwise). Claude Code checks trust on the resolved
+`releases/<version>/skills` path, so a session that adds the `current/skills`
+folder would otherwise ask again after every upgrade. A malformed account file
+is left unchanged with a warning.
 
 Before installation, both helpers check both selected tool homes for the old
 standalone package. If found, installation stops before writes and names the
