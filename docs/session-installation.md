@@ -212,6 +212,7 @@ These are every key in [INTERFACE.md section 2](../INTERFACE.md#2-configuration)
 | `harness_enforcement_reference` | string | Optional slim-harness enforcement reference; require an absolute path or a `~/` path (expand `~` to the current user’s home). Ordinary relative paths are configuration errors, never relative to the working directory. If absent, report “no enforcement reference configured” and inspect hooks directly. |
 | `pickup` | object | Only `filing` (`true` or `false`, default `false`): the pickup filing setting. When true, pickup lists inherited items to file through a durable checkpoint. |
 | `carry_limit` | positive integer or `false` | Carry size above which checkpoint, pickup and lint report it; default 300, `false` turns it off. |
+| `carry_limit_mode` | `report` or `spill` | Default `report`. `spill` leaves excess retained items unsettled in the ledger and bounds each written handoff; items the ledger cannot retain always stay written. |
 | `prune_days` | positive integer | Transcript age in days for `stale_transcript` prune candidates; default 7, overridden by `PICKUP_PRUNE_DAYS`. |
 | `unattended` | object | Optional unattended-mode adapter: `state_module`, `completion_command`, and `completed_by`, described in interface section 6. Absent by default. |
 | `sweep` | object | Sweep settings ([sweep usage](sweep.md#configuration)), including `batch_size` (items one run offers for judgment; default 50) and `apply_limit` (items, lessons and knowledge together, one run applies; default 10). |

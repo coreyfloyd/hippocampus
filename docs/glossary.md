@@ -216,8 +216,11 @@ The number of open loops a handoff carries, split into the writing session's own
 _Avoid_: backlog, handoff size
 
 **Carry limit**:
-The carry size above which checkpoint, pickup and lint report it and name the durable checkpoint as the way to file the items. Configured as `carry_limit`: a positive integer, `false` for off, default 300. It reports only; it never drops, files or refuses anything.
+The carry size above which checkpoint, pickup and lint report it and name the durable checkpoint as the way to file the items. Configured as `carry_limit`: a positive integer, `false` for off, default 300. `carry_limit_mode` defaults to `report`; `spill` bounds written open loops by leaving excess retained items in the ledger. Items the ledger cannot retain are always written, even above the limit. The limit never settles, files or refuses anything.
 _Avoid_: cap, threshold
+
+**Spilled item**:
+A retained session item a handoff write left out to stay under the carry limit. It stays unsettled in the session ledger. Pickup copies it to the successor; the sweep judges it; a durable checkpoint can file it. Later writes restore it as written items settle and free space.
 
 **Pickup filing setting**:
 `pickup.filing` in the configuration, default off. When on, pickup reports the inherited items to file, and the agent files the ones it judges through a durable checkpoint right after the briefing. Items without a filing row, and any that fail to file, stay carried. It is independent of the sweep's mode.

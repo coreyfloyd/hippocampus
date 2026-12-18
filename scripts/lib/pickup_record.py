@@ -14,7 +14,7 @@ from checklist import ask_binding, compose, has_ask_owner, load_profile, record_
 import record_write
 from record_read import verdict
 from handoff import (ambient_session_id, carry_limit, pickup_filing, record_pickup,
-                     retained_session_items, session_item_identity)
+                     retained_session_items, session_item_identity, spill_line)
 
 
 UNBOUND = 'No record read is bound.'
@@ -63,12 +63,16 @@ def filing_prerequisite(items):
 def settle_inherited(report, session_id):
     """Report the inherited carry size over the limit and, with pickup filing on, the items to file."""
     items = inherited(session_id)
+    spilled = report.get('handoff', {}).get('spilled_count', 0)
     count = len({session_item_identity(item) for item in items})
     try:
         limit = carry_limit()
     except ValueError as error:
         line(report, 'Carry limit not checked: ' + str(error), 'validated: configuration read', 'carry_limit')
         limit = None
+    if spilled:
+        line(report, spill_line(spilled, limit).strip(),
+             'validated: selected handoff spilled_count', 'spilled_items')
     if limit is not None and count > limit:
         sessions = len({item['session_id'] for item in items})
         line(report, f"Inherited carry size {count} from {sessions} earlier session{'s' if sessions != 1 else ''} "

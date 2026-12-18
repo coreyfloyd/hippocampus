@@ -140,7 +140,8 @@ def run(module, supplied, args):
             raise ValueError('; '.join(initial.errors) or 'checkpoint failed')
         if not initial.path or not Path(initial.path).is_file():
             raise ValueError('checkpoint wrote no handoff; filing skipped')
-        data = module.read_json(initial.path)
+        # Filing positions include spilled items; only the persisted handoff is bounded.
+        data = initial.filing_data
         loops = data.get('resume', {}).get('open_loops')
         if not isinstance(loops, list):
             raise ValueError('checkpoint has no open_loops array; filing skipped')
@@ -204,7 +205,7 @@ def run(module, supplied, args):
                 report['errors'].append(f"{entry['item'].get('context')}: {entry.get('error')}")
         filed['resume']['next_action'] = continuation
         filed['resume']['open_loops'] = [*filed['resume'].get('open_loops', []), *without_row]
-        module.atomic_write(path, filed)
+        module.atomic_write(path, module.spill_handoff(filed, args.session_id))
         code, lint = module.lint_output(path)
         if code:
             report['errors'].append(lint)

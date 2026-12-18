@@ -821,6 +821,10 @@ def filing_check(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
     writes = next(step for step in plan if step["id"] == "record")["record_writes"]
     bindings.update(writes)
     loops = data.get("resume", {}).get("open_loops", [])
+    if data.get("spilled_count") and (session_id := data.get("subject", {}).get("session_id")):
+        # Validate omitted copies against the ledger, keeping every filing check in force.
+        loops = [*loops, *(row["item"] for row in _load_handoff_module().carried_items(data, session_id)
+                           if row["spilled"])]
     for row in report.get("items", []):
         item = row.get("item")
         if row.get("binding") == "ask" and (row.get("status") == "filed" or row.get("ask_status") == "filed"):
