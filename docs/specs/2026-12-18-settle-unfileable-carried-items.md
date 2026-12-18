@@ -53,8 +53,8 @@ Settled direction: check at write, settle with evidence on every filing path. Di
   - Check: a test asserts the failed row, the item still carried, and the other rows filed.
 - [ ] The durable checkpoint, the sweep and catch-up's `run` accept the same row with the same result, for written and spilled items, except as the next criterion says for the sweep. Catch-up lists the item under `already_settled` in its next report, and still refuses an R1 or R6 drop of these types.
   - Check: one test per path with fixture stores; the durable checkpoint test includes a spilled item; the catch-up test asserts the receipt, the next report's `already_settled` entry, and that an R6 row for a lesson is still refused.
-- [ ] **Pending the maintainer's answer (SWEEP1 recommended; SWEEP2 removes this criterion):** the sweep keeps its decisions-record lookup for a user's decision settled under R1. A hit settles it as above; no hit turns the row into an R3 ask, as today. Lessons, knowledge items and agent decisions follow the rule above.
-  - Check: a sweep test with a fixture decisions binding asserts the receipt on a hit and the R3 ask on `not_found`.
+- [ ] The sweep keeps its decisions-record lookup for a user's decision settled under R1, since it runs with no agent present to state evidence (the maintainer, 2026-12-18). A hit settles it as above, with the record's receipt; no hit turns the row into an R3 ask, as today. Lessons, knowledge items and agent decisions follow the rule above.
+  - Check: a sweep test with a fixture decisions binding asserts the `recorded` receipt on a hit and the R3 ask on `not_found`.
 - [ ] R1 for progress, open loops and artifacts is unchanged.
   - Check: the existing R1 drop tests pass unchanged.
 
@@ -153,10 +153,10 @@ runtime-rubric.
 
 - [x] Direction — Answer: check at write, settle with evidence everywhere (the maintainer, 2026-12-17)
 - [x] A decision missing fields — Answer: write the handoff, keep the item, exit 1, name the fields (the maintainer, 2026-12-17)
-- [x] How evidence is checked — Answer: the agent states it and a record read confirms it; not code-verified (the maintainer, 2026-12-17)
+- [x] How evidence is checked — Answer: the agent states it and a record read confirms it; not code-verified (the maintainer, 2026-12-17); the sweep's existing lookup for user decisions stays (see below)
 - [x] Overlapping tickets — Answer: coreyfloyd/hippocampus#342 closes as covered; coreyfloyd/hippocampus#341 stays separate at P2 (the maintainer, 2026-12-17)
 - [x] Order — Answer: build after coreyfloyd/hippocampus#539 merges (the maintainer, 2026-12-17)
-- [ ] Sweep lookup for user decisions settled under R1 — pending the maintainer. Today the sweep confirms a user's decision is in the decisions record before accepting R1 and turns it into an ask when not found. SWEEP1 (recommended): keep that lookup in the sweep only; the unattended sweep stays strict, and the paths with an agent present use stated evidence. SWEEP2: remove it so every path uses stated evidence; simpler, but an unattended sweep could settle a user's decision that was never recorded. Only the sweep criterion under S3 depends on this answer.
+- [x] Sweep lookup for user decisions settled under R1 — Answer: the sweep keeps its decisions-record lookup; the checkpoint, durable checkpoint, wrap and catch-up use the agent's stated evidence read back (the maintainer, 2026-12-18)
 - [x] Pre-compaction time limit — Answer: no choice needed; the pre-compaction write runs no new work, measured above (planner, 2026-12-18, for the maintainer's confirmation at approval)
 
 ## Further Notes
