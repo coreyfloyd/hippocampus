@@ -431,7 +431,8 @@ never blocks a write, a pickup or a stop: an unreadable limit is printed as
 **Spilled items.** With `carry_limit_mode: "spill"`, checkpoint, pre-compaction,
 stop skeleton, wrap and durable checkpoint writes keep at most the carry limit's
 number of open loops. Only copies saved in the session ledger may be spilled;
-untyped loops and artifacts always stay written and use space first. The remaining
+untyped loops, artifacts and items the write's own filing report kept despite an
+earlier receipt always stay written and use space first. The remaining
 space holds the writing session's own items first, then inherited items, newest
 first by producing time in each group. Copies of one identity are kept or spilled
 together; filling stops at the first identity that does not fit. The handoff's top-level `spilled_count`
@@ -440,7 +441,9 @@ absent in report mode). No item is settled by spilling. Writes print
 `Spilled N items at carry limit L; ... checkpoint --durable ...` (Stop uses stderr
 to preserve the hook's decision protocol). Pickup reports this count with
 `source: "spilled_items"` and copies every retained identity into the successor.
-The sweep offers spilled items for judgment and keeps the handoff until they settle.
+The sweep offers spilled items for judgment and keeps the handoff until they settle;
+pickup's prune never archives a handoff with spilled items. The checklist report
+lists the asks of spilled items with those of written loops.
 
 `python3 scripts/lib/handoff.py carried-items --path <handoff> --session-id <session>`
 lists all unsettled carried copies as JSON rows with `identity` (producer, producing

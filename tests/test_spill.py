@@ -383,3 +383,35 @@ def test_durable_files_spilled_rows_and_limits_final_handoff(tmp_path, monkeypat
     data = json.loads((tmp_path / 'handoff.json').read_text())
     assert len(data['resume']['open_loops']) == 4
     assert all(loop not in data['resume']['open_loops'] for loop in (own[0], own[1], own[6]))
+
+
+def test_spilled_ask_is_listed_by_the_report(tmp_path):
+    limit(tmp_path, 1)
+    owed = lesson(context='Owed choice', choices=['Apply', 'Decline'])
+    data = checkpoint(tmp_path, 'A', 'codex', items=[owed, lesson(produced_at='2026-11-05T12:00:09Z')])
+    assert owed not in data['resume']['open_loops'] and data['spilled_count'] == 1
+    results = tmp_path / 'results.json'
+    results.write_text(json.dumps([dict(id=step, status='carried' if step in ('record', 'persist') else 'run',
+                                        writes=[]) for step in ['record', 'knowledge', 'lessons', 'persist', 'handoff']]))
+    result = command(tmp_path, 'A', 'scripts/lib/checklist.py', 'report', '--handoff', tmp_path / 'A.json',
+                     '--results', results)
+    report = json.loads(result.stdout)
+    assert [ask['text'] for ask in report['asks'] if ask.get('choices')] == ['Owed choice']
+
+
+@pytest.mark.parametrize('tool', ['claude', 'codex'])
+def test_an_item_the_wrap_keeps_is_never_spilled(tmp_path, tool):
+    from test_retained_session_items import receipt, settle_identity, wrap_filing
+    limit(tmp_path, 1)
+    newer = lesson(context='Newer', produced_at='2026-11-05T12:00:09Z')
+    checkpoint(tmp_path, 'A', tool, items=[lesson()])
+    assert settle_identity(tmp_path, [receipt(lesson())], tool)[0] == 0
+    data = handoff(tmp_path, 'A')
+    data['resume']['open_loops'] = [lesson(), newer]
+    (tmp_path / 'A.json').write_text(json.dumps(data))
+    kept = wrap_filing(tmp_path, 'A', tool, *({'index': i, 'rule': 'R4', 'status': 'declined',
+                                               'reason': 'The user wants to discuss it first.'} for i in (0, 1)))
+    result = command(tmp_path, 'A', 'scripts/lib/handoff.py', 'checkpoint', '--cwd', tmp_path,
+                     '--session-id', 'A', '--trigger', 'wrap', tool=tool, payload=kept)
+    assert result.returncode == 0, result.stderr
+    assert lesson() in handoff(tmp_path, 'A')['resume']['open_loops']

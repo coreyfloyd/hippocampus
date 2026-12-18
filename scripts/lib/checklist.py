@@ -808,6 +808,15 @@ def carried_binding(item: Mapping[str, Any], writes: Mapping[str, Any]) -> str:
     return record_write.kind_for("R2", item, {}, writes)
 
 
+def carried_loops(data: Mapping[str, Any]) -> list[Any]:
+    """Written open loops plus spilled copies, so every check and ask covers omitted items too."""
+    loops = data.get("resume", {}).get("open_loops", [])
+    if data.get("spilled_count") and (session_id := data.get("subject", {}).get("session_id")):
+        loops = [*loops, *(row["item"] for row in _load_handoff_module().carried_items(data, session_id)
+                           if row["spilled"])]
+    return loops
+
+
 def filing_check(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
                  ask: Mapping[str, str] | None = None) -> tuple[list[str], list[str]]:
     """Validate filing failures and reject bound items still carried after a wrap."""
@@ -820,11 +829,7 @@ def filing_check(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
     bindings["ask"] = ask
     writes = next(step for step in plan if step["id"] == "record")["record_writes"]
     bindings.update(writes)
-    loops = data.get("resume", {}).get("open_loops", [])
-    if data.get("spilled_count") and (session_id := data.get("subject", {}).get("session_id")):
-        # Validate omitted copies against the ledger, keeping every filing check in force.
-        loops = [*loops, *(row["item"] for row in _load_handoff_module().carried_items(data, session_id)
-                           if row["spilled"])]
+    loops = carried_loops(data)
     for row in report.get("items", []):
         item = row.get("item")
         if row.get("binding") == "ask" and (row.get("status") == "filed" or row.get("ask_status") == "filed"):
@@ -906,7 +911,7 @@ def saved_state(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
             kept.append(f"{label}: native {binding} item kept in handoff ({reason})")
         else:
             not_saved.append(f"{label}: {status or 'pending'}: {reason}")
-    for item in data.get("resume", {}).get("open_loops", []):
+    for item in carried_loops(data):
         if not isinstance(item, Mapping) or any(row.get("item") == item for row in rows):
             continue
         label = item.get("context", str(item))
@@ -1276,6 +1281,11 @@ def build_report(args: argparse.Namespace) -> dict[str, Any]:
     resume = resume if isinstance(resume, Mapping) else {}
     loops = object_rows(resume.get("open_loops", []), "resume.open_loops")
     subject = handoff.get("subject", {})
+    try:
+        loops = object_rows(carried_loops({"subject": subject, "resume": {"open_loops": loops},
+                                           "spilled_count": handoff.get("spilled_count")}), "spilled items")
+    except (ValueError, TypeError, AttributeError, KeyError, OSError) as error:
+        problems.append(f"spilled items could not be read: {error}")
     asks = report_asks({"subject": subject if isinstance(subject, Mapping) else {},
                         "filing": {"items": filing_rows, "asks": filing.get("asks", {})},
                         "resume": {"open_loops": loops}}, problems, ask)

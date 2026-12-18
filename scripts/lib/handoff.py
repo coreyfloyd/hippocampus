@@ -1475,7 +1475,8 @@ def supplied_session_items(supplied: Mapping[str, Any]) -> list[Any]:
     return [*(loops if isinstance(loops, list) else []), *(items if isinstance(items, list) else [])]
 
 
-def spill_handoff(data: Mapping[str, Any], session_id: str, *, store=None) -> dict[str, Any]:
+def spill_handoff(data: Mapping[str, Any], session_id: str, *, store=None,
+                  kept: set[tuple[str, ...]] = frozenset()) -> dict[str, Any]:
     """Bound only copies durably retained in this session; configuration never blocks a write."""
     data = dict(data)
     data.pop("spilled_count", None)
@@ -1490,8 +1491,9 @@ def spill_handoff(data: Mapping[str, Any], session_id: str, *, store=None) -> di
     # Save before omitting: a ledger failure leaves the previous handoff intact.
     retain_session_items(loops, session_id, store=store)
     retained = retained_session_items(session_id, store)
+    # A kept item with an earlier receipt stays written: readers using the full store would hide it.
     eligible = [i for i, loop in enumerate(loops) if loop in retained
-                and _valid_history_time(loop.get("produced_at"))]
+                and _valid_history_time(loop.get("produced_at")) and session_item_identity(loop) not in kept]
     fixed = len(loops) - len(eligible)
     eligible.sort(key=lambda i: (loops[i]["session_id"] == session_id,
                   datetime.fromisoformat(loops[i]["produced_at"].replace("Z", "+00:00"))), reverse=True)
@@ -1780,12 +1782,14 @@ def checkpoint(supplied: Mapping[str, Any], cwd: str, session_id: str, trigger: 
     receipts += settled_item_receipts(supplied, session_id)
     # This write's own settlements already apply to the handoff it writes, and an item
     # its own filing report kept stays carried whatever an earlier receipt says.
-    store = (stored | {receipt_key(receipt["identity"]) for receipt in receipts}) - filing_kept(supplied)
+    settled = stored | {receipt_key(receipt["identity"]) for receipt in receipts}
+    kept = filing_kept(supplied) & settled
+    store = settled - kept
     handoff = overlay_checkpoint(supplied, cwd, session_id, trigger, store=store)
     filing_data = handoff if positions else None
     if positions:
         positions = supplied_positions(supplied, session_id, store, handoff.get("resume", {}).get("open_loops"))
-    handoff = spill_handoff(handoff, session_id, store=store)
+    handoff = spill_handoff(handoff, session_id, store=store, kept=kept)
     atomic_write(path, handoff)
     # The saved handoff no longer carries these items, so their receipts follow at once.
     if receipts:

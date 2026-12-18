@@ -760,6 +760,19 @@ def test_prune_candidates_classifies_live_missing_and_stale_transcripts(tmp_path
     assert str(transcript_dir).endswith("project-with-dot")
 
 
+def test_prune_keeps_handoff_whose_items_were_all_spilled(tmp_path):
+    state = tmp_path / "state"
+    cwd = tmp_path / "repo"
+    cwd.mkdir()
+    handoff = _without_open_items(_handoff(str(cwd), str(cwd), "main", "Spilled", "Resume",
+                                           "2026-09-01T00:00:00Z", session_id="spilled"))
+    handoff["spilled_count"] = 2
+    _write_handoff(state / "spilled.json", handoff)
+
+    now = datetime(2026, 9, 10, tzinfo=timezone.utc)
+    assert rw.prune_candidates(str(state), str(tmp_path / "home"), prune_days=7, now=now) == []
+
+
 def test_prune_keeps_live_handoff_whose_directory_has_underscore_and_space(tmp_path):
     # Claude Code names the project folder by replacing every character that
     # is not a letter or digit with "-", so "_" and " " map to "-" too.
