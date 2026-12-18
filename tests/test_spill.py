@@ -161,44 +161,98 @@ def test_settlements_restore_spilled_items_once(tmp_path):
     assert len(listing(tmp_path, 'A')) == 5
 
 
-def test_spilled_copy_of_written_identity_remains_listed_and_copied(tmp_path):
+TWINS = [lesson(context='Same identity', disposition=disposition)
+         for disposition in ('File the proposal', 'Discuss the proposal')]
+
+
+def limit(tmp_path, value, mode='spill'):
+    (tmp_path / 'config.json').write_text(json.dumps({'carry_limit': value, 'carry_limit_mode': mode}))
+
+
+def latest_ledger_copies(tmp_path, session):
+    rows = [json.loads(line) for line in (tmp_path / 'ledger' / f'session-touched-paths.{session}.jsonl')
+            .read_text().splitlines() if line.strip()]
+    return [row for row in rows if row.get('kind') == 'session_item'][-1]['items']
+
+
+def test_spill_never_splits_an_identity(tmp_path):
     configure(tmp_path)
     fixed = [{'context': f'Unretained {i}', 'disposition': 'Keep'} for i in range(3)]
-    twins = [lesson(context='Same identity', disposition=disposition)
-             for disposition in ('File the proposal', 'Discuss the proposal')]
-    checkpoint(tmp_path, 'A', 'codex', resume={'open_loops': fixed}, items=twins)
-    assert handoff(tmp_path, 'A')['spilled_count'] == 1
-    assert [row['item'] for row in listing(tmp_path, 'A') if row['item'].get('type')] == twins
+    checkpoint(tmp_path, 'A', 'codex', resume={'open_loops': fixed}, items=TWINS)
+    data = handoff(tmp_path, 'A')
+    # Three fixed loops leave one slot, too few for both copies, so neither is written.
+    assert data['resume']['open_loops'] == fixed
+    assert data['spilled_count'] == 2
+    rows = [row for row in listing(tmp_path, 'A') if row['item'].get('type')]
+    assert [row['item'] for row in rows] == TWINS
+    assert all(row['spilled'] for row in rows)
     result = command(tmp_path, 'B', 'skills/pickup/scripts/pickup.py', '--handoff', tmp_path / 'A.json')
     assert result.returncode == 0, result.stderr
     checkpoint(tmp_path, 'B', 'codex')
-    # Both copies survive pickup even though only one was in the predecessor's file.
-    assert [row['item'] for row in listing(tmp_path, 'B')] == twins
+    assert [row['item'] for row in listing(tmp_path, 'B')] == TWINS
+
+
+def test_spill_keeps_whole_groups_in_priority_order(tmp_path):
+    limit(tmp_path, 3)
+    newest = [lesson(context='Newest', produced_at='2026-11-05T12:00:09Z', disposition=d)
+              for d in ('First', 'Second')]
+    older = lesson(context='Older', produced_at='2026-11-05T12:00:05Z')
+    oldest = lesson(context='Oldest', produced_at='2026-11-05T12:00:01Z')
+    data = checkpoint(tmp_path, 'A', 'codex', items=[oldest, older, *newest])
+    assert data['resume']['open_loops'] == [*newest, older]
+    assert data['spilled_count'] == 1
+    assert [row['item'] for row in listing(tmp_path, 'A') if row['spilled']] == [oldest]
 
 
 @pytest.mark.parametrize('tool', ['claude', 'codex'])
-def test_pre_compaction_preserves_spilled_copies_of_written_identity(tmp_path, tool):
-    (tmp_path / 'config.json').write_text(json.dumps({'carry_limit': 1, 'carry_limit_mode': 'spill'}))
-    twins = [lesson(context='Same identity', disposition=disposition)
-             for disposition in ('File the proposal', 'Discuss the proposal')]
-    checkpoint(tmp_path, 'A', tool, items=twins)
-    assert [row['item'] for row in listing(tmp_path, 'A')] == twins
+@pytest.mark.parametrize('where', ['open_loops', 'session_items'])
+def test_resupplying_written_loops_keeps_every_copy(tmp_path, tool, where):
+    limit(tmp_path, 1)
+    written = checkpoint(tmp_path, 'A', tool, items=TWINS)['resume']['open_loops']
+    assert [row['item'] for row in listing(tmp_path, 'A')] == TWINS
+    if where == 'open_loops':
+        checkpoint(tmp_path, 'A', tool, resume={'open_loops': written})
+    else:
+        checkpoint(tmp_path, 'A', tool, items=written)
+    assert [row['item'] for row in listing(tmp_path, 'A')] == TWINS
+    assert latest_ledger_copies(tmp_path, 'A') == TWINS
+
+
+@pytest.mark.parametrize('tool', ['claude', 'codex'])
+def test_every_writer_keeps_spilled_copies_of_one_identity(tmp_path, tool):
+    limit(tmp_path, 1)
+    checkpoint(tmp_path, 'A', tool, items=TWINS)
     script = 'scripts/codex-hook.py' if tool == 'codex' else 'scripts/lib/handoff.py'
-    for _ in range(2):
-        result = command(tmp_path, 'A', script, 'pre-compact', tool=tool,
-                         payload={'session_id': 'A', 'cwd': str(tmp_path), 'trigger': 'auto',
-                                  'transcript_path': str(tmp_path / 'codex/sessions/A.jsonl')})
-        assert result.returncode == 0, result.stderr
+    payload = {'session_id': 'A', 'cwd': str(tmp_path), 'trigger': 'auto',
+               'transcript_path': str(tmp_path / 'codex/sessions/A.jsonl')}
+
+    def check():
         data = handoff(tmp_path, 'A')
-        assert len(data['resume']['open_loops']) == 1
-        assert data['spilled_count'] == 1
-        rows = listing(tmp_path, 'A')
-        assert [row['item'] for row in rows] == twins
-        assert rows[0]['identity'] == rows[1]['identity']
-        assert sum(row['spilled'] for row in rows) == 1
-    # Both copies remain available after an ordinary checkpoint restores from the ledger.
-    checkpoint(tmp_path, 'A', tool)
-    assert [row['item'] for row in listing(tmp_path, 'A')] == twins
+        assert len(data['resume']['open_loops']) <= 1
+        assert [row['item'] for row in listing(tmp_path, 'A')] == TWINS
+        return data['resume']['open_loops']
+
+    checkpoint(tmp_path, 'A', tool, resume={'open_loops': check()}, trigger='wrap')
+    check()
+    (tmp_path / 'A.json').unlink()
+    result = command(tmp_path, 'A', script, 'guard-decide', payload=payload, tool=tool)
+    assert result.returncode == 0, result.stderr
+    check()
+    for _ in range(2):
+        result = command(tmp_path, 'A', script, 'pre-compact', payload=payload, tool=tool)
+        assert result.returncode == 0, result.stderr
+        check()
+    checkpoint(tmp_path, 'A', tool, resume={'open_loops': check()})
+    check()
+
+
+def test_report_mode_writes_and_keeps_every_copy(tmp_path):
+    limit(tmp_path, 1, 'report')
+    written = checkpoint(tmp_path, 'A', 'codex', items=TWINS)['resume']['open_loops']
+    assert written == TWINS
+    data = checkpoint(tmp_path, 'A', 'codex', resume={'open_loops': written})
+    assert data['resume']['open_loops'] == TWINS
+    assert 'spilled_count' not in data
 
 
 @pytest.mark.parametrize('mode', ['report', 'invalid'])

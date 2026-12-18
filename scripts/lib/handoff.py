@@ -1495,7 +1495,16 @@ def spill_handoff(data: Mapping[str, Any], session_id: str, *, store=None) -> di
     fixed = len(loops) - len(eligible)
     eligible.sort(key=lambda i: (loops[i]["session_id"] == session_id,
                   datetime.fromisoformat(loops[i]["produced_at"].replace("Z", "+00:00"))), reverse=True)
-    selected = eligible[:max(0, limit - fixed)]
+    # Keep or spill an identity's copies together: a split copy is lost when its sibling is re-supplied.
+    groups: dict[Any, list[int]] = {}
+    for i in eligible:
+        groups.setdefault(session_item_identity(loops[i]) or i, []).append(i)
+    selected, room = [], limit - fixed
+    for group in groups.values():
+        if len(group) > room:
+            break
+        selected += group
+        room -= len(group)
     data["resume"] = dict(data["resume"], open_loops=[loop for i, loop in enumerate(loops) if i not in eligible]
                           + [loops[i] for i in selected])
     data["spilled_count"] = len(eligible) - len(selected)
