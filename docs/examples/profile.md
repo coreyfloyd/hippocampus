@@ -78,12 +78,21 @@ Setup's profile writer accepts `--scheduled-report` as a JSON command object,
 
 ## Live check
 
-Use this deployment check for a user-profile reporting binding. Enabling the
-binding or enrolling a session remains a separate, explicit operator action.
+Run these read-only commands after installation for each explicitly enrolled
+Claude Code and Codex session. First set `USER_PROFILE` and `DURABLE_REPORT` to
+the **absolute paths** of that session's selected `--user-profile` and latest
+existing durable report. These are operator-selected paths, not package defaults.
+Do not run a new durable pass or an adapter just to measure deployment.
 
 | Setting | Nodes | Set in | Read | On when | Measure |
 | --- | --- | --- | --- | --- | --- |
-| `scheduled_report.command` | Each installation running an explicitly enrolled durable session, for Claude Code and Codex | The durable user profile selected by `--user-profile`; never a repository profile or an ephemeral CLI override | Inspect that selected profile and the durable report's `publication_status`, `scheduled_receipt`, errors and continuation; compare the saved receipt with the destination's record | After the updated package is installed, only when an operator has explicitly configured the user binding and enrolled the session; otherwise publication remains not configured | On the next authorized durable pass without `--scheduled-report`, confirm `saved`, a destination receipt and preserved continuation. Without a binding confirm `not_configured` and no destination receipt. Surface refusal or adapter failure as `failed`, retaining the local report and filing receipts; do not enroll or repeat successful filing writes to perform this check. |
+| `scheduled_report.command` | Every installation serving an explicitly enrolled Claude Code or Codex durable session | Persistent user profile selected by `--user-profile`; repository profiles cannot bind it | `/bin/cat "${USER_PROFILE:?set the absolute selected user-profile path}"` (read its `scheduled_report.command`) | Updated package installed, binding explicitly configured and session explicitly enrolled; no automatic activation | `/usr/bin/python3 -m json.tool "${DURABLE_REPORT:?set the absolute existing durable-report path}"` (inspect `publication_status`, `scheduled_receipt`, `errors`, `filed` and `next_action`) |
 
-This check names installation roles rather than deployment-specific hosts. It
-does not authorize changing a live scheduler or invoking a live filing adapter.
+Read the existing report from the next authorized durable pass without a CLI
+override. `saved` must include a destination receipt and preserve continuation;
+compare that receipt with the destination's read-only record view. No binding
+must produce `not_configured` without a destination receipt. A refusal or adapter
+failure must produce `failed`, retaining the local report and successful filing
+receipts. Do not enroll a session or replay successful filing writes for this
+check. Backend-specific destination readback remains the operator's responsibility;
+the public package supplies no deployment-specific command.
