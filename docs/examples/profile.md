@@ -59,3 +59,18 @@ Record usage metadata for this session, if the tool provides it.
 ## What's next
 
 Suggest what to pick up next.
+
+Durable publication uses the optional user-profile `scheduled_report` binding:
+`"scheduled_report": {"command": ["/path/to/report-adapter", "report"]}`.
+Only user profiles may bind it; repository profiles cannot supply or override it.
+The command must be a nonempty string or argv array and runs without a shell,
+using the shared binding-command expansion and report request/receipt protocol.
+An explicit `--scheduled-report COMMAND` on a durable checkpoint takes precedence.
+Ordinary checkpoints do not publish. Without either command, the durable report
+records `publication_status: "not_configured"` and local-only success remains valid.
+Configured publication records `saved` and `scheduled_receipt`, or `failed` and an
+error; failures retain local reports and filing receipts. Reporting is attempted
+even after filing failures. Enrollment is separate and explicit: a backend refusal
+fails publication and never enrolls the session.
+Setup's profile writer accepts `--scheduled-report` as a JSON command object,
+`null` to remove the binding, or omission to preserve it.

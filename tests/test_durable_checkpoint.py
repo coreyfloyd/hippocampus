@@ -806,3 +806,60 @@ def test_an_unapproved_user_decision_found_while_unattended_reaches_the_ask_writ
     assert len(asks) == 1
     assert asks[0]['identity'] == {'session_id': 'fixture', 'produced_at': decision['produced_at'],
                                    'text': decision['context']}
+
+
+@pytest.mark.parametrize('provider', ['claude', 'codex'])
+@pytest.mark.parametrize('mode', ['saved', 'refused', 'invalid', 'exit', 'missing'])
+def test_profile_publication_and_cli_override(tmp_path, provider, mode):
+    adapter = tmp_path / 'publish.py'
+    adapter.write_text('''import json, sys
+from pathlib import Path
+request = json.load(sys.stdin)
+assert set(request) == {'operation', 'kind', 'report'}
+assert request['operation'] == 'report'
+assert request['report']['next_action'] == 'Continue fixture work'
+Path(__file__).with_suffix('.called').write_text('yes')
+''' + {
+        'saved': "print(json.dumps({'status': 'saved', 'receipt': {'destination': 'fixture:report'}}))",
+        'refused': "print(json.dumps({'status': 'refused', 'error': 'unenrolled'}))",
+        'invalid': "print('invalid json')",
+        'exit': "sys.exit(2)",
+        'missing': "print(json.dumps({'status': 'saved'}))",
+    }[mode])
+    binding = {'command': [sys.executable, str(adapter)]}
+    result = invoke(tmp_path, provider, profile=lambda writes: {
+        'name': 'fixture', 'record_writes': {'tickets': writes}, 'scheduled_report': binding})
+    assert result.returncode == (0 if mode == 'saved' else 1), result.stderr
+    report = json.loads((tmp_path / 'report.json').read_text())
+    assert report['filed'][0]['receipt']['destination']
+    assert report['publication_status'] == ('saved' if mode == 'saved' else 'failed')
+    assert adapter.with_suffix('.called').exists()
+    if mode == 'saved':
+        adapter.with_suffix('.called').unlink()
+        result = invoke(tmp_path, provider, profile=lambda writes: {
+            'name': 'fixture', 'record_writes': {'tickets': writes}, 'scheduled_report': binding},
+            extra=['--scheduled-report', f'{sys.executable} -c "import sys; sys.exit(3)"'])
+        assert result.returncode == 1
+        assert not adapter.with_suffix('.called').exists()
+
+
+@pytest.mark.parametrize('provider', ['claude', 'codex'])
+@pytest.mark.parametrize('binding', [None, {}, {'command': ''}, {'command': '"'}, {'command': []}, {'command': 7}])
+def test_bad_profile_publication_is_named(tmp_path, provider, binding):
+    result = invoke(tmp_path, provider, profile=lambda writes: {
+        'name': 'fixture', 'record_writes': {'tickets': writes}, 'scheduled_report': binding})
+    assert result.returncode == 1
+    assert 'scheduled_report' in (tmp_path / 'report.json').read_text()
+
+
+@pytest.mark.parametrize('provider', ['claude', 'codex'])
+def test_absent_publication_and_repository_refusal(tmp_path, provider):
+    assert invoke(tmp_path, provider).returncode == 0
+    report = json.loads((tmp_path / 'report.json').read_text())
+    assert report['publication_status'] == 'not_configured'
+    assert 'scheduled_receipt' not in report
+    repository = tmp_path / 'repository.json'
+    repository.write_text(json.dumps({'name': 'repository', 'scheduled_report': {'command': 'unused'}}))
+    result = invoke(tmp_path, provider, extra=['--repository-profile', str(repository)])
+    assert result.returncode == 1
+    assert 'repository profiles cannot bind scheduled_report' in (tmp_path / 'report.json').read_text()

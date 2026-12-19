@@ -136,6 +136,8 @@ def load_profiles(user_profile: Path | None, repository_profiles: Sequence[Path]
     paths = ([user_profile] if user_profile else []) + list(repository_profiles)
     profiles = [load_profile(path) for path in paths]
     for path, profile in zip(repository_profiles, profiles[1:] if user_profile else profiles):
+        if "scheduled_report" in profile:
+            raise ValueError(f"{path}: repository profiles cannot bind scheduled_report")
         if "record_writes" in profile:
             raise ValueError(f"{path}: repository profiles cannot bind record_writes")
         if "ask" in profile:
@@ -156,6 +158,21 @@ def record_read_binding(profile: Mapping[str, Any]) -> dict[str, str] | None:
             or not isinstance(binding["command"], str) or not binding["command"].strip()):
         raise ValueError(f"{profile.get('name', 'profile')}: record_read requires only a non-empty command")
     return dict(binding)
+
+
+def scheduled_report_binding(profile):
+    """Optional user-only durable publication command, using the shared argv protocol."""
+    if "scheduled_report" not in profile:
+        return None
+    binding = profile["scheduled_report"]
+    try:
+        checked = record_write.bindings({"record_writes": {"tickets": binding}})["tickets"]
+        tokens = record_write.argv(checked["command"]) if checked is not None else []
+        if not tokens or not tokens[0].strip():
+            raise ValueError("empty command")
+    except (ValueError, TypeError) as error:
+        raise ValueError(f"scheduled_report requires a non-empty command or argv array: {error}") from error
+    return checked
 
 
 def ask_binding(profile: Mapping[str, Any]) -> dict[str, str] | None:
@@ -232,7 +249,7 @@ def compose(profiles: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
         if "decision_records" in profile:
             print(f"{name}: {RETIRED_DECISION_ROUTES}", file=sys.stderr)
         unknown = sorted(set(profile) - {"name", "bindings", "steps", "record_read", "record_writes", "ask",
-                                         "decision_records"})
+                                         "decision_records", "scheduled_report"})
         if unknown:
             steps = _removed_spine_steps(profile, unknown)
             if steps:
@@ -246,6 +263,7 @@ def compose(profiles: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
             writes = declared_writes
         record_read_binding(profile)
         ask_binding(profile)
+        scheduled_report_binding(profile)
         declared = profile.get("bindings", {})
         if not isinstance(declared, Mapping):
             raise ValueError(f"{name}: bindings must be an object")
