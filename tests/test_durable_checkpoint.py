@@ -849,7 +849,11 @@ def test_bad_profile_publication_is_named(tmp_path, provider, binding):
     result = invoke(tmp_path, provider, profile=lambda writes: {
         'name': 'fixture', 'record_writes': {'tickets': writes}, 'scheduled_report': binding})
     assert result.returncode == 1
-    assert 'scheduled_report' in (tmp_path / 'report.json').read_text()
+    report = json.loads((tmp_path / 'report.json').read_text())
+    assert any('scheduled_report' in error for error in report['errors'])
+    assert report['publication_status'] == 'failed'
+    assert report['next_action'] == 'Continue fixture work'
+    assert 'scheduled_receipt' not in report
 
 
 @pytest.mark.parametrize('provider', ['claude', 'codex'])

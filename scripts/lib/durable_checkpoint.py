@@ -124,6 +124,7 @@ def run(module, supplied, args):
     report['next_action'] = continuation
     output = ''
     reporting = None
+    reporting_configured = args.scheduled_report is not None
     if args.scheduled_report is not None:
         reporting = {'command': args.scheduled_report}
     try:
@@ -132,6 +133,7 @@ def run(module, supplied, args):
         if not args.user_profile or not args.filing:
             raise ValueError('durable requires --user-profile and --filing')
         profiles = checklist.load_profiles(Path(args.user_profile), [Path(p) for p in args.repository_profile])
+        reporting_configured = reporting_configured or 'scheduled_report' in profiles[0]
         profile_reporting = checklist.scheduled_report_binding(profiles[0])
         if reporting is None:
             reporting = profile_reporting
@@ -220,7 +222,8 @@ def run(module, supplied, args):
         report['errors'].extend(filed['filing']['failures'])
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
         report['errors'].append(str(error))
-    report['publication_status'] = 'pending' if reporting is not None else 'not_configured'
+    report['publication_status'] = ('pending' if reporting is not None else
+                                    'failed' if reporting_configured else 'not_configured')
     report['ended_at'] = module.utc_now()
     module.atomic_write(args.report, report)
     if reporting is not None:
