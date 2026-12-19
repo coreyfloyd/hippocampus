@@ -74,3 +74,16 @@ even after filing failures. Enrollment is separate and explicit: a backend refus
 fails publication and never enrolls the session.
 Setup's profile writer accepts `--scheduled-report` as a JSON command object,
 `null` to remove the binding, or omission to preserve it.
+
+
+## Live check
+
+Use this deployment check for a user-profile reporting binding. Enabling the
+binding or enrolling a session remains a separate, explicit operator action.
+
+| Setting | Nodes | Set in | Read | On when | Measure |
+| --- | --- | --- | --- | --- | --- |
+| `scheduled_report.command` | Each installation running an explicitly enrolled durable session, for Claude Code and Codex | The durable user profile selected by `--user-profile`; never a repository profile or an ephemeral CLI override | Inspect that selected profile and the durable report's `publication_status`, `scheduled_receipt`, errors and continuation; compare the saved receipt with the destination's record | After the updated package is installed, only when an operator has explicitly configured the user binding and enrolled the session; otherwise publication remains not configured | On the next authorized durable pass without `--scheduled-report`, confirm `saved`, a destination receipt and preserved continuation. Without a binding confirm `not_configured` and no destination receipt. Surface refusal or adapter failure as `failed`, retaining the local report and filing receipts; do not enroll or repeat successful filing writes to perform this check. |
+
+This check names installation roles rather than deployment-specific hosts. It
+does not authorize changing a live scheduler or invoking a live filing adapter.
