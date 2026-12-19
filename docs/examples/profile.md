@@ -60,6 +60,8 @@ Record usage metadata for this session, if the tool provides it.
 
 Suggest what to pick up next.
 
+## Durable publication
+
 Durable publication uses the optional user-profile `scheduled_report` binding:
 `"scheduled_report": {"command": ["/path/to/report-adapter", "report"]}`.
 Only user profiles may bind it; repository profiles cannot supply or override it.
