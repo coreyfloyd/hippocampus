@@ -123,14 +123,22 @@ def run(module, supplied, args):
     continuation = resume.get('next_action') if isinstance(resume, dict) else None
     report['next_action'] = continuation
     output = ''
+    reporting = None
+    reporting_configured = args.scheduled_report is not None
+    if args.scheduled_report is not None:
+        reporting = {'command': args.scheduled_report}
     try:
         report['unfiled'] = module.merge_session_items(report['unfiled'], args.session_id)
         module.atomic_write(args.report, report)
         if not args.user_profile or not args.filing:
             raise ValueError('durable requires --user-profile and --filing')
-        report['decision_capture'] = decision_capture(supplied)
         profiles = checklist.load_profiles(Path(args.user_profile), [Path(p) for p in args.repository_profile])
+        reporting_configured = reporting_configured or 'scheduled_report' in profiles[0]
+        profile_reporting = checklist.scheduled_report_binding(profiles[0])
+        if reporting is None:
+            reporting = profile_reporting
         plan, ask = checklist.compose(profiles), checklist.ask_binding(profiles[0])
+        report['decision_capture'] = decision_capture(supplied)
         rows = json.loads(Path(args.filing).read_text())
         # Retain and validate before writes. Never read an earlier handoff when
         # checkpoint deliberately skipped writing this pass (e.g. keep-warm).
@@ -214,21 +222,27 @@ def run(module, supplied, args):
         report['errors'].extend(filed['filing']['failures'])
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
         report['errors'].append(str(error))
+    report['publication_status'] = ('pending' if reporting is not None else
+                                    'failed' if reporting_configured else 'not_configured')
     report['ended_at'] = module.utc_now()
     module.atomic_write(args.report, report)
-    if args.scheduled_report:
+    if reporting is not None:
         try:
-            response = checklist.record_write.invoke({'command': args.scheduled_report},
+            checklist.scheduled_report_binding({'scheduled_report': reporting})
+            response = checklist.record_write.invoke(reporting,
                 {'operation': 'report', 'kind': 'durable_checkpoint', 'report': report})
             receipt = response.get('receipt')
             if response.get('status') != 'saved' or not isinstance(receipt, dict) or not receipt.get('destination'):
-                raise ValueError('Scheduled report adapter requires a saved destination receipt')
+                raise ValueError('Scheduled report adapter requires a saved destination receipt: '
+                                 + str(response.get('error') or response.get('status')))
             report['scheduled_receipt'] = receipt
+            report['publication_status'] = 'saved'
         except (ValueError, OSError) as error:
+            report['publication_status'] = 'failed'
             report['errors'].append('Scheduled report: ' + str(error))
         module.atomic_write(args.report, report)
     code = int(bool(report['errors']) or any(not row_succeeded(row, ask) for row in report.get('items', [])))
-    return module.CheckpointResult(path, code, output + f'Durable filing report: {args.report}\n', report['errors'])
+    return module.CheckpointResult(path, code, output + f'Durable filing report: {args.report}\nPublication: {report["publication_status"]}\n', report['errors'])
 
 
 def schedule_request(session_id, cwd):

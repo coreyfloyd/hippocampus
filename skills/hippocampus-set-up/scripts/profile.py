@@ -30,6 +30,7 @@ def main():
     parser.add_argument('--record-writes', help='JSON object of changed per-kind record writes; null unbinds a kind')
     parser.add_argument('--ask', help='JSON ask command object, or null to unbind; omit to preserve')
     parser.add_argument('--record-read', help='command naming the user-owned read skill')
+    parser.add_argument('--scheduled-report', help='JSON command object, or null to unbind; omit to preserve')
     args = parser.parse_args()
     if not args.user_present:
         raise ValueError('setup requires the user present; unattended setup stopped without writes')
@@ -72,6 +73,13 @@ def main():
             profile['ask'] = ask
     if args.record_read is not None:
         profile['record_read'] = {'command': args.record_read}
+    if args.scheduled_report is not None:
+        reporting = json.loads(args.scheduled_report)
+        if reporting is None:
+            profile.pop('scheduled_report', None)
+        else:
+            checklist.scheduled_report_binding({'scheduled_report': reporting})
+            profile['scheduled_report'] = reporting
     encoded = json.dumps(profile, indent=2) + '\n'
     if path.suffix == '.json':
         text = encoded
