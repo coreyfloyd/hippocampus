@@ -508,6 +508,11 @@ def report_asks(handoff: Mapping[str, Any], problems: list[str],
     return sorted(asks, key=lambda ask: ask.get("type") != "lesson")
 
 
+def explicit_retention(row: Mapping[str, Any]) -> bool:
+    """Only a pending judgment without a filing rule explicitly keeps an item."""
+    return "rule" not in row and row.get("status") == "pending"
+
+
 def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
                outcomes: Sequence[Mapping[str, Any]], ask: Mapping[str, str] | None = None,
                *, execute_writes: bool = True, reread_tickets: bool = False,
@@ -515,6 +520,7 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
     """Apply filing judgments and execute record writes with identity lookup.
 
     The skill supplies one row per remaining loop and unrecorded current item.
+    Explicit no-rule pending rows keep items intact without binding calls.
     Failed reads and writes keep the source item intact. The same pass runs
     mid-session and at wrap; native steps and asks retain their receipt protocol.
     Sweep uses execute_writes=False to validate a preview without saving anything.
@@ -529,6 +535,10 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
             or any(type(row.get("index")) is not int for row in outcomes)
             or sorted(row["index"] for row in outcomes) != list(range(len(loops)))):
         raise ValueError("filing requires exactly one outcome for every item")
+    retention = {row["index"]: row for row in outcomes if explicit_retention(row)}
+    for index, row in retention.items():
+        if not isinstance(row.get("reason"), str) or not row["reason"].strip():
+            raise ValueError(f"filing set refused, nothing filed: keep row {index} needs a reason")
     bindings = {step["id"]: step.get("binding") for step in plan if "binding" in step}
     bindings["ask"] = ask
     writes = next(step for step in plan if step["id"] == "record")["record_writes"]
@@ -552,7 +562,9 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
     if execute_writes:
         result.setdefault("resume", {}).update(ticket_module.retain_session_facts(result.get("resume", {}), session_id))
     projects = ticket_module.project_references(result.get("resume", {}))
-    for item in loops:
+    for index, item in enumerate(loops):
+        if index in retention:
+            continue
         # A malformed anchor fails only its own item, in its record write.
         anchor = item.get("anchor") if isinstance(item.get("anchor"), Mapping) else {}
         project = anchor.get("project")
@@ -604,6 +616,8 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
             result["resume"]["summary_rewrite_required"] = result["resume"].get("session_summary")
 
     def project_row(row: Mapping[str, Any]) -> bool:
+        if explicit_retention(row):
+            return False
         item = loops[row["index"]]
         return (filing_binding(row.get("rule"), item, row) == "record"
                 and record_write.kind_for(row.get("rule"), item, row, writes) == "projects")
@@ -611,6 +625,11 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
     kept = []
     for row in sorted(outcomes, key=lambda row: (project_row(row), row["index"])):
         item = loops[row["index"]]
+        if explicit_retention(row):
+            report["items"].append(dict(index=row["index"], status="pending", reason=row["reason"],
+                                        item=copy.deepcopy(item), binding=None))
+            kept.append(copy.deepcopy(item))
+            continue
         rule, status = row.get("rule"), row.get("status")
         lesson_outcome = outcome_for.get(ticket_module.session_item_identity(item))
         if item.get("applied"):
@@ -862,7 +881,9 @@ def filing_check(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
         entry = next((row for row in report.get("items", []) if row.get("item") == item), None)
         label = item.get("context", str(item))
         binding = entry.get("binding") if entry else carried_binding(item, writes)
-        if entry and entry.get("status") == "read failed":
+        if entry and explicit_retention(entry):
+            warnings.append(f"{label}: explicitly kept in handoff: {entry['reason']}")
+        elif entry and entry.get("status") == "read failed":
             failures.append(f"{label}: read failed: {entry.get('error')}")
         elif entry and entry.get("status") == "pending" and entry.get("ask_source") == "writer":
             warnings.append(f"{label}: kept until the user answers the {binding} writer's ask")
@@ -893,7 +914,9 @@ def saved_state(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
         label = item.get("context", str(item))
         status, binding = row.get("status"), row.get("binding")
         reason = row.get("error") or row.get("reason") or "no successful write receipt"
-        if row.get("apply_failed"):
+        if explicit_retention(row):
+            kept.append(f"{label}: explicitly retained: {reason}")
+        elif row.get("apply_failed"):
             # The lesson is safe in the handoff, so the wrap continues without it.
             kept.append(f"{label}: lesson failed and stays carried: {reason}")
         elif binding == "ask" and (status == "filed" or row.get("ask_status") == "filed"):
