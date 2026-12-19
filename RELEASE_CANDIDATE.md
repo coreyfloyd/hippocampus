@@ -1,28 +1,32 @@
-# Release candidate: 0.19.1
+# Release candidate: 0.19.2
 
 ## Scope
 
-Package the durable report publication fix merged since 0.19.0 in [PR561](https://github.com/coreyfloyd/hippocampus/pull/561), with its documentation and tests. This release does not announce the Public launch milestone.
+Package the shared explicit retention handling merged since 0.19.1 in [PR566](https://github.com/coreyfloyd/hippocampus/pull/566), with its documentation and tests. This release does not announce the Public launch milestone.
 
 ## Included
 
-- Durable checkpoints load the optional `scheduled_report.command` binding from the selected user profile for Claude Code and Codex. Repository profiles cannot supply or override it; an explicit `--scheduled-report COMMAND` takes precedence ([issue559](https://github.com/coreyfloyd/hippocampus/issues/559), [PR561](https://github.com/coreyfloyd/hippocampus/pull/561)).
-- Publication reports `saved` with a destination receipt, `failed` for malformed configuration or adapter failure, or `not_configured` when neither a profile binding nor a CLI command is supplied. Local reports, filing receipts and continuation remain available when publication fails; reporting is attempted even after filing failures.
-- Setup accepts the optional report binding, preserves it when omitted and removes it when explicitly set to null. The profile example, interface, skill instructions and checkpoint process map document the binding, precedence and read-only deployment checks ([profile example](docs/examples/profile.md), [interface](INTERFACE.md), [checkpoint map](docs/architecture/mechanisms/checkpoint.html)).
-- The [lesson-identity retrospective](docs/reports/2026-12-19-165-retrospective-investigation.md) records the investigation of [issue165](https://github.com/coreyfloyd/hippocampus/issues/165); it is documentation, not a new implementation fix ([PR560](https://github.com/coreyfloyd/hippocampus/pull/560)).
+- Record, checklist file and durable checkpoint accept the same explicit retention row: `{"index": N, "status": "pending", "reason": "..."}` with no `rule`. Indexes must be unique in-range integers and reasons nonempty strings; validation precedes binding calls ([issue564](https://github.com/coreyfloyd/hippocampus/issues/564), [PR566](https://github.com/coreyfloyd/hippocampus/pull/566)).
+- Explicit retention preserves the complete item, producing identity and decision provenance without a binding call, new identity, receipt or settlement. Filing reports retain the reason; wrap reports retained items as kept rather than externally saved.
+- R2 pending rows remain eligible for lookup and writing. A reason on an R2 row does not suppress filing; use a no-rule pending row to retain an item explicitly.
+- The [interface](INTERFACE.md), record, checklist and checkpoint skills, and [checkpoint process map](docs/architecture/mechanisms/checkpoint.html) describe the shared behavior. Regression coverage includes retained work, mixed filing, malformed rows and provenance preservation.
 
 ## Migration
 
-Existing profiles need no migration. To configure durable publication, add the optional `scheduled_report` command binding to the user profile. The explicit CLI command remains available and takes precedence. Without either command, local-only success remains valid.
+Existing profiles need no migration. Callers that intend to keep an item without filing should supply the explicit no-rule pending row above. Existing R2 pending filing behavior is unchanged.
 
 ## Compatibility and operational boundaries
 
-Claude Code and Codex share the binding and report protocol. Ordinary checkpoints do not publish. Enrollment remains separate and explicit; a backend refusal fails publication without enrolling a session. This metadata preparation does not change profiles, scheduler jobs or live installations.
+Claude Code and Codex use the same shared filing boundary. This patch changes no profile, scheduler job or live installation. Ordinary checkpoint behavior outside explicit retention remains unchanged. Preparation includes no package installation or production filing replay.
 
 ## Verification and publication state
 
-Metadata preparation is in progress. Targeted release checks and full pull-request CI are required; no green CI, release signature, publication or deployment is claimed here. The exact immutable unsigned candidate must be built and frozen after the metadata pull request merges. Signing requires fresh approval for that exact 0.19.1 candidate through the normal signing operation; approval for 0.19.0 does not authorize 0.19.1.
+Metadata preparation is in progress. Required local checks, the documentation sweep, public-content scanning and full pull-request CI must be retained in release-session evidence. No passing candidate CI, signature, publication or deployment is claimed here.
+
+After the metadata pull request merges through its normal gate, the release owner must build and freeze the unsigned archive and selected checksum from the clean merged commit, record immutable input hashes and the exact six-file upload inventory from [the release runbook](RELEASING.md), and use the installed deterministic signer to produce the approval summary. Agents do not compose a SIGN request. Publication, tagging and installation await the exact human SIGN for those bytes; preparation is not approval and earlier approvals do not authorize 0.19.2.
+
+The release owner must coordinate the persistent installation pin outside public package content before installs. Keep [issue564](https://github.com/coreyfloyd/hippocampus/issues/564) open until the released version is installed and an explicit retention row is accepted on a node. Public receipts must omit private paths and host details.
 
 ## Release-note draft
 
-Hippocampus 0.19.1 lets durable checkpoints in Claude Code and Codex publish through the optional `scheduled_report.command` in the selected user profile. An explicit `--scheduled-report COMMAND` takes precedence; repository profiles cannot bind it. Reports distinguish saved publication with a receipt, failed publication (including malformed configuration), and publication that is not configured, while retaining local reports, filing receipts and continuation after failures. Setup and documentation cover the optional binding and read-only deployment checks. Existing profiles need no migration, ordinary checkpoints do not publish, and session enrollment remains explicit. The package also includes a lesson-identity investigation report, with no new implementation fix from that investigation. This release does not announce the Public launch.
+Hippocampus 0.19.2 fixes explicit retention across record, checklist file and durable checkpoint for Claude Code and Codex. A pending row with a reason and no rule keeps the complete item and its provenance without calling a filing binding or creating a receipt or settlement. Retention rows are validated before binding calls, filing reports preserve their reasons, and wrap reports them as kept rather than externally saved. R2 pending rows continue lookup and writing; use a no-rule pending row when filing should be skipped. The shared interface, skills and checkpoint process map document the behavior. Existing profiles need no migration. This release does not announce the Public launch.
