@@ -10,7 +10,9 @@ import filing_catchup
 
 
 def row_succeeded(row, ask):
-    """Carry is successful only for an acknowledged approval route, never an unresolved write."""
+    """Explicit retention or an acknowledged approval route can succeed without saving the item."""
+    if checklist.explicit_retention(row):
+        return True
     if row.get('status') == 'filed' or (row.get('status') == 'dropped' and row.get('binding') is None):
         return True
     if row.get('status') != 'pending' or row.get('ask_status') != 'filed':
@@ -50,27 +52,6 @@ def settled_rows(positions, rows):
         else:
             result.append(dict(row, index=positions[index][0]))
     return result, settled, skipped
-
-
-def kept(rows, count):
-    """Split out keep rows: `status: pending` with a reason and no rule keeps an item carried as judged.
-
-    Returns the other rows and each kept index with its reason. A keep row with a bad index, or one
-    sharing an index with another row, refuses the whole set (hippocampus#529).
-    """
-    if not isinstance(rows, list):
-        return rows, {}
-    keep = [r for r in rows if isinstance(r, dict) and 'rule' not in r and r.get('status') == 'pending']
-    others = [r for r in rows if not any(r is k for k in keep)]
-    indices = [r.get('index') for r in keep]
-    used = [r.get('index') for r in others if isinstance(r, dict)]
-    for row in keep:
-        index, reason = row.get('index'), row.get('reason')
-        if type(index) is not int or not 0 <= index < count or indices.count(index) > 1 or index in used:
-            raise ValueError(f'filing set refused, nothing filed: keep row index {index!r} is invalid or repeated')
-        if not isinstance(reason, str) or not reason.strip():
-            raise ValueError(f'filing set refused, nothing filed: keep row {index} needs a reason')
-    return others, {row['index']: row['reason'] for row in keep}
 
 
 def subset(data, rows):
@@ -159,17 +140,14 @@ def run(module, supplied, args):
             raise ValueError(f'no filing rows for {len(loops)} carried items: supply a row for each item judged, '
                              'or a pending row with a reason to keep it; nothing filed')
         rows, report['already_settled'], skipped = settled_rows(initial.positions, rows)
-        rows, keep = kept(rows, len(loops))
         if skipped:
             report['skipped_rows'] = skipped
             report['errors'].append('filing rows could not be mapped to written loops; skipped without filing')
         data, rows, without_row = subset(data, rows)
         identity = lambda loop: ({'session_id': loop.get('session_id'), 'produced_at': loop.get('produced_at'),
                                   'type': loop.get('type'), 'text': loop.get('context')} if isinstance(loop, dict) else loop)
-        if any(i not in keep for i, _ in without_row):
-            report['carried_without_row'] = [identity(loop) for i, loop in without_row if i not in keep]
-        if keep:
-            report['kept'] = [dict(identity(loops[i]), reason=reason) for i, reason in sorted(keep.items())]
+        if without_row:
+            report['carried_without_row'] = [identity(loop) for _, loop in without_row]
         without_row = [loop for _, loop in without_row]
         # Validate the entire set before dispatching asks. Their writer shares
         # the record lookup protocol; file_items validates the returned owner.
@@ -180,7 +158,7 @@ def run(module, supplied, args):
         rows = copy.deepcopy(rows)
         for row in rows:
             item = data['resume']['open_loops'][row['index']]
-            if checklist.filing_binding(row['rule'], item, row) != 'ask':
+            if checklist.explicit_retention(row) or checklist.filing_binding(row['rule'], item, row) != 'ask':
                 continue
             if row.get('status') == 'filed':
                 try:
@@ -216,6 +194,8 @@ def run(module, supplied, args):
         code, lint = module.lint_output(path)
         if code:
             report['errors'].append(lint)
+        report['kept'] = [dict(identity(r['item']), reason=r['reason'])
+                          for r in filed['filing']['items'] if checklist.explicit_retention(r)]
         report['filed'] = [r for r in filed['filing']['items'] if r['status'] == 'filed']
         report['unfiled'] = filed['resume']['open_loops']
         report['items'] = filed['filing']['items']

@@ -27,8 +27,14 @@ R1 and R6 still drop with a reason; knowledge and lessons keep their native step
 Read-dependent rules require a successful record read before any write.
 Do not invent a successful read when the binding is unavailable.
 An R2 pending row remains eligible for a ticket write; a retention reason does
-not suppress lookup or writing. In a durable checkpoint, retain an item with
-`{"index": N, "status": "pending", "reason": "..."}` and no rule instead.
+not suppress lookup or writing. In record, checklist file, or durable checkpoint,
+retain an item with `{"index": N, "status": "pending", "reason": "..."}`
+and no rule instead.
+Use a unique in-range integer index and a nonempty string reason. Retention rows
+are validated before any binding call and preserve the complete item, producing
+identity and decision provenance. They call no binding and create no receipt or
+settlement. The filing report keeps the reason; wrap reports them as kept,
+never externally saved.
 Ticket requests accept an object anchor, an omitted anchor, or null. A non-object
 anchor fails before lookup, even with an explicit destination; keep the original
 item and identity rather than parsing a string anchor.

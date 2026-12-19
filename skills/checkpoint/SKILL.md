@@ -28,7 +28,12 @@ files nothing.
 An empty set while items are carried is refused (exit 1, "no filing rows for N carried items"); to keep an item on purpose, give it `{"index": N, "status": "pending", "reason": "..."}` with no rule.
 An R2 pending row can execute a ticket write even when its reason says to retain
 the item. Use the no-rule form for retention; it preserves the payload without
-requiring or fabricating producing identity or a receipt.
+requiring or fabricating producing identity or a receipt. The same no-rule row
+works in the record step and checklist file; keep its index aligned with that
+step's supplied items. Use unique in-range integer indexes and nonempty string
+reasons. Shared validation runs before bindings; retained items keep their full
+content and decision provenance, never settle, and are reported as kept rather
+than externally saved.
 For an ask awaiting the user's answer that must be delivered now, use
 `status: "pending"` with `ask_delivery: "requested"`. This explicitly requests
 lookup and delivery; it is not a receipt. Plain pending, dropped, failed,

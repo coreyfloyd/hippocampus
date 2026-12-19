@@ -48,7 +48,13 @@ An empty set while the written handoff carries items is refused: `errors` names
 `{"index": N, "status": "pending", "reason": "..."}` with no `rule` keeps its item
 carried as judged; `kept` lists each such item's identity with its reason, and the
 pass can exit 0. A keep row without a reason, out of range, or sharing an index with
-another row refuses the set.
+another row refuses the set. The same no-rule pending row is accepted by
+checklist `record` and `file` at the shared filing boundary. Indexes must be
+unique in-range integers and reasons nonempty strings, validated before any
+binding call. Retention preserves the complete item and decision provenance;
+it creates no identity, receipt or settlement. Filing `items` retains each
+reason and wrap reports these items as kept, never externally saved. R2 pending
+rows continue to perform lookup and write.
 The rows present are validated as one set: one invalid row refuses the set
 (`filing set refused, nothing filed: <reason>` in `errors`), nothing is filed, and every
 item stays carried. Two passes that file the same identity (a pickup's durable checkpoint
