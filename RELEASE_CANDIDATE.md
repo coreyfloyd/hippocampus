@@ -1,32 +1,28 @@
-# Release candidate: 0.19.0
+# Release candidate: 0.19.1
 
 ## Scope
 
-Package the fixes and additions merged since 0.18.0 through [PR537](https://github.com/coreyfloyd/hippocampus/pull/537): missing sweep ticket destinations are resolved through the profile's open ticket search, unattended decision asks can be routed by the host, Claude Code folder trust follows each installed release, and several sweep, lesson and durable checkpoint fixes. This release does not announce the Public launch milestone.
+Package the durable report publication fix merged since 0.19.0 in [PR561](https://github.com/coreyfloyd/hippocampus/pull/561), with its documentation and tests. This release does not announce the Public launch milestone.
 
 ## Included
 
-- Sweep ticket destinations: an offered item that needs a ticket search but carries no target repository now uses the profile's unchanged `open_ticket_search` request. One relevant open match becomes a comment target, several plausible matches become an ask, and only a successful empty search proceeds toward creation. Failed, unbound, unsupported or malformed reads keep the item ([PR546](https://github.com/coreyfloyd/hippocampus/pull/546)).
-- Ticket anchors are checked before record bindings run: a malformed anchor gives a structured error, exit 1 and no binding calls, and leaves the item carried ([PR544](https://github.com/coreyfloyd/hippocampus/pull/544)).
-- Routed decision asks: an ask binding may declare `"routed_owner": true` in place of `owner_agent`, so the host's ask writer chooses the owner for each ask. A command-only binding is still refused for durable asks ([PR528](https://github.com/coreyfloyd/hippocampus/pull/528)).
-- Claude Code folder trust: `scripts/install-claude.py` records trust for the active release's resolved `skills` folder, so an unattended session that adds that folder does not stop at the trust prompt after an upgrade ([PR537](https://github.com/coreyfloyd/hippocampus/pull/537)).
-- Sweep: the batch holds distinct item identities rather than copies ([PR534](https://github.com/coreyfloyd/hippocampus/pull/534)); the human report is separated from the authoritative journal, and archive undo records survive source recreation ([PR533](https://github.com/coreyfloyd/hippocampus/pull/533)); lessons for protected targets no longer fill the apply limit ([PR519](https://github.com/coreyfloyd/hippocampus/pull/519)).
-- `apply-lessons` applies copies of one lesson once ([PR535](https://github.com/coreyfloyd/hippocampus/pull/535)).
-- A durable checkpoint pass that files nothing while the handoff carries items now exits 1; items kept on purpose need a pending row with a reason ([PR530](https://github.com/coreyfloyd/hippocampus/pull/530)).
-- Documentation: process maps for checkpoint, wrap-up, sweep and decisions ([PR526](https://github.com/coreyfloyd/hippocampus/pull/526)); research claims that nothing exists must list the catalogs they rest on ([PR523](https://github.com/coreyfloyd/hippocampus/pull/523)); the agent rules keep mapped flows current ([PR521](https://github.com/coreyfloyd/hippocampus/pull/521)).
+- Durable checkpoints load the optional `scheduled_report.command` binding from the selected user profile for Claude Code and Codex. Repository profiles cannot supply or override it; an explicit `--scheduled-report COMMAND` takes precedence ([issue559](https://github.com/coreyfloyd/hippocampus/issues/559), [PR561](https://github.com/coreyfloyd/hippocampus/pull/561)).
+- Publication reports `saved` with a destination receipt, `failed` for malformed configuration or adapter failure, or `not_configured` when neither a profile binding nor a CLI command is supplied. Local reports, filing receipts and continuation remain available when publication fails; reporting is attempted even after filing failures.
+- Setup accepts the optional report binding, preserves it when omitted and removes it when explicitly set to null. The profile example, interface, skill instructions and checkpoint process map document the binding, precedence and read-only deployment checks ([profile example](docs/examples/profile.md), [interface](INTERFACE.md), [checkpoint map](docs/architecture/mechanisms/checkpoint.html)).
+- The [lesson-identity retrospective](docs/reports/2026-12-19-165-retrospective-investigation.md) records the investigation of [issue165](https://github.com/coreyfloyd/hippocampus/issues/165); it is documentation, not a new implementation fix ([PR560](https://github.com/coreyfloyd/hippocampus/pull/560)).
 
 ## Migration
 
-Existing installations and profile formats need no migration. `routed_owner` is opt-in; bindings that name `owner_agent` behave as before.
+Existing profiles need no migration. To configure durable publication, add the optional `scheduled_report` command binding to the user profile. The explicit CLI command remains available and takes precedence. Without either command, local-only success remains valid.
 
 ## Compatibility and operational boundaries
 
-Claude Code and Codex use the same commands. Two refusals are new: a durable checkpoint pass with an empty filing set while items are carried, and a malformed ticket anchor, each exit 1 without filing. A caller that relied on either succeeding must supply filing rows or a valid anchor. The Claude Code trust record changes only the entry for the active release's `skills` folder and writes nothing when it is already set.
+Claude Code and Codex share the binding and report protocol. Ordinary checkpoints do not publish. Enrollment remains separate and explicit; a backend refusal fails publication without enrolling a session. This metadata preparation does not change profiles, scheduler jobs or live installations.
 
 ## Verification and publication state
 
-Candidate preparation is in progress. Full pull-request CI and the release runbook's candidate checks are required before publication. No release signature or publication is claimed here. The exact immutable unsigned candidate will be frozen after merge; signing requires the exact SIGN approval in the candidate approval thread.
+Metadata preparation is in progress. Targeted release checks and full pull-request CI are required; no green CI, release signature, publication or deployment is claimed here. The exact immutable unsigned candidate must be built and frozen after the metadata pull request merges. Signing requires fresh approval for that exact 0.19.1 candidate through the normal signing operation; approval for 0.19.0 does not authorize 0.19.1.
 
 ## Release-note draft
 
-Hippocampus 0.19.0 resolves sweep items that need a ticket but carry no target repository by searching open tickets through the configured reader, and lets a host route unattended decision asks to the right owner. Claude Code installs now record folder trust for each release's skills folder, so unattended sessions keep running after an upgrade. The sweep batches distinct items, separates its short report from its journal and stops protected lessons filling the apply limit; apply-lessons applies repeated copies of a lesson once; and a durable checkpoint pass that files nothing while carrying items, or a malformed ticket anchor, now fails clearly instead of passing. Existing installations and profiles need no migration. This release does not announce the Public launch.
+Hippocampus 0.19.1 lets durable checkpoints in Claude Code and Codex publish through the optional `scheduled_report.command` in the selected user profile. An explicit `--scheduled-report COMMAND` takes precedence; repository profiles cannot bind it. Reports distinguish saved publication with a receipt, failed publication (including malformed configuration), and publication that is not configured, while retaining local reports, filing receipts and continuation after failures. Setup and documentation cover the optional binding and read-only deployment checks. Existing profiles need no migration, ordinary checkpoints do not publish, and session enrollment remains explicit. The package also includes a lesson-identity investigation report, with no new implementation fix from that investigation. This release does not announce the Public launch.
