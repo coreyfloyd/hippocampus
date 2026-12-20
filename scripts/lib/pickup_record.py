@@ -13,7 +13,7 @@ import sys
 from checklist import ask_binding, compose, has_ask_owner, load_profile, record_read_binding
 import record_write
 from record_read import verdict
-from handoff import (ambient_session_id, carry_limit, pickup_filing, record_pickup,
+from handoff import (ambient_session_id, carried_items, carry_limit, pickup_filing, record_pickup,
                      retained_session_items, session_item_identity, spill_line)
 
 
@@ -126,7 +126,14 @@ def prepare(report, no_commitments=False):
     handoff = report['handoff']
     references = []
     # Ticket pointers are typed anchors, not text mined from a transcript.
-    for loop in handoff['resume'].get('open_loops', []):
+    loops = handoff['resume'].get('open_loops', [])
+    if handoff.get('spilled_count'):
+        # Spilled loops sit in the producing session's ledger, not the handoff.
+        try:
+            loops = [row['item'] for row in carried_items(handoff, handoff['subject'].get('session_id', ''))]
+        except (OSError, ValueError) as error:
+            line(report, 'Spilled items not read for ticket status: ' + ' '.join(str(error).split()))
+    for loop in loops:
         anchor = loop.get('anchor') if isinstance(loop, dict) else None
         reference = anchor.get('ticket') if isinstance(anchor, dict) else None
         if isinstance(reference, str) and reference.strip() and reference not in references:

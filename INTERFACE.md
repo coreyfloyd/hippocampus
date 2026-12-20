@@ -568,7 +568,8 @@ record pointers and carried commitments labeled "from handoff". With no user
 binding it states that no record read is bound. With a binding it adds
 `record_read.command` and `record_read.requests` for the agent to run; it never
 executes the skill. Requests use the resumed session identity and full handoff.
-Ticket references come from handoff open-loop `anchor.ticket` pointers, without
+Ticket references come from handoff open-loop `anchor.ticket` pointers, spilled
+items included, without
 service-specific parsing. Profile resolution matches the checklist user profile;
 an invalid or unreadable profile is a record-read failure.
 

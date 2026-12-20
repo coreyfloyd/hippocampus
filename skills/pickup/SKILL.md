@@ -166,7 +166,7 @@ the script never executes its name as a shell command. Read the bound skill and
 run it once for each prepared request, respecting its read-only contract:
 
 - `ticket_status` asks for the distinct ticket references in handoff open-loop
-  `anchor.ticket` pointers. Keep the reference strings intact. Each requested
+  `anchor.ticket` pointers, spilled items included. Keep the reference strings intact. Each requested
   reference must return one row, including an explicit `not_found` row for an
   unresolved reference.
 - `commitments` passes the **resumed session's** id, its repository, and its
