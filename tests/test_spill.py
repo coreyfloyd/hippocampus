@@ -1,0 +1,484 @@
+"""Spilled items remain available to pickup, filing and the abandoned-session sweep."""
+import json
+import os
+import subprocess
+import sys
+from datetime import datetime, timezone
+
+import pytest
+
+from test_retained_session_items import command, checkpoint, checkpoint_output, handoff, lesson, ROOT
+from test_sweep import sandbox
+
+
+def configure(tmp_path, mode='spill'):
+    (tmp_path / 'config.json').write_text(json.dumps({'carry_limit': 4, 'carry_limit_mode': mode}))
+
+
+def items(session='A', count=7):
+    return [lesson(session, context=f'Fixture item {i}', produced_at=f'2026-11-05T12:00:0{i}Z')
+            for i in range(count)]
+
+
+def listing(tmp_path, session):
+    result = command(tmp_path, session, 'scripts/lib/handoff.py', 'carried-items',
+                     '--path', tmp_path / f'{session}.json', '--session-id', session)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+@pytest.mark.parametrize('tool', ['claude', 'codex'])
+def test_checkpoint_spills_and_lists_all_identities(tmp_path, tool):
+    configure(tmp_path)
+    output = checkpoint_output(tmp_path, 'A', tool, items())
+    data = handoff(tmp_path, 'A')
+    assert data['resume']['open_loops'] == items()[-4:][::-1]  # Newest first.
+    assert data['spilled_count'] == 3
+    assert 'Spilled 3' in output and 'limit 4' in output and 'checkpoint --durable' in output
+    rows = listing(tmp_path, 'A')
+    assert len(rows) == len({tuple(row['identity']) for row in rows}) == 7
+    assert sum(row['spilled'] for row in rows) == 3
+
+
+@pytest.mark.parametrize('writer', ['pre-compact', 'guard-decide', 'wrap'])
+def test_each_writer_spills(tmp_path, writer):
+    configure(tmp_path)
+    checkpoint(tmp_path, 'A', 'codex', items=items())
+    (tmp_path / 'A.json').unlink()
+    if writer == 'wrap':
+        data = checkpoint(tmp_path, 'A', 'codex', trigger='wrap')
+    else:
+        result = command(tmp_path, 'A', 'scripts/lib/handoff.py', writer,
+                         payload={'session_id': 'A', 'cwd': str(tmp_path), 'trigger': 'auto',
+                                  'transcript_path': str(tmp_path / 'codex/sessions/A.jsonl')})
+        assert result.returncode == 0, result.stderr
+        data = handoff(tmp_path, 'A')
+    assert len(data['resume']['open_loops']) == 4
+    assert data['spilled_count'] == 3
+
+
+@pytest.mark.parametrize('provider', ['claude', 'codex'])
+@pytest.mark.parametrize('writer', ['wrap', 'durable'])
+def test_wrap_validation_accepts_ledger_retained_spilled_items(tmp_path, monkeypatch, provider, writer):
+    from test_durable_checkpoint import invoke
+    configure(tmp_path)
+    monkeypatch.setenv('HIPPOCAMPUS_CONFIG', str(tmp_path / 'config.json'))
+    source = items('fixture')
+    rows = [dict(index=i, rule='R4', status='declined', reason='Keep for later') for i in range(7)]
+    if writer == 'durable':
+        result = invoke(tmp_path, provider, items=source, rows=rows,
+                        profile=lambda _: {'name': 'fixture'})
+        assert result.returncode == 1, result.stderr  # Durable filing still reports the unfiled items.
+        assert json.loads((tmp_path / 'report.json').read_text())['errors'] == []
+        path = tmp_path / 'handoff.json'
+    else:
+        configure(tmp_path, 'report')
+        checkpoint(tmp_path, 'fixture', provider, items=source)
+        filing = tmp_path / 'filing.json'
+        filing.write_text(json.dumps(rows))
+        result = command(tmp_path, 'fixture', 'scripts/lib/checklist.py', 'file',
+                         '--handoff', tmp_path / 'fixture.json', '--filing', filing, tool=provider)
+        assert result.returncode == 0, result.stderr
+        payload = json.loads(result.stdout)
+        configure(tmp_path)
+        result = command(tmp_path, 'fixture', 'scripts/lib/handoff.py', 'checkpoint',
+                         '--cwd', tmp_path, '--session-id', 'fixture', '--trigger', 'wrap',
+                         payload=payload, tool=provider)
+        assert result.returncode == 0, result.stderr
+        path = tmp_path / 'fixture.json'
+    data = json.loads(path.read_text())
+    assert len(data['resume']['open_loops']) == 4 and data['spilled_count'] == 3
+    checked = command(tmp_path, 'fixture', 'scripts/lib/checklist.py', 'wrap-check',
+                      '--written-handoff', path, tool=provider)
+    assert checked.returncode == 0, checked.stderr
+    # The count alone must not excuse a lost copy or a different copy of an identity.
+    written = data['resume']['open_loops']
+    spilled = next(loop for loop in source if loop not in written)
+    row = next(row for row in data['filing']['items'] if row['item'] == spilled)
+    row['item'] = dict(spilled, disposition='Different disposition')
+    path.write_text(json.dumps(data))
+    checked = command(tmp_path, 'fixture', 'scripts/lib/checklist.py', 'wrap-check',
+                      '--written-handoff', path, tool=provider)
+    assert checked.returncode == 1 and 'retained item missing from handoff' in checked.stderr
+    row['item'] = spilled
+    path.write_text(json.dumps(data))
+    (tmp_path / 'ledger/session-touched-paths.fixture.jsonl').unlink()
+    checked = command(tmp_path, 'fixture', 'scripts/lib/checklist.py', 'wrap-check',
+                      '--written-handoff', path, tool=provider)
+    assert checked.returncode == 1 and 'retained item missing from handoff' in checked.stderr
+
+
+@pytest.mark.parametrize('status', ['pending', 'failed', 'read failed', 'uncertain'])
+def test_spill_preserves_real_filing_failures(tmp_path, monkeypatch, status):
+    from test_durable_checkpoint import invoke, owned_ask_profile
+    configure(tmp_path)
+    monkeypatch.setenv('HIPPOCAMPUS_CONFIG', str(tmp_path / 'config.json'))
+    source = [dict(loop, type='commitment', choices=['approve', 'defer']) for loop in items('fixture')]
+    rows = [dict(index=i, rule='R3', status=status, error='Not ready') for i in range(7)]
+    result = invoke(tmp_path, 'codex', items=source, rows=rows, profile=owned_ask_profile)
+    assert result.returncode == 1, result.stderr
+    checked = command(tmp_path, 'fixture', 'scripts/lib/checklist.py', 'wrap-check',
+                      '--written-handoff', tmp_path / 'handoff.json',
+                      '--user-profile', tmp_path / 'profile.json')
+    assert checked.returncode == 1
+    assert 'retained item missing from handoff' not in checked.stderr
+    assert ('read failed: Not ready' if status == 'read failed' else 'still carried with bound ask') in checked.stderr
+
+
+def test_pickup_preserves_every_identity_and_own_items_take_priority(tmp_path):
+    configure(tmp_path)
+    checkpoint(tmp_path, 'A', 'codex', items=items(count=5))
+    result = command(tmp_path, 'B', 'skills/pickup/scripts/pickup.py', '--handoff', tmp_path / 'A.json')
+    assert result.returncode == 0, result.stderr
+    assert any('Spilled 1' in row['line'] and 'checkpoint --durable' in row['line']
+               for row in json.loads(result.stdout)['briefing'])
+    own = items('B', 2)
+    data = checkpoint(tmp_path, 'B', 'codex', items=own)
+    assert data['resume']['open_loops'] == own[::-1] + items(count=5)[-2:][::-1]
+    assert len(listing(tmp_path, 'B')) == 7
+
+
+def test_pickup_copies_all_seven_identities_from_a_handoff_with_three_spilled(tmp_path):
+    configure(tmp_path)
+    checkpoint(tmp_path, 'A', 'codex', items=items())
+    before = {tuple(row['identity']) for row in listing(tmp_path, 'A')}
+    result = command(tmp_path, 'B', 'skills/pickup/scripts/pickup.py', '--handoff', tmp_path / 'A.json')
+    assert result.returncode == 0, result.stderr
+    assert any('Spilled 3' in row['line'] for row in json.loads(result.stdout)['briefing'])
+    checkpoint(tmp_path, 'B', 'codex')
+    copied = listing(tmp_path, 'B')
+    assert len(copied) == 7
+    assert {tuple(row['identity']) for row in copied} == before
+
+
+def test_settlements_restore_spilled_items_once(tmp_path):
+    configure(tmp_path)
+    first = checkpoint(tmp_path, 'A', 'codex', items=items())
+    settled = [dict(loop, recorded=True) for loop in first['resume']['open_loops'][:2]]
+    second = checkpoint(tmp_path, 'A', 'codex', items=settled)
+    written = second['resume']['open_loops']
+    assert len(written) == 4
+    assert len([loop for loop in written if loop not in first['resume']['open_loops']]) == 2
+    assert len(listing(tmp_path, 'A')) == 5
+
+
+TWINS = [lesson(context='Same identity', disposition=disposition)
+         for disposition in ('File the proposal', 'Discuss the proposal')]
+
+
+def limit(tmp_path, value, mode='spill'):
+    (tmp_path / 'config.json').write_text(json.dumps({'carry_limit': value, 'carry_limit_mode': mode}))
+
+
+def latest_ledger_copies(tmp_path, session):
+    rows = [json.loads(line) for line in (tmp_path / 'ledger' / f'session-touched-paths.{session}.jsonl')
+            .read_text().splitlines() if line.strip()]
+    return [row for row in rows if row.get('kind') == 'session_item'][-1]['items']
+
+
+def test_spill_never_splits_an_identity(tmp_path):
+    configure(tmp_path)
+    fixed = [{'context': f'Unretained {i}', 'disposition': 'Keep'} for i in range(3)]
+    checkpoint(tmp_path, 'A', 'codex', resume={'open_loops': fixed}, items=TWINS)
+    data = handoff(tmp_path, 'A')
+    # Three fixed loops leave one slot, too few for both copies, so neither is written.
+    assert data['resume']['open_loops'] == fixed
+    assert data['spilled_count'] == 2
+    rows = [row for row in listing(tmp_path, 'A') if row['item'].get('type')]
+    assert [row['item'] for row in rows] == TWINS
+    assert all(row['spilled'] for row in rows)
+    result = command(tmp_path, 'B', 'skills/pickup/scripts/pickup.py', '--handoff', tmp_path / 'A.json')
+    assert result.returncode == 0, result.stderr
+    checkpoint(tmp_path, 'B', 'codex')
+    assert [row['item'] for row in listing(tmp_path, 'B')] == TWINS
+
+
+def test_spill_keeps_whole_groups_in_priority_order(tmp_path):
+    limit(tmp_path, 3)
+    newest = [lesson(context='Newest', produced_at='2026-11-05T12:00:09Z', disposition=d)
+              for d in ('First', 'Second')]
+    older = lesson(context='Older', produced_at='2026-11-05T12:00:05Z')
+    oldest = lesson(context='Oldest', produced_at='2026-11-05T12:00:01Z')
+    data = checkpoint(tmp_path, 'A', 'codex', items=[oldest, older, *newest])
+    assert data['resume']['open_loops'] == [*newest, older]
+    assert data['spilled_count'] == 1
+    assert [row['item'] for row in listing(tmp_path, 'A') if row['spilled']] == [oldest]
+
+
+@pytest.mark.parametrize('tool', ['claude', 'codex'])
+@pytest.mark.parametrize('where', ['open_loops', 'session_items'])
+def test_resupplying_written_loops_keeps_every_copy(tmp_path, tool, where):
+    limit(tmp_path, 1)
+    first = checkpoint(tmp_path, 'A', tool, items=TWINS)
+    written = first['resume']['open_loops']
+    # A two-copy group cannot fit one slot, so both copies spill and the slot stays empty.
+    assert written == [] and first['spilled_count'] == 2
+    assert [row['item'] for row in listing(tmp_path, 'A')] == TWINS
+    if where == 'open_loops':
+        checkpoint(tmp_path, 'A', tool, resume={'open_loops': written})
+    else:
+        checkpoint(tmp_path, 'A', tool, items=written)
+    assert [row['item'] for row in listing(tmp_path, 'A')] == TWINS
+    assert latest_ledger_copies(tmp_path, 'A') == TWINS
+
+
+@pytest.mark.parametrize('tool', ['claude', 'codex'])
+def test_every_writer_keeps_spilled_copies_of_one_identity(tmp_path, tool):
+    limit(tmp_path, 1)
+    checkpoint(tmp_path, 'A', tool, items=TWINS)
+    script = 'scripts/codex-hook.py' if tool == 'codex' else 'scripts/lib/handoff.py'
+    payload = {'session_id': 'A', 'cwd': str(tmp_path), 'trigger': 'auto',
+               'transcript_path': str(tmp_path / 'codex/sessions/A.jsonl')}
+
+    def check():
+        data = handoff(tmp_path, 'A')
+        assert len(data['resume']['open_loops']) <= 1
+        assert [row['item'] for row in listing(tmp_path, 'A')] == TWINS
+        return data['resume']['open_loops']
+
+    checkpoint(tmp_path, 'A', tool, resume={'open_loops': check()}, trigger='wrap')
+    check()
+    (tmp_path / 'A.json').unlink()
+    result = command(tmp_path, 'A', script, 'guard-decide', payload=payload, tool=tool)
+    assert result.returncode == 0, result.stderr
+    check()
+    for _ in range(2):
+        result = command(tmp_path, 'A', script, 'pre-compact', payload=payload, tool=tool)
+        assert result.returncode == 0, result.stderr
+        check()
+    checkpoint(tmp_path, 'A', tool, resume={'open_loops': check()})
+    check()
+
+
+def test_report_mode_writes_and_keeps_every_copy(tmp_path):
+    limit(tmp_path, 1, 'report')
+    written = checkpoint(tmp_path, 'A', 'codex', items=TWINS)['resume']['open_loops']
+    assert written == TWINS
+    data = checkpoint(tmp_path, 'A', 'codex', resume={'open_loops': written})
+    assert data['resume']['open_loops'] == TWINS
+    assert 'spilled_count' not in data
+
+
+@pytest.mark.parametrize('mode', ['report', 'invalid'])
+def test_report_and_invalid_mode_keep_every_item(tmp_path, mode):
+    configure(tmp_path, mode)
+    output = checkpoint_output(tmp_path, 'A', 'codex', items())
+    assert len(handoff(tmp_path, 'A')['resume']['open_loops']) == 7
+    assert ('Carry limit not checked:' if mode == 'invalid' else 'Carry size 7') in output
+
+
+def test_unretained_loops_are_never_spilled(tmp_path):
+    configure(tmp_path)
+    loops = [{'context': f'Untyped {i}', 'disposition': 'Keep for review'} for i in range(5)]
+    output = checkpoint_output(tmp_path, 'A', 'codex', items(), loops)
+    assert handoff(tmp_path, 'A')['resume']['open_loops'] == loops
+    assert 'Carry size 5' in output
+    assert handoff(tmp_path, 'A')['spilled_count'] == 7
+
+
+def test_sweep_offers_spilled_items(tmp_path, monkeypatch):
+    configure(tmp_path)
+    checkpoint(tmp_path, 'A', 'codex', items=items())
+    assert handoff(tmp_path, 'A')['spilled_count'] == 3
+    monkeypatch.setenv('HANDOFF_STATE_DIR', str(tmp_path))
+    monkeypatch.setenv('HANDOFF_LEDGER_DIR', str(tmp_path / 'ledger'))
+    monkeypatch.setenv('HIPPOCAMPUS_CONFIG', str(tmp_path / 'config.json'))
+    sys.path.insert(0, str(ROOT / 'scripts/lib'))
+    import sweep
+    found = sweep.discover('all', sweep.settings(), datetime(2030, 1, 1, tzinfo=timezone.utc))
+    candidate = next(row for row in found['candidates'] if row['session_id'] == 'A')
+    assert candidate['abandoned']
+    assert len(candidate['items']) == 7
+
+
+def test_sweep_keeps_source_until_spilled_items_settle(sandbox):
+    from test_sweep import report
+    base, state, config, env = sandbox
+    config.write_text(json.dumps({'carry_limit': 4, 'carry_limit_mode': 'spill',
+        'sweep': {'report_location': str(base / 'reports')}}))
+    env['HANDOFF_LEDGER_DIR'] = str(base / 'ledger')
+    data = checkpoint(base, 'A', 'codex', items=items())
+    data['written_at'] = '2020-01-01T00:00:00Z'
+    data['resume']['session_history'][-1]['produced_at'] = data['written_at']
+    path = state / 'A.json'
+    path.write_text(json.dumps(data))
+    os.utime(path, (1577836800, 1577836800))
+    # Settle the written copies without changing the abandoned handoff snapshot.
+    def settle(loops):
+        receipts = base / 'receipts.jsonl'
+        receipts.write_text(''.join(json.dumps({'identity': {
+            'session_id': loop['session_id'], 'produced_at': loop['produced_at'],
+            'type': loop['type'], 'text': loop['context']}, 'disposition': 'dropped',
+            'reason': 'Fixture judgment complete', 'destination': None,
+            'settled_at': '2026-12-01T00:00:00Z', 'settled_by': 'A'}) + '\n' for loop in loops))
+        result = command(base, 'A', 'scripts/lib/handoff.py', 'settle-identity', '--receipts', receipts)
+        assert result.returncode == 0, result.stderr
+    settle(data['resume']['open_loops'])
+    evidence = base / 'open.json'
+    evidence.write_text(json.dumps({'session_ids': [], 'method': 'fixture inspection'}))
+    _, result = report(sandbox, '--interactive', '--open-sessions', str(evidence))
+    section = result['directories'][str(base)]
+    assert len(section['filing_outcomes']) == 3
+    assert section['handoffs_kept'] and not section['handoffs_archived']
+    settle(items())
+    _, result = report(sandbox, '--interactive', '--open-sessions', str(evidence))
+    section = result['directories'][str(base)]
+    assert section['handoffs_archived']
+
+
+def test_codex_adapter_pre_compaction_writes_and_reports_spill(tmp_path):
+    configure(tmp_path)
+    checkpoint(tmp_path, 'A', 'codex', items=items())
+    result = command(tmp_path, 'A', 'scripts/codex-hook.py', 'pre-compact',
+                     payload={'session_id': 'A', 'cwd': str(tmp_path), 'trigger': 'auto',
+                              'transcript_path': str(tmp_path / 'codex/sessions/A.jsonl')})
+    assert result.returncode == 0, result.stderr
+    assert len(handoff(tmp_path, 'A')['resume']['open_loops']) == 4
+    assert 'Spilled 3' in json.loads(result.stdout)['systemMessage']
+
+
+def test_codex_adapter_stop_prints_spill_without_a_stop_decision(tmp_path):
+    configure(tmp_path)
+    checkpoint(tmp_path, 'A', 'codex', items=items())
+    (tmp_path / 'A.json').unlink()
+    result = command(tmp_path, 'A', 'scripts/codex-hook.py', 'guard-decide',
+                     payload={'session_id': 'A', 'cwd': str(tmp_path),
+                              'transcript_path': str(tmp_path / 'codex/sessions/A.jsonl')})
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == ''
+    assert len(handoff(tmp_path, 'A')['resume']['open_loops']) == 4
+    assert 'Spilled 3' in result.stderr
+
+
+def test_report_mode_matches_absent_mode_for_checkpoint_and_lint(tmp_path):
+    configure(tmp_path, 'report')
+    explicit = checkpoint_output(tmp_path, 'A', 'codex', items())
+    first_pickup = command(tmp_path, 'B', 'skills/pickup/scripts/pickup.py', '--handoff', tmp_path / 'A.json')
+    first_lint = command(tmp_path, 'A', 'scripts/lib/handoff.py', 'lint', tmp_path / 'A.json')
+    (tmp_path / 'config.json').write_text(json.dumps({'carry_limit': 4}))
+    absent = checkpoint_output(tmp_path, 'A', 'codex', items())
+    second_pickup = command(tmp_path, 'C', 'skills/pickup/scripts/pickup.py', '--handoff', tmp_path / 'A.json')
+    second_lint = command(tmp_path, 'A', 'scripts/lib/handoff.py', 'lint', tmp_path / 'A.json')
+    assert explicit == absent
+    assert (first_lint.returncode, first_lint.stdout, first_lint.stderr) == (
+        second_lint.returncode, second_lint.stdout, second_lint.stderr)
+    assert 'spilled_count' not in handoff(tmp_path, 'A')
+    assert first_pickup.returncode == second_pickup.returncode == 0
+    assert ([row for row in json.loads(first_pickup.stdout)['briefing'] if row.get('source') == 'carry_limit']
+            == [row for row in json.loads(second_pickup.stdout)['briefing'] if row.get('source') == 'carry_limit'])
+
+
+def test_durable_files_spilled_rows_and_limits_final_handoff(tmp_path, monkeypatch):
+    from test_durable_checkpoint import invoke
+    configure(tmp_path)
+    monkeypatch.setenv('HIPPOCAMPUS_CONFIG', str(tmp_path / 'config.json'))
+    own = [dict(loop, type='open_loop', anchor={'ticket': 'example/project#1'})
+           for loop in items('fixture')]
+    first = invoke(tmp_path, 'codex', durable=False, items=own)
+    assert first.returncode == 0, first.stderr
+    assert json.loads((tmp_path / 'handoff.json').read_text())['spilled_count'] == 3
+    rows = [{'index': i, 'rule': 'R2', 'status': 'pending', 'read_status': 'ok'} for i in (0, 1, 6)]
+    result = invoke(tmp_path, 'codex', items=own, rows=rows)
+    assert result.returncode == 0, result.stderr
+    report = json.loads((tmp_path / 'report.json').read_text())
+    assert len(report['filed']) == 3
+    assert len(json.loads((tmp_path / 'store.json').read_text())) == 3
+    assert all(row['receipt']['destination'] for row in report['filed'])
+    data = json.loads((tmp_path / 'handoff.json').read_text())
+    assert len(data['resume']['open_loops']) == 4
+    assert all(loop not in data['resume']['open_loops'] for loop in (own[0], own[1], own[6]))
+
+
+def test_spilled_ask_is_listed_by_the_report(tmp_path):
+    limit(tmp_path, 1)
+    owed = lesson(context='Owed choice', choices=['Apply', 'Decline'])
+    data = checkpoint(tmp_path, 'A', 'codex', items=[owed, lesson(produced_at='2026-11-05T12:00:09Z')])
+    assert owed not in data['resume']['open_loops'] and data['spilled_count'] == 1
+    results = tmp_path / 'results.json'
+    results.write_text(json.dumps([dict(id=step, status='carried' if step in ('record', 'persist') else 'run',
+                                        writes=[]) for step in ['record', 'knowledge', 'lessons', 'persist', 'handoff']]))
+    result = command(tmp_path, 'A', 'scripts/lib/checklist.py', 'report', '--handoff', tmp_path / 'A.json',
+                     '--results', results)
+    report = json.loads(result.stdout)
+    assert [ask['text'] for ask in report['asks'] if ask.get('choices')] == ['Owed choice']
+
+
+@pytest.mark.parametrize('tool', ['claude', 'codex'])
+def test_an_item_the_wrap_keeps_is_never_spilled(tmp_path, tool):
+    from test_retained_session_items import receipt, settle_identity, wrap_filing
+    limit(tmp_path, 1)
+    newer = lesson(context='Newer', produced_at='2026-11-05T12:00:09Z')
+    checkpoint(tmp_path, 'A', tool, items=[lesson()])
+    assert settle_identity(tmp_path, [receipt(lesson())], tool)[0] == 0
+    data = handoff(tmp_path, 'A')
+    data['resume']['open_loops'] = [lesson(), newer]
+    (tmp_path / 'A.json').write_text(json.dumps(data))
+    kept = wrap_filing(tmp_path, 'A', tool, *({'index': i, 'rule': 'R4', 'status': 'declined',
+                                               'reason': 'The user wants to discuss it first.'} for i in (0, 1)))
+    result = command(tmp_path, 'A', 'scripts/lib/handoff.py', 'checkpoint', '--cwd', tmp_path,
+                     '--session-id', 'A', '--trigger', 'wrap', tool=tool, payload=kept)
+    assert result.returncode == 0, result.stderr
+    assert lesson() in handoff(tmp_path, 'A')['resume']['open_loops']
+
+
+def pickup_with_record_read(tmp_path, session, handoff_path):
+    profile = tmp_path / 'read-profile.md'
+    profile.write_text('```checklist-profile\n' + json.dumps({
+        'name': 'user', 'record_read': {'command': '/read-work'}}) + '\n```\n')
+    env = os.environ | {'HANDOFF_LEDGER_DIR': str(tmp_path / 'ledger'), 'HIPPOCAMPUS_CONFIG': str(tmp_path / 'config.json'),
+                        'CHECKLIST_USER_PROFILE': str(profile), 'HOME': str(tmp_path),
+                        'HANDOFF_PATH': str(tmp_path / f'{session}.json'), 'CLAUDE_SESSION_ID': session,
+                        'CLAUDE_CODE_SESSION_ID': session, 'CLAUDE_CODE_ENTRYPOINT': 'cli'}
+    result = subprocess.run([sys.executable, str(ROOT / 'skills/pickup/scripts/pickup.py'), '--handoff', str(handoff_path)],
+                            text=True, capture_output=True, env=env, cwd=tmp_path)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def test_pickup_requests_ticket_status_for_spilled_and_written_loops(tmp_path):
+    configure(tmp_path)
+    anchored = [dict(loop, type='open_loop', anchor={'ticket': f'work:{i}'}) for i, loop in enumerate(items())]
+    data = checkpoint(tmp_path, 'A', 'codex', items=anchored)
+    assert data['spilled_count'] == 3
+    spilled = [loop['anchor']['ticket'] for loop in anchored if loop not in data['resume']['open_loops']]
+    report = pickup_with_record_read(tmp_path, 'B', tmp_path / 'A.json')
+    references = report['record_read']['requests']['ticket_status']['references']
+    assert set(spilled) <= set(references)
+    assert sorted(references) == sorted(f'work:{i}' for i in range(7))
+
+
+def test_carried_items_numbers_match_the_listing_after_filtering(tmp_path):
+    from test_retained_session_items import receipt, settle_identity
+    configure(tmp_path)
+    settled = lesson(context='Settled first')
+    data = checkpoint(tmp_path, 'A', 'codex', items=[settled, *items(count=5)])
+    assert settle_identity(tmp_path, [receipt(settled)], 'codex')[0] == 0
+    empty = {'context': '', 'disposition': 'Keep for review'}
+    data['resume']['open_loops'] = [settled, empty, *data['resume']['open_loops'][1:]]
+    (tmp_path / 'A.json').write_text(json.dumps(data))
+    rows = listing(tmp_path, 'A')
+    assert settled not in [row['item'] for row in rows]
+    # The listing position is the filing index, so an empty loop is named by that position.
+    assert rows[0]['item'] == empty and rows[0]['identity'][-1] == 'open_loops[0]'
+    assert len(rows) == 6 and len({tuple(row['identity']) for row in rows}) == 6
+
+
+@pytest.mark.parametrize('provider', ['claude', 'codex'])
+def test_durable_final_write_keeps_every_copy_of_a_spilled_identity(tmp_path, monkeypatch, provider):
+    from test_durable_checkpoint import invoke
+    limit(tmp_path, 1)
+    monkeypatch.setenv('HIPPOCAMPUS_CONFIG', str(tmp_path / 'config.json'))
+    twins = [dict(twin, session_id='fixture') for twin in TWINS]
+    assert invoke(tmp_path, provider, durable=False, items=twins).returncode == 0
+    data = json.loads((tmp_path / 'handoff.json').read_text())
+    assert data['resume']['open_loops'] == [] and data['spilled_count'] == 2
+    rows = [{'index': i, 'status': 'pending', 'reason': 'Discuss with the user first'} for i in (0, 1)]
+    result = invoke(tmp_path, provider, items=[], loops=twins, rows=rows)
+    assert result.returncode == 0, result.stderr
+    final = json.loads((tmp_path / 'handoff.json').read_text())
+    assert len(final['resume']['open_loops']) <= 1
+    listed = command(tmp_path, 'fixture', 'scripts/lib/handoff.py', 'carried-items',
+                     '--path', tmp_path / 'handoff.json', '--session-id', 'fixture')
+    assert listed.returncode == 0, listed.stderr
+    assert [row['item'] for row in json.loads(listed.stdout)] == twins
+    assert latest_ledger_copies(tmp_path, 'fixture') == twins

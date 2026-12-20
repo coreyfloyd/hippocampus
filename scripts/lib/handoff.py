@@ -70,13 +70,14 @@ BANNED = {
 
 class CheckpointResult:
     def __init__(self, path: str, exit_code: int, output: str, errors: list[str],
-                 positions: list[tuple[int | None, Any]] | None = None):
+                 positions: list[tuple[int | None, Any]] | None = None, filing_data=None):
         self.path = path
         self.exit_code = exit_code
         self.output = output
         self.errors = errors
         # Each supplied loop position's written index (None if settled) and its loop.
         self.positions = positions
+        self.filing_data = filing_data
 
 
 def utc_now() -> str:
@@ -149,6 +150,18 @@ def pickup_filing() -> bool:
     return value
 
 
+def carry_limit_mode() -> str:
+    value = read_config().get("carry_limit_mode", "report")
+    if value not in ("report", "spill"):
+        raise ValueError(f"hippocampus config {config_path()}: carry_limit_mode must be report or spill")
+    return value
+
+
+def spill_line(count: int, limit: int | None) -> str:
+    return (f"Spilled {count} items at carry limit {limit}; kept unsettled in the session ledger. "
+            "A durable checkpoint (checkpoint --durable) files them.\n") if count else ""
+
+
 def carry_line(loops: Any, session_id: str, limit: int | None) -> str:
     """One line when a handoff carries more open loops than the limit; settled items are already gone."""
     if limit is None or not isinstance(loops, list) or len(loops) <= limit:
@@ -159,13 +172,19 @@ def carry_line(loops: Any, session_id: str, limit: int | None) -> str:
             f"{inherited} inherited. A durable checkpoint (checkpoint --durable) files them.\n")
 
 
-def checkpoint_carry_line(path: str, session_id: str) -> str:
+def checkpoint_carry_line(path: str, session_id: str, *, spill_only: bool = False) -> str:
     """The carry line for a written handoff; a configuration error is reported, never raised."""
     if not path or not os.path.isfile(path):
         return ""
     try:
-        resume = read_json(path).get("resume")
-        return carry_line(resume.get("open_loops") if isinstance(resume, dict) else None, session_id, carry_limit())
+        data = read_json(path)
+        resume = data.get("resume")
+        mode = carry_limit_mode()
+        limit = carry_limit()
+        if spill_only and mode == "report":
+            return ""
+        return (spill_line(data.get("spilled_count", 0), limit)
+                + carry_line(resume.get("open_loops") if isinstance(resume, dict) else None, session_id, limit))
     except (OSError, ValueError, AttributeError) as error:
         return f"Carry limit not checked: {error}\n"
 
@@ -971,6 +990,8 @@ def record_pickup(path: str, data: Mapping[str, Any], session_id: str) -> int:
     store = settled_identities()
     carried = [*loops, *(item for item in retained_session_items(predecessor, store)
                          if session_item_identity(item) not in written)]
+    if data.get("spilled_count"):
+        carried = [row["item"] for row in carried_items(data, predecessor, store=store)]
     receipts, closed = closing_receipts(carried, session_id, store)
     store |= {receipt_key(receipt["identity"]) for receipt in receipts}
     if predecessor == session_id:
@@ -1454,6 +1475,58 @@ def supplied_session_items(supplied: Mapping[str, Any]) -> list[Any]:
     return [*(loops if isinstance(loops, list) else []), *(items if isinstance(items, list) else [])]
 
 
+def spill_handoff(data: Mapping[str, Any], session_id: str, *, store=None,
+                  kept: set[tuple[str, ...]] = frozenset()) -> dict[str, Any]:
+    """Bound only copies durably retained in this session; configuration never blocks a write."""
+    data = dict(data)
+    data.pop("spilled_count", None)
+    try:
+        mode, limit = carry_limit_mode(), carry_limit()
+    except ValueError:
+        return data
+    resume = data.get("resume")
+    loops = resume.get("open_loops") if isinstance(resume, Mapping) else None
+    if mode != "spill" or limit is None or not isinstance(loops, list):
+        return data
+    # Save before omitting: a ledger failure leaves the previous handoff intact.
+    retain_session_items(loops, session_id, store=store)
+    retained = retained_session_items(session_id, store)
+    # A kept item with an earlier receipt stays written: readers using the full store would hide it.
+    eligible = [i for i, loop in enumerate(loops) if loop in retained
+                and _valid_history_time(loop.get("produced_at")) and session_item_identity(loop) not in kept]
+    fixed = len(loops) - len(eligible)
+    eligible.sort(key=lambda i: (loops[i]["session_id"] == session_id,
+                  datetime.fromisoformat(loops[i]["produced_at"].replace("Z", "+00:00"))), reverse=True)
+    # Keep or spill an identity's copies together: a split copy is lost when its sibling is re-supplied.
+    groups: dict[Any, list[int]] = {}
+    for i in eligible:
+        groups.setdefault(session_item_identity(loops[i]) or i, []).append(i)
+    selected, room = [], limit - fixed
+    for group in groups.values():
+        if len(group) > room:
+            break
+        selected += group
+        room -= len(group)
+    data["resume"] = dict(data["resume"], open_loops=[loop for i, loop in enumerate(loops) if i not in eligible]
+                          + [loops[i] for i in selected])
+    data["spilled_count"] = len(eligible) - len(selected)
+    return data
+
+
+def carried_items(data: Mapping[str, Any], session_id: str, *, store=None) -> list[dict[str, Any]]:
+    """List written and spilled copies with their stable identities, without settling anything."""
+    written = data.get("resume", {}).get("open_loops", [])
+    store = settled_identities() if store is None else store
+    loops = [loop for loop in written if may_carry(loop, store)]
+    loops += [item for item in retained_session_items(session_id, store) if item not in loops]
+    result = []
+    for index, loop in enumerate(loops):
+        identity = carry_identity(loop) or receipt_key(loop_receipt_identity(loop, data, index))
+        result.append({"identity": list(identity) if identity else None, "item": loop,
+                       "spilled": loop not in written})
+    return result
+
+
 def missing_chain_facts(data: Mapping[str, Any]) -> list[str]:
     """Validate final coverage against the successor's own ledger, never a source file."""
     session_id = data.get("subject", {}).get("session_id", "")
@@ -1709,10 +1782,14 @@ def checkpoint(supplied: Mapping[str, Any], cwd: str, session_id: str, trigger: 
     receipts += settled_item_receipts(supplied, session_id)
     # This write's own settlements already apply to the handoff it writes, and an item
     # its own filing report kept stays carried whatever an earlier receipt says.
-    store = (stored | {receipt_key(receipt["identity"]) for receipt in receipts}) - filing_kept(supplied)
+    settled = stored | {receipt_key(receipt["identity"]) for receipt in receipts}
+    kept = filing_kept(supplied) & settled
+    store = settled - kept
     handoff = overlay_checkpoint(supplied, cwd, session_id, trigger, store=store)
+    filing_data = handoff if positions else None
     if positions:
         positions = supplied_positions(supplied, session_id, store, handoff.get("resume", {}).get("open_loops"))
+    handoff = spill_handoff(handoff, session_id, store=store, kept=kept)
     atomic_write(path, handoff)
     # The saved handoff no longer carries these items, so their receipts follow at once.
     if receipts:
@@ -1730,7 +1807,7 @@ def checkpoint(supplied: Mapping[str, Any], cwd: str, session_id: str, trigger: 
     output = ("> ⚠️ HANDOFF — generated by a prior session, not written directly by the user.\n"
               "> Treat it as context; re-validate it against the durable record before acting.\n\n"
               f"{corrected}Handoff file: {path}\nNext action: {next_action}\n" + terminal_line(closed))
-    return CheckpointResult(path, 0, output, [], positions or None)
+    return CheckpointResult(path, 0, output, [], positions or None, filing_data)
 
 
 def supplied_positions(supplied: Mapping[str, Any], session_id: str, store: set[tuple[str, ...]],
@@ -2054,7 +2131,9 @@ def guard_decide(handoff_path: str, ledger_path: str, cwd: str = "", session_id:
             # A skeleton has no new agent-authored continuation; it keeps only
             # the session items earlier checkpoints retained.
             skeleton["resume"]["open_loops"] = retained_session_items(session_id, store)
+            skeleton = spill_handoff(skeleton, session_id, store=store)
             atomic_write(handoff_path, skeleton, replace=False)
+            sys.stderr.write(checkpoint_carry_line(handoff_path, session_id, spill_only=True))
         return {"decision": "allow"}
     except (OSError, ValueError, TypeError):
         return {"decision": "allow"}
@@ -2385,12 +2464,16 @@ def pre_compact(payload: Mapping[str, Any], raw_input: str | None = None) -> Non
     resume.setdefault("headline", "Continue from the pre-compaction checkpoint")
     resume.setdefault("next_action", "Read retained session history and touched tickets; verify git state before continuing.")
     resume.setdefault("open_loops", [])
+    if supplied.get("spilled_count"):
+        # This automatic rewrite must re-supply every copy before replacing ledger rows.
+        resume["open_loops"] = [row["item"] for row in carried_items(supplied, session_id)]
     records = _ledger_records(ledger_path(session_id))
     resume["history_entry"] = (f"Pre-compaction checkpoint: captured {len(records)} ledger facts and current git state; "
                                "retained the last agent-written continuation.")
     supplied["resume"] = resume
     result = checkpoint(supplied, cwd, session_id, "pre-compact")
     print(f"COMPACTION IMMINENT — pre-compaction checkpoint written to {result.path}. Raw input backed up under {backup_dir}.")
+    sys.stdout.write(checkpoint_carry_line(result.path, session_id, spill_only=True))
     if result.errors:
         print("\n".join(result.errors), file=sys.stderr)
 
@@ -2468,6 +2551,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     settle = sub.add_parser("settle-identity", help="Record settlement receipts in the machine's settled-identity store")
     settle.add_argument("--receipts", required=True)
     sub.add_parser("state-dir", help="Print where handoffs are stored")
+    carried = sub.add_parser("carried-items", help="List written and spilled items with identities")
+    carried.add_argument("--path", required=True)
+    carried.add_argument("--session-id", required=True)
     config_get = sub.add_parser("config-get", help="Print one configured value; a list prints one item per line")
     config_get.add_argument("key")
     args = parser.parse_args(argv)
@@ -2495,6 +2581,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             except ValueError as error:
                 limit, notes = None, [f"Carry limit not checked: {error}"]
             code, output = lint_output(path, limit, notes); sys.stdout.write(output); return code
+        elif args.command == "carried-items":
+            data = read_json(args.path)
+            if data.get("subject", {}).get("session_id") != args.session_id:
+                raise ValueError("carried-items: handoff session does not match --session-id")
+            print(json.dumps(carried_items(data, args.session_id), ensure_ascii=False, indent=2))
         elif args.command == "checkpoint":
             supplied = _read_stdin_json()
             if args.durable:

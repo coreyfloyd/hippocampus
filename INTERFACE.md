@@ -205,6 +205,7 @@ an empty configuration.
 | `harness_enforcement_reference` | string | Optional slim-harness enforcement reference; require an absolute path or a `~/` path (expand `~` to the current user’s home). Ordinary relative paths are configuration errors, never relative to the working directory. If absent, report “no enforcement reference configured” and inspect hooks directly. |
 | `pickup` | object | Only `filing`: `true` or `false`, default `false`. The pickup filing setting: when true, pickup reports `inherited_to_file` (section 3, Pickup filing). Independent of `sweep.mode`. |
 | `carry_limit` | positive integer or `false` | The carry limit: checkpoint, pickup and lint report a carry size above it. `false` turns the report off; absent or null means 300. |
+| `carry_limit_mode` | `report` or `spill` | Absent means `report` (existing behavior). `spill` bounds written open loops at `carry_limit`, except items not retained in the ledger. Invalid or unreadable configuration preserves all items and prints `Carry limit not checked: <reason>`. |
 | `prune_days` | positive integer | Age in days at which a handoff becomes a `stale_transcript` prune candidate. Shared by Claude and Codex; `PICKUP_PRUNE_DAYS` overrides it. Default: 7. |
 | `unattended` | object | Optional unattended mode, section 6. |
 | `sweep` | object | Sweep settings, including `batch_size` (positive integer, default 50: items one run offers for judgment) and `apply_limit` (non-negative integer, default 10: lessons one run applies); every key is in [sweep usage](docs/sweep.md#configuration). |
@@ -433,6 +434,33 @@ leave out settled items; lint counts the loops as written and reads no store. Th
 never blocks a write, a pickup or a stop: an unreadable limit is printed as
 `Carry limit not checked: <reason>`.
 
+**Spilled items.** With `carry_limit_mode: "spill"`, checkpoint, pre-compaction,
+stop skeleton, wrap and durable checkpoint writes keep at most the carry limit's
+number of open loops. Only copies saved in the session ledger may be spilled;
+untyped loops, artifacts and items the write's own filing report kept despite an
+earlier receipt always stay written and use space first. The remaining
+space holds the writing session's own items first, then inherited items, newest
+first by producing time in each group. Copies of one identity are kept or spilled
+together; filling stops at the first identity that does not fit. The handoff's top-level `spilled_count`
+records how many copies were omitted (zero in spill mode when none were omitted;
+absent in report mode). No item is settled by spilling. Writes print
+`Spilled N items at carry limit L; ... checkpoint --durable ...` (Stop uses stderr
+to preserve the hook's decision protocol). Pickup reports this count with
+`source: "spilled_items"` and copies every retained identity into the successor.
+The sweep offers spilled items for judgment and keeps the handoff until they settle;
+pickup's prune never archives a handoff with spilled items. The checklist report
+lists the asks of spilled items with those of written loops.
+
+`python3 scripts/lib/handoff.py carried-items --path <handoff> --session-id <session>`
+lists all unsettled carried copies as JSON rows with `identity` (producer, producing
+time, type, context), `item`, and `spilled` (boolean). Unretained loops use their
+settlement identity. The session must match the handoff. To file spilled items,
+supply the listing's items in that order as `resume.open_loops` to
+`checkpoint --durable`; filing-row indices address that complete supplied list,
+before the writer applies the carry limit. Without re-supplied items, rows index
+the supplied loops followed by restored ledger items, as before. The durable
+report includes all unfiled items; its final handoff is bounded again.
+
 **Pickup filing.** With `pickup.filing` true, a selected handoff's pickup report has
 `inherited_to_file`: `{"count": N, "items": [...]}`, the successor's unsettled inherited
 items after the copy, with their original identities. `items` holds every copy of an
@@ -540,7 +568,8 @@ record pointers and carried commitments labeled "from handoff". With no user
 binding it states that no record read is bound. With a binding it adds
 `record_read.command` and `record_read.requests` for the agent to run; it never
 executes the skill. Requests use the resumed session identity and full handoff.
-Ticket references come from handoff open-loop `anchor.ticket` pointers, without
+Ticket references come from handoff open-loop `anchor.ticket` pointers, spilled
+items included, without
 service-specific parsing. Profile resolution matches the checklist user profile;
 an invalid or unreadable profile is a record-read failure.
 
