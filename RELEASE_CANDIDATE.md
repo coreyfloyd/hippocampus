@@ -1,34 +1,32 @@
-# Release candidate: 0.18.0
+# Release candidate: 0.19.2
 
 ## Scope
 
-Add reusable installation and repository instruction composition, and package the memory-layer follow-ups merged since 0.17.0 through [PR504](https://github.com/coreyfloyd/hippocampus/pull/504), plus the scheduled-pass, sweep-destination and knowledge-routing fixes merged through [PR510](https://github.com/coreyfloyd/hippocampus/pull/510), [PR512](https://github.com/coreyfloyd/hippocampus/pull/512) and [PR513](https://github.com/coreyfloyd/hippocampus/pull/513), and the durable checkpoint cadence report from [PR514](https://github.com/coreyfloyd/hippocampus/pull/514). This release does not announce the Public launch milestone.
+Package the shared explicit retention handling merged since 0.19.1 in [PR566](https://github.com/coreyfloyd/hippocampus/pull/566), with its documentation and tests. This release does not announce the Public launch milestone.
 
 ## Included
 
-- Sweep reports are concise derived Markdown. Act and undo preserve full recovery state in separate JSON sweep journals; watch-only and retention write only their report.
-
-- Configured installation composition: explicit source selections and Claude Code/Codex targets, user-text preservation, legacy ownership checks, source-artifact publication and transactional rollback. Installation paths, source choices and reporting integration belong to the caller. See [the composition contract](docs/installation-composition.md).
-- Repository project instruction composition: generate the project section from CLAUDE.md, preserve the committed rules block and following text, refuse incomplete markers and oversized output, and support a read-only drift check.
-- Memory follow-ups: retirement requires a rules destination or a file containing the lesson; the default rules source is a lesson destination; retirement ordering uses content and written time; disabled memory remains available for lookup; memory filename titles are bounded. These changes shipped together through PR504.
-- Producer attribution is populated and checked on session items; an explicit Codex harness selection outranks inherited Claude variables; lessons are committed at delivery rather than on gated branches. These changes also shipped through PR504.
-- Scheduled durable passes: a skill load inside a scheduled pass no longer counts as new session activity, so an idle session is not made eligible for another pass by its own pass. Real prompts and manual checkpoint commands still count ([PR510](https://github.com/coreyfloyd/hippocampus/pull/510)).
-- Sweep ticket destinations: a new read-only `resolve-destination` step resolves the repository for an offered item that needs a new ticket after an empty open-ticket search, or reports the uncertainty for an ask, instead of emitting a destination the ticket writer refuses ([PR512](https://github.com/coreyfloyd/hippocampus/pull/512)).
-- Knowledge capture with malformed lesson routing: wrap now captures knowledge as sweep already did; lessons stay carried with their error reported, and lesson application, delivery and slim keep strict authorization ([PR513](https://github.com/coreyfloyd/hippocampus/pull/513)).
-- A report of the observed durable checkpoint cadence, [docs/reports/durable-checkpoint-cadence.md](docs/reports/durable-checkpoint-cadence.md) ([PR514](https://github.com/coreyfloyd/hippocampus/pull/514)).
+- Record, checklist file and durable checkpoint accept the same explicit retention row: `{"index": N, "status": "pending", "reason": "..."}` with no `rule`. Indexes must be unique in-range integers and reasons nonempty strings; validation precedes binding calls ([issue564](https://github.com/coreyfloyd/hippocampus/issues/564), [PR566](https://github.com/coreyfloyd/hippocampus/pull/566)).
+- Explicit retention preserves the complete item, producing identity and decision provenance without a binding call, new identity, receipt or settlement. Filing reports retain the reason; wrap reports retained items as kept rather than externally saved.
+- R2 pending rows remain eligible for lookup and writing. A reason on an R2 row does not suppress filing; use a no-rule pending row to retain an item explicitly.
+- The [interface](INTERFACE.md), record, checklist and checkpoint skills, and [checkpoint process map](docs/architecture/mechanisms/checkpoint.html) describe the shared behavior. Regression coverage includes retained work, mixed filing, malformed rows and provenance preservation.
 
 ## Migration
 
-Existing installation and profile formats are unchanged. Sweep completion and undo now refuse old embedded-Markdown state: preserve artifacts and finish pending old runs with the matching previous package and valid results before the new writer uses that store. Never discard a reservation or intents to unblock upgrade. For old completed-run undo, configure the old package with the original report location. See [previous-format recovery](docs/sweep.md#previous-format-recovery). No compatibility reader, aliases, automatic conversion or concurrent mixed-version writers are supported. Installers opting into the new composition modules must supply their own configuration. Existing rules-composer entry points remain available.
+Existing profiles need no migration. Callers that intend to keep an item without filing should supply the explicit no-rule pending row above. Existing R2 pending filing behavior is unchanged.
 
 ## Compatibility and operational boundaries
 
-Claude Code and Codex use the same composition implementation. The new modules do not select a user's source layout or connect to a runtime store. Publication reporting is a caller callback outside the file transaction. The generic publisher reads only explicitly selected source files. `INTERFACE.md` documents the new sweep `resolve-destination` step, the shared wrap and sweep handling of malformed lesson routing, and the scheduled-pass activity boundary.
+Claude Code and Codex use the same shared filing boundary. This patch changes no profile, scheduler job or live installation. Ordinary checkpoint behavior outside explicit retention remains unchanged. Preparation includes no package installation or production filing replay.
 
 ## Verification and publication state
 
-Each included change passed full Linux and macOS pull-request CI before merge, and main CI passed at the merge of PR514. Release preparation runs the runbook candidate checks and the documentation sweep against the candidate commit, plus full pull-request CI on this preparation change. No release signature or publication is claimed here. The exact immutable unsigned candidate is frozen after this change merges; signing requires approval of that exact candidate through the managed signer.
+Metadata preparation is in progress. Required local checks, the documentation sweep, public-content scanning and full pull-request CI must be retained in release-session evidence. No passing candidate CI, signature, publication or deployment is claimed here.
+
+After the metadata pull request merges through its normal gate, the release owner must build and freeze the unsigned archive and selected checksum from the clean merged commit, record immutable input hashes and the exact six-file upload inventory from [the release runbook](RELEASING.md), and use the installed deterministic signer to produce the approval summary. Agents do not compose a SIGN request. Publication, tagging and installation await the exact human SIGN for those bytes; preparation is not approval and earlier approvals do not authorize 0.19.2.
+
+The release owner must coordinate the persistent installation pin outside public package content before installs. Keep [issue564](https://github.com/coreyfloyd/hippocampus/issues/564) open until the released version is installed and an explicit retention row is accepted on a node. Public receipts must omit private paths and host details.
 
 ## Release-note draft
 
-Hippocampus 0.18.0 adds reusable instruction composition for installers: compose configured Claude Code and Codex targets, preserve user text, publish source artifacts and roll back file changes together. A separate command generates repository project instructions while preserving committed rules. Source choices, paths and runtime reporting remain with the caller. The release also includes memory retirement, lesson delivery, session producer attribution and explicit harness-selection fixes; scheduled durable passes no longer wake idle sessions through their own skill loads; sweep resolves the repository for new tickets; and wrap captures knowledge when lesson routing is malformed. Existing installations and profiles need no migration. This release does not announce the Public launch.
+Hippocampus 0.19.2 fixes explicit retention across record, checklist file and durable checkpoint for Claude Code and Codex. A pending row with a reason and no rule keeps the complete item and its provenance without calling a filing binding or creating a receipt or settlement. Retention rows are validated before binding calls, filing reports preserve their reasons, and wrap reports them as kept rather than externally saved. R2 pending rows continue lookup and writing; use a no-rule pending row when filing should be skipped. The shared interface, skills and checkpoint process map document the behavior. Existing profiles need no migration. This release does not announce the Public launch.

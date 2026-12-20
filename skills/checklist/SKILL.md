@@ -141,7 +141,13 @@ pass runs: commitments follow the same filing rules. Timed or recurring
 commitments use scheduled_jobs when bound, otherwise the ticket path.
 
 The record module looks up each unchanged item identity before every write.
-Only a matching receipt saves an item. Missing bindings warn and keep items;
+Only a matching receipt saves an item. In record and file, an explicit
+`{"index": N, "status": "pending", "reason": "..."}` row without a rule retains
+its complete item and provenance without lookup, writing, receipt or settlement.
+Its index must be a unique in-range integer and its reason a nonempty string;
+validation precedes binding calls. Wrap lists it as kept with its reason, never
+externally saved. An R2 pending row still executes normal lookup and writing.
+Missing bindings warn and keep items;
 failed writes fail wrap. Missing write receipts are uncertain; lookup must
 succeed before any retry. Preserve the returned payload even on failure.
 Note the UTC time the record step finishes for the freshness check when writes
@@ -578,3 +584,18 @@ an `errors` list before the final `asks`, the same errors on stderr, and a
 non-zero exit status. Never stop reporting after an error or omit the asks.
 Native failures and refusals retain their `incomplete` report and existing exit
 status unless another error fails the report.
+
+Durable publication uses the optional user-profile `scheduled_report` binding:
+`"scheduled_report": {"command": ["/path/to/report-adapter", "report"]}`.
+Only user profiles may bind it; repository profiles cannot supply or override it.
+The command must be a nonempty string or argv array and runs without a shell,
+using the shared binding-command expansion and report request/receipt protocol.
+An explicit `--scheduled-report COMMAND` on a durable checkpoint takes precedence.
+Ordinary checkpoints do not publish. Without either command, the durable report
+records `publication_status: "not_configured"` and local-only success remains valid.
+Configured publication records `saved` and `scheduled_receipt`, or `failed` and an
+error; failures retain local reports and filing receipts. Reporting is attempted
+even after filing failures. Enrollment is separate and explicit: a backend refusal
+fails publication and never enrolls the session.
+Setup's profile writer accepts `--scheduled-report` as a JSON command object,
+`null` to remove the binding, or omission to preserve it.
