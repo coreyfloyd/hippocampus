@@ -174,6 +174,19 @@ complete only when the result's `ready` is true. While `manual` steps remain,
 report them as the user's to do, say lesson routing and auto-apply stay refused
 until then, and do not rerun `apply` for them.
 
+## Optional research voting
+
+Discuss these user-owned choices: `research_vote_policy` (`disabled` or `on-request`,
+   omitted means `on-request`), `research_vote_claim_limit` (default 10) and
+   `research_vote_verifier_count` (default 3). These belong in the knowledge
+   profile, not the shared session configuration. Each count is a whole number
+   at least 1 with no upper bound; zero is invalid. Explain the maximum verifier
+   work as claim limit × verifier count, without treating it as a price estimate.
+   Only Research Topic and Research Sources offer votes. Every vote needs an
+   explicit request for that research run and existing execution permission;
+   disabled policy refuses requests. A recommendation never starts one. Omit
+   options to preserve existing fields; setup does not activate a live vote.
+
 ## Discuss the user-owned choices
 
 Ask only for choices that cannot be inferred safely, and explain each before requesting it:
@@ -189,7 +202,9 @@ The two follow-up routes may be different and must be concrete enough for anothe
 
 ## Present the complete change before writing
 
-Run `plan` with the user's answers: `--root <absolute path>`, `--wiki-followup <route>` and `--artifact-followup <route>`; omit any option to keep the profile's current value. Show the plan's `create_directories`, `create_files`, `profile_fields` and the exact `profile_diff`, and call out everything under `preserved`. Record the returned `approval_fingerprint` with that exact review. Report any `problems` (a lesson routing problem) as the user's to repair through policy set-up; they do not block the knowledge setup. While `needs` or `conflicts` is not empty, ask for the missing value, have the user move the conflicting path, or propose the smallest repair for a proposed profile the validator would refuse, then plan again.
+Run `plan` with the user's answers: `--root <absolute path>`, `--wiki-followup <route>` and `--artifact-followup <route>`; omit any option to keep the profile's current value. For requested vote-setting changes, pass `--research-vote-policy disabled|on-request`,
+`--research-vote-claim-limit N` and/or `--research-vote-verifier-count N` to the
+same plan/apply commands; omit unchanged options. Show the plan's `create_directories`, `create_files`, `profile_fields` and the exact `profile_diff`, and call out everything under `preserved`. Record the returned `approval_fingerprint` with that exact review. Report any `problems` (a lesson routing problem) as the user's to repair through policy set-up; they do not block the knowledge setup. While `needs` or `conflicts` is not empty, ask for the missing value, have the user move the conflicting path, or propose the smallest repair for a proposed profile the validator would refuse, then plan again.
 
 Do not write or change configuration until the user approves that complete proposal. Installation and configuration are separate authorization boundaries; the fact that the package is installed is not approval to create a knowledge root.
 

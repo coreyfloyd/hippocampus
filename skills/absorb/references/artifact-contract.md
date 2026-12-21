@@ -48,7 +48,15 @@ For a worked artifact in a source checkout, see the [public example](https://git
    indirect search" — they carry different confidence. If local policy names an
    alternate route for a blocked channel, record whether it was used and why or
    why not. A verification that *closed* a question belongs here, not in
-   Gaps.
+   Gaps. For the two eligible skills, include the
+   [optional claim-vote record](../../research-sources/references/claim-vote.md):
+   policy/request, effective counts and removal threshold, whether voting ran,
+   recommendation and rationale, selected claims with wording/sources/reasons,
+   verifier identities and individual evidence/judgments, dispositions, resulting
+   answer edits, removed claims, dissent and unresolved limits. Distinguish
+   incomplete checks from completed checks that found uncertainty. A voting
+   recommendation also appears with its rationale in the user-facing response;
+   it never starts checks. This reference grants no voting to other skills.
 7. **Execution Appendix** — machine-actionable rows (shape below).
 
 Run the absorb helper's `check-research RECORD` before presenting the

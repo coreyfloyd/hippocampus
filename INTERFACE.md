@@ -333,7 +333,7 @@ ignored folders, then prefers a single wiki page. A run that finds no wiki artic
 
 The knowledge profile (`${XDG_CONFIG_HOME:-~/.config}/hippocampus/profile.md`) is the one
 owner of policy. The checklist profile owns record writes and workflow bindings; this
-configuration owns runtime, state and checkpoint settings.
+configuration owns shared session runtime, state and checkpoint settings. Research-vote policy and counts belong to the knowledge profile, as described below.
 
 | Where | Meaning |
 |---|---|
@@ -1455,3 +1455,23 @@ even after filing failures. Enrollment is separate and explicit: a backend refus
 fails publication and never enrolls the session.
 Setup's profile writer accepts `--scheduled-report` as a JSON command object,
 `null` to remove the binding, or omission to preserve it.
+
+## Optional research vote
+
+The knowledge profile's optional `research_vote_policy` accepts `disabled` or
+`on-request` (also the omitted-field behavior). `research_vote_claim_limit`
+defaults to 10 and `research_vote_verifier_count` to 3; each accepts whole numbers
+at least 1 without an upper bound. They are configured through knowledge setup,
+not the shared session configuration. Valid released profiles need no edit.
+Only Research Topic and Research Sources offer a vote, and neither launches
+verifiers without an explicit request for that run and execution permission.
+
+`python3 scripts/research_vote.py plan INPUT --profile PROFILE` validates the
+profile and emits effective policy, counts, selected claims and distinct
+verifier identities. INPUT contains `skill`, boolean `requested`, ordered
+`claims` and optional `recommendation` rationale. `tally INPUT` accepts
+`{"plan": ..., "results": [...]}` and emits dispositions, missing/invalid checks,
+retained evidence and rendering for the response and Evidence Record. Both
+commands read inputs and print JSON; neither dispatches, retries or writes files.
+See the [shared procedure](skills/research-sources/references/claim-vote.md) for
+claim/result shapes, independent dispatch and reconciliation requirements.

@@ -10,6 +10,14 @@ artifact_followup_destination: "Describe the task system and routing rules for s
 # wiki_enabled: false still reads; set-up offers its upgrade and never writes that line.
 # Optional output catalog location, relative to the knowledge root (default output/catalog.md).
 # output_catalog_file: output/catalog.md
+# Optional claim voting, only in research-topic and research-sources.
+# Knowledge-profile settings, configured through approved setup; not session configuration.
+# research_vote_policy: on-request
+# research_vote_claim_limit: 10
+# research_vote_verifier_count: 3
+# These are the omitted-field defaults. Counts are whole numbers >= 1, with no upper bound.
+# disabled refuses requests; on-request still needs an explicit request for each run.
+# A recommendation to vote never starts one, and setup does not request a vote.
 # Optional meeting inputs; each can independently be disabled. Use unquoted values.
 # meeting_transcript_source: Connected meeting provider or supplied transcript
 # meeting_event_source: Connected calendar provider
