@@ -23,15 +23,22 @@ Claude Code and Codex share the carry, decision and settlement boundaries and re
 
 This preparation changes version metadata and documentation only. Signing, tagging, publication, installation, approval messages and production filing replay are outside its scope. Session features remain unreleased under the Public launch milestone.
 
-## Verification and publication state
+## Publication verification
 
-This document describes a prepared candidate, not a signed or published release. Local affected checks, the documentation sweep, public-content scan and an isolated unsigned packaging exercise are retained in release-session evidence. The runtime owns the declared repository quick-check receipt against the merged candidate. Full pull-request CI remains the integration gate; no passing candidate CI, signature, publication or deployment is claimed here.
+[Hippocampus 0.20.0](https://github.com/coreyfloyd/hippocampus/releases/tag/v0.20.0) was published on 2026-12-21 after [main CI](https://github.com/coreyfloyd/hippocampus/actions/runs/50857552999) passed. The remote annotated tag `v0.20.0` resolves to `fa8d15df84c56a4267dae9db4d38ba3a8fb14c98`.
 
-After the metadata pull request merges through its normal gate, the release owner must verify full CI, then build and freeze a fresh unsigned archive and checksum from the clean merged commit. The isolated preparation exercise is not that frozen release candidate. Record immutable input hashes and the exact six-file upload inventory from [the release runbook](RELEASING.md), and obtain the deterministic signing operation's approval summary. Agents do not compose a SIGN request. Publication, tagging and installation await the exact human SIGN for those bytes; earlier approvals do not authorize 0.20.0.
+All six assets were downloaded from the public release.
 
-Installed verification of [issue540](https://github.com/coreyfloyd/hippocampus/issues/540) depends on the subsequent release and remains separate from metadata preparation. Public receipts must omit private paths and host details.
+- `hippocampus-0.20.0.tar.gz`
+- `hippocampus-0.20.0.tar.gz.sha256`
+- `hippocampus-0.20.0.tar.gz.asc`
+- `hippocampus-release.asc`
+- `install-release.sh`
+- `verify-release.sh`
 
-## Release-note draft
+The downloaded key and both scripts matched the tagged files byte for byte. The verifier accepted the checksum signature against the pinned fingerprint and verified the archive SHA-256 `cc13b55e31261a9c29654cd97fedff4b3c53c076e1cd567f706115b44bb3112f`. Installed-client checks are tracked separately.
+
+## Release notes
 
 Hippocampus 0.20.0 adds optional carry spilling and per-claim research voting for Claude Code and Codex. Spill mode bounds written open loops while preserving ledger copies, identities and visibility in pickup, prune, filing reports and sweep; the default remains report mode. Research Topic and Research Sources offer evidence-backed voting only on an explicit request for that run; existing valid knowledge profiles need no edit.
 
