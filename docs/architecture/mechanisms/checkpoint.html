@@ -79,5 +79,6 @@ p.own{margin:12px 0 0;font-size:14px} p.pin{color:var(--dim);font-size:12px;marg
 </section>
 </div>
 <p>Durable publication selects the user profile’s <code>scheduled_report</code> command, with an explicit CLI override. Repository profiles cannot bind it. Without either command, publication is explicitly not configured and local-only success is preserved. Adapter failures retain local reports and filing receipts; enrollment remains explicit.</p>
+<p>Before writing, checkpoint checks exact <code>anchor.ask</code> or <code>anchor.thread</code> sources through the configured record reader. An answered or resolved source settles only its waiting loop with a shared settlement receipt. Unresolved, ambiguous and unreadable sources stay pending; resulting work remains separate. Pickup and sweep preserve source identity. Handoffs, asks and sweep records take precedence over reconstructed conversation history.</p>
 </body>
 </html>

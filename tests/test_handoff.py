@@ -1245,3 +1245,84 @@ def test_lint_reports_missing_context_once_for_typed_loop():
     loop = {"type": "progress", "session_id": "s", "produced_at": "2026-12-10T00:00:00Z", "disposition": "keep"}
     problems, _warnings = load_module().lint_data(_loop_handoff(loop))
     assert len([problem for problem in problems if "context" in problem]) == 1
+
+
+@pytest.mark.parametrize('typed', [True, False])
+@pytest.mark.parametrize('pending_checkpoint', [True, False])
+def test_waiting_answers_settle_only_exact_waits(tmp_path, monkeypatch, typed, pending_checkpoint):
+    handoff = load_module()
+    monkeypatch.setenv('HANDOFF_STATE_DIR', str(tmp_path / 'handoffs'))
+    wait = dict(type='open_loop', context='Waiting for approval', status='waiting',
+                disposition='carry', anchor={'ask': 'ask:17'}, session_id='waiter',
+                produced_at='2026-12-21T12:00:00Z')
+    if not typed:
+        wait.pop('type')
+        wait.pop('session_id')
+        wait.pop('produced_at')
+    work = dict(wait, context='Implement approved work', status='active')
+    response = dict(kind='waiting_status', rows=[dict(reference='ask:17',
+                    title='Approval', state='answered', link='https://example.org/asks/17')])
+    payload = valid_payload()
+    payload['resume']['open_loops'] = [wait, work]
+    payload['subject'] = {'session_id': 'original'}
+    payload['written_at'] = '2026-12-20T12:00:00Z'
+    identity = (handoff.session_item_identity(wait) or
+                handoff.receipt_key(handoff.loop_receipt_identity(wait, payload)))
+    original = json.loads(json.dumps(payload))
+    if pending_checkpoint:
+        pending = handoff.checkpoint(payload, str(tmp_path), 'intermediate', 'manual')
+        assert pending.exit_code == 0
+        payload = handoff.read_json(pending.path)
+        assert handoff.receipt_key(handoff.loop_receipt_identity(
+            payload['resume']['open_loops'][0], payload)) == (None if typed else identity)
+    payload['waiting_status'] = response
+    result = handoff.checkpoint(payload, str(tmp_path), 'waiter', 'manual')
+    assert result.exit_code == 0
+    saved = handoff.read_json(result.path)
+    expected_work = work if typed else dict(work, session_id='original',
+                                             produced_at='2026-12-20T12:00:00Z')
+    assert saved['resume']['open_loops'] == [expected_work]
+    assert 'waiting_status' not in saved
+    assert identity in handoff.settled_identities()
+    assert not handoff.may_carry(wait, handoff.settled_identities(), identity)
+    assert not handoff.waiting_receipts([work], response, 'waiter')
+    # Replay the original producer payload without another reader response.
+    replay = handoff.checkpoint(original, str(tmp_path), 'successor', 'manual')
+    assert replay.exit_code == 0
+    assert handoff.read_json(replay.path)['resume']['open_loops'] == [expected_work]
+
+
+@pytest.mark.parametrize('typed', [True, False])
+@pytest.mark.parametrize('state', ['pending', 'ambiguous', 'not_found', 'closed'])
+def test_unanswered_wait_remains_pending(state, typed):
+    handoff = load_module()
+    wait = dict(type='open_loop', context='Waiting', status='waiting', disposition='carry',
+                anchor={'thread': 'thread:1'}, session_id='s', produced_at='2026-12-21T12:00:00Z')
+    if not typed:
+        wait.pop('type')
+    response = dict(kind='waiting_status', rows=[dict(reference='thread:1', title='Reply',
+                    state=state, link='https://example.org/thread/1')])
+    assert not handoff.waiting_receipts([wait], response, 's')
+    response['rows'][0]['state'] = 'resolved'
+    assert handoff.waiting_receipts([wait], response, 's')
+    assert not handoff.waiting_receipts([dict(wait, anchor={'thread': 'other'})], response, 's')
+    assert not handoff.waiting_receipts([wait], dict(kind='error', reason='offline'), 's')
+    assert not handoff.waiting_receipts([wait], dict(response, rows=response['rows'] * 2), 's')
+    assert not handoff.waiting_receipts([wait, dict(wait, anchor={'thread': 'other'})], response, 's')
+
+
+@pytest.mark.parametrize('items', [7, 'invalid', {'context': 'invalid'}])
+@pytest.mark.parametrize('answered', [False, True])
+def test_checkpoint_preserves_malformed_session_item_collection(tmp_path, monkeypatch, items, answered):
+    handoff = load_module()
+    monkeypatch.setenv('HANDOFF_STATE_DIR', str(tmp_path / 'handoffs'))
+    payload = valid_payload()
+    payload['session_items'] = items
+    if answered:
+        payload['waiting_status'] = dict(kind='waiting_status', rows=[dict(
+            reference='ask:17', title='Approval', state='answered',
+            link='https://example.org/asks/17')])
+    result = handoff.checkpoint(payload, str(tmp_path), 'writer', 'manual')
+    assert result.exit_code == 1
+    assert handoff.read_json(result.path)['resume']['open_loops'] == items
+    assert any('open_loops' in diagnostic for diagnostic in result.errors)

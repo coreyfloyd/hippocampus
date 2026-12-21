@@ -412,3 +412,10 @@ This applies to wrap, durable checkpoint, sweep and catch-up, including spilled
 items. Sweep still looks up user decisions in the decisions record: no hit raises
 an R3 ask. Catch-up never drops these types under R1 or R6. Commitments use
 `anchor.ticket` or top-level `ticket`; a non-object anchor fails the row.
+
+### Waiting loop
+
+An open loop with `status: "waiting"` and a source in `anchor.ask` or
+`anchor.thread`. An authoritative answer settles the wait, not the resulting
+work. Checkpoint reads that exact source through the configured record reader;
+pickup and sweep preserve its identity and source.

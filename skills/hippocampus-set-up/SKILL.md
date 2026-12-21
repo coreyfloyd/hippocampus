@@ -350,8 +350,9 @@ Write its `SKILL.md` with the actual read tools available to that user. This is
 user configuration, never a package example, adapter, or template. Do not edit
 package files or its managed skill links during setup.
 
-The authored skill must implement **both** requests in interface section 9:
+The authored skill must implement the requests in interface section 9:
 
+- `waiting_status`: read exact ask/thread references using the waiting-source contract in interface section 9; never infer work completion from a reply.
 - `ticket_status`: take the provided references; return one row per distinct
   reference, including an explicit `not_found` row for each unresolvable one.
 - `commitments`: take the resumed session's `session_id`, `repository` and full
