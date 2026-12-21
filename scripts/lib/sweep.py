@@ -1256,7 +1256,8 @@ def plan_act(report, discovery, ask, config, path, persist=None):
                 continue
             if checklist.evidence_settlement(row['rule'], row['item']):
                 disposition = checklist.evidence_settlement(row['rule'], row['item'])
-                receipt = handoff.settlement_receipt(row['item'], 'sweep', disposition,
+                item = ledger_item(dict(row, item_kind=row['item']['type']))
+                receipt = handoff.settlement_receipt(item, 'sweep', disposition,
                                                     'already in place under R1', row['destination'])
                 handoff.write_settlement_receipts([receipt])
                 row.update(outcome='already_written', receipt=receipt)
