@@ -114,7 +114,12 @@ One file that extends the checklist: it binds slots, adds steps before the spine
 _Avoid_: configuration (shared settings are separate from checklist profiles)
 
 **Knowledge profile**:
-The existing `~/.config/hippocampus/profile.md` file that configures the knowledge root and knowledge workflows. Its format and free-form policy body are preserved. It is the one owner of policy: the auto-apply setting and the lesson routing. Checklist bindings stay in the checklist profile; runtime settings stay in the configuration.
+The existing `~/.config/hippocampus/profile.md` file that configures the knowledge root and knowledge workflows. Its format and free-form policy body are preserved. It is the one owner of policy: the auto-apply setting and the lesson routing. It also owns research-vote policy and the claim-limit and verifier-count settings, configured through setup. Checklist bindings stay in the checklist profile; shared session runtime settings stay in the configuration.
+
+**Configuration**:
+The shared session runtime settings in `~/.config/hippocampus/config.json`.
+Knowledge workflows keep policy in the knowledge profile, including research-vote
+policy, claim limit and verifier count; checklist bindings stay in checklist profiles.
 
 **Lesson routing**:
 The `## Lesson routing` section of the knowledge profile: where lessons go (it replaces the default routing table when present), memory policy, produced surfaces with their regeneration commands or automatic regeneration, `lesson-policy`, lesson pull-request repositories and command, protected targets, and proposal destinations. Set-up moves a retired standalone routing file into it only with the user's approval.
@@ -372,3 +377,16 @@ vendors or tools is answered for each.
 One separate agent's challenge to a research draft's framing, fit to the user's
 work, search coverage, use of past decisions, and decisive claims. The researcher
 records the findings and what changed; it is not a vote among agents.
+
+## Claim vote
+
+Optional independent evidence judgments on decisive factual claims, available
+only in Research Topic and Research Sources on an explicit request for that run.
+Knowledge-profile policy can disable voting; a recommendation with a rationale
+in both the agent response and report never starts it. The knowledge profile
+also configures the positive claim limit and verifier count. A strict majority
+of the configured verifier count refuting a claim with evidence removes it from
+the answer and recommendation; ties remain disputed, missing checks never lower
+the threshold, and absent refutations do not prove support. The Evidence Record
+retains judgments, dissent, edits and incomplete checks. It follows Research
+Topic's single adversarial review; Research Sources adds no such review.

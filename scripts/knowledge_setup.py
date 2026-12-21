@@ -108,7 +108,7 @@ def lookup_answer(base, current, lookup, problems, memory_on=False):
     return answer
 
 
-def plan(profile, root=None, routes=None, lookup=None, memory=None):
+def plan(profile, root=None, routes=None, lookup=None, memory=None, research_vote=None):
     profile = pathlib.Path(profile)
     routes = {key: value for key, value in (routes or {}).items() if value is not None}
     original = profile.read_bytes().decode("utf-8") if profile.is_file() else None
@@ -123,6 +123,14 @@ def plan(profile, root=None, routes=None, lookup=None, memory=None):
         if values.get(key) != value:
             fields[key] = value
             result["profile_fields"].append({"field": key, "current": values.get(key), "proposed": value})
+
+    if research_vote is not None:
+        allowed = {"research_vote_policy", "research_vote_claim_limit", "research_vote_verifier_count"}
+        if set(research_vote) - allowed:
+            raise ValueError("unsupported research vote setting")
+        effective = reader.research_vote_settings({**values, **research_vote})
+        for key in research_vote:
+            field(key, str(effective[key]))
 
     if original is None:
         field("profile_version", "4")
@@ -232,8 +240,8 @@ def plan(profile, root=None, routes=None, lookup=None, memory=None):
     return result
 
 
-def apply(profile, fingerprint, root=None, routes=None, lookup=None, memory=None):
-    fresh = plan(profile, root, routes, lookup, memory)
+def apply(profile, fingerprint, root=None, routes=None, lookup=None, memory=None, research_vote=None):
+    fresh = plan(profile, root, routes, lookup, memory, research_vote)
     if fresh["approval_fingerprint"] != fingerprint:
         raise ValueError("the approved knowledge setup changed; rerun plan and approve the new fingerprint")
     if not fresh["ready"]:
@@ -272,6 +280,9 @@ def main():
     parser.add_argument("--root", help="the absolute knowledge-root location to record")
     parser.add_argument("--wiki-followup", help="the route for wiki-maintenance follow-ups")
     parser.add_argument("--artifact-followup", help="the route for source-derived actions")
+    parser.add_argument("--research-vote-policy", choices=("disabled", "on-request"))
+    parser.add_argument("--research-vote-claim-limit", help="positive whole number of selected claims")
+    parser.add_argument("--research-vote-verifier-count", help="positive whole number of verifiers per claim")
     parser.add_argument("--lookup-addition", action="append", default=[], metavar="PATH[=NOTE]",
                         help="a user search addition inside the knowledge root, in search order; repeat for each")
     parser.add_argument("--lookup-tool", help="the user's preferred search tool for the knowledge lookup")
@@ -291,13 +302,16 @@ def main():
     profile = policy.compose.profile_path()  # The one profile every knowledge reader reads.
     routes = {"wiki_followup_destination": args.wiki_followup,
               "artifact_followup_destination": args.artifact_followup}
+    research_vote = {key: getattr(args, key) for key in
+                     ("research_vote_policy", "research_vote_claim_limit", "research_vote_verifier_count")
+                     if getattr(args, key) is not None} or None
     try:
         if args.command == "plan":
-            result = plan(profile, args.root, routes, lookup, args.memory)
+            result = plan(profile, args.root, routes, lookup, args.memory, research_vote)
         else:
             if not args.approval_fingerprint:
                 parser.error("apply requires --approval-fingerprint from the approved plan")
-            result = apply(profile, args.approval_fingerprint, args.root, routes, lookup, args.memory)
+            result = apply(profile, args.approval_fingerprint, args.root, routes, lookup, args.memory, research_vote)
     except (OSError, ValueError, policy.compose.ComposeError) as exc:
         print(f"knowledge-setup: {exc}", file=sys.stderr)
         return 1

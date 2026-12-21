@@ -143,6 +143,15 @@ its fit to your work, search coverage, past-decision scope and decisive claims.
 Their reports record the findings and what changed; quick and developer
 research have no separate reviewer.
 
+Research Topic and Research Sources also offer an optional per-claim vote,
+only on your explicit request for that run. The knowledge profile configures
+policy, claim limit and verifier count through setup. A recommended voting round
+appears with its reason in both the agent response and report and starts no
+checks. Evidence-backed majority refutations remove claims; uncertainty and
+incomplete checks stay visible. Topic keeps its separate reviewer before the
+vote; Sources adds no reviewer. Quick, developer, feature and feedback research
+do not offer voting. See the [claim-vote procedure](skills/research-sources/references/claim-vote.md).
+
 All research skills assess source dates, applicable versions and supersession
 before synthesis. They retain useful older evidence, identify claims replaced
 by newer evidence and seek better sources when the remaining evidence cannot

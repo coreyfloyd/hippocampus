@@ -12,6 +12,7 @@ TOP_LEVEL_FIELDS = {
     "meeting_transcript_source", "meeting_event_source", "meeting_note_path",
     "meeting_record_folder", "meeting_record_template",
     "rules", "auto_apply", "output_catalog_file", "memory_enabled",
+    "research_vote_policy", "research_vote_claim_limit", "research_vote_verifier_count",
 }
 
 RULE_FIELDS = {"preset", "cross_tool_document", "development_document", "tools"}
@@ -25,6 +26,20 @@ DEFAULT_RULES_DOCUMENTS = {"cross_tool_document": "context/rules.md", "developme
 def fail(message):
     print(f"profile invalid: {message}", file=sys.stderr)
     raise SystemExit(1)
+
+
+def research_vote_settings(values):
+    """Resolve optional knowledge-profile vote settings without granting run authority."""
+    policy = values.get("research_vote_policy", "on-request")
+    if policy not in ("disabled", "on-request"):
+        raise ValueError("research_vote_policy must be disabled or on-request")
+    result = {"research_vote_policy": policy}
+    for key, default in (("research_vote_claim_limit", 10), ("research_vote_verifier_count", 3)):
+        value = values.get(key, default)
+        if isinstance(value, bool) or not isinstance(value, (str, int)) or not re.fullmatch(r"[0-9]+", str(value)) or int(value) < 1:
+            raise ValueError(f"{key} must be a whole number of at least 1")
+        result[key] = int(value)
+    return result
 
 
 def parse_mapping(line, label):
@@ -215,6 +230,10 @@ def validate(path, require_wiki=False, planned=()):
     """Validate a profile; ``planned`` names paths an approved set-up plan will create."""
     planned = frozenset(pathlib.Path(item).resolve() for item in planned)
     values = parse(pathlib.Path(path))
+    try:
+        research_vote_settings(values)
+    except ValueError as exc:
+        fail(str(exc))
     if values.get("profile_version") != "4":
         fail("profile_version must be 4")
     root_value = values.get("knowledge_root")

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" role="img" aria-labelledby="title desc">
   <title id="title">Question, Answer, Action research lifecycle</title>
-  <desc id="desc">Ask a broad question through research-topic or bring selected sources through research-sources. Hippocampus writes a research report with citations, assessment and gaps. Absorb executes the approved destinations: people, documents, follow-up work, the wiki, and the retained reference record. Individual proposals may be declined.</desc>
+  <desc id="desc">Ask a broad question through research-topic or bring selected sources through research-sources. Hippocampus drafts the report, runs Research Topic’s separate review, then optionally verifies claims only on an explicit request under knowledge-profile policy. Research Sources adds no adversarial reviewer. The report retains evidence, dissent and incomplete checks. Absorb executes the approved destinations: people, documents, follow-up work, the wiki, and the retained reference record. Individual proposals may be declined.</desc>
 <style>
     :root {
       --bg: #f7f8fa;
@@ -138,5 +138,6 @@
     <path d="M640,283.0 L790,283.0" fill="none" stroke="var(--line)" stroke-width="2.2"/>
     <text x="715.0" y="271.0" text-anchor="middle" class="skill" data-skill="absorb">absorb</text>
   </g>
+  <text x="40" y="478" class="small">Before delivery: optional claim vote, only on request; evidence and dissent retained.</text>
   <text x="40" y="500" class="small">Individual proposals may be declined.</text>
 </svg>

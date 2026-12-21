@@ -41,6 +41,16 @@ Give it the original question, user context, search plan, coverage and draft.
 Resolve its findings and record the findings, what changed and unresolved limits
 in the report as that procedure requires.
 
+## Optional claim vote
+
+After resolving the single adversarial review, follow the shared
+[optional claim vote](../research-sources/references/claim-vote.md) before
+delivery. Run only on this run's explicit user request, permitted profile policy
+and execution authority. If recommending a voting round, flag it with its
+rationale in both the user-facing response and report; a recommendation starts
+no verifiers. Reconcile the answer and recommendation against the results and
+retain evidence, dissent, edits and incomplete checks in the Evidence Record.
+
 ## Artifact
 
 Write one durable artifact using [the shared research artifact contract](../absorb/references/artifact-contract.md), which defines the artifact's sections. Record the notebook ID, search plan and coverage, and adversarial review findings, changes and decisive claim checks in the Evidence Record. The contract's Answer subsection answers the user's actual question first. Put the notebook's source agreement, contradictions and evidence gaps in the contract's Agreement, Disagreement and Gaps section, every dissenting source included, and let each absorption item name the side it takes. Preserve the contract's Insights & Highlights: useful specifics, interpretations and their selection should remain visible in the artifact, not only in a chat summary. Link proposed uses to existing absorption items; a thing to try is not automatically an Action.
