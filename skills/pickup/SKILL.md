@@ -279,3 +279,18 @@ The session running pickup is the **successor**; the session whose handoff it se
 ## Distinct from `/hippocampus:wip`
 
 `/hippocampus:wip` reports within-session work using surviving context. Pickup reconstructs a previous session from durable handoffs or local transcripts, across Claude Code and Codex.
+
+
+A wait on another person is a separate open loop with `status: "waiting"` and
+exactly one non-empty `anchor.ask` or `anchor.thread` identifying its source.
+At checkpoint, invoke the profile's configured `record_read` command with
+`{"kind":"waiting_status","references":["ask:17"]}` for the exact carried
+sources (including inherited waits). Pass its JSON response as top-level
+`waiting_status` to checkpoint. Never invent an answer from conversation text.
+The checkpoint validates the response and writes a settlement receipt only for
+an exact answered or resolved source. Missing bindings, unreadable, unresolved,
+ambiguous or mismatched records leave waits pending. An answer settles only the
+wait: retain any resulting work as a separate item until independently finished.
+Preserve original item identity and source anchors through pickup and sweep.
+Handoffs, asks and sweep records are primary; reconstruct conversation history
+only as a fallback to locate a missing source, then verify it through the reader.

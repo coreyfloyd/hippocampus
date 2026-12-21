@@ -902,9 +902,12 @@ def lint_data(data: Any) -> tuple[list[str], list[str]]:
         if isinstance(context, str) and len(context) > 600 and not full_proposal:
             problems.append(f"open_loops[{index}].context is {len(context)} chars — that reads like durable progress; put it in the record and leave a pointer here")
         anchor = loop.get("anchor")
-        anchored = isinstance(anchor, dict) and bool(anchor.get("ticket") or anchor.get("project"))
+        anchored = isinstance(anchor, dict) and bool(any(anchor.get(key) for key in ("ticket", "project", "ask", "thread")))
+        if loop.get("status") == "waiting" and not (isinstance(anchor, dict) and any(
+                isinstance(anchor.get(key), str) and anchor[key].strip() for key in ("ask", "thread"))):
+            problems.append(f"open_loops[{index}] waiting requires anchor.ask or anchor.thread")
         if not anchored and not loop.get("disposition"):
-            problems.append(f"open_loops[{index}] has no anchor (ticket|project) and no disposition — an un-anchored loop MUST say where it will be filed")
+            problems.append(f"open_loops[{index}] has no anchor (ticket|project|ask|thread) and no disposition — an un-anchored loop MUST say where it will be filed")
     processes = data.get("spawned_processes", [])
     if not isinstance(processes, list):
         problems.append("spawned_processes must be an array")
@@ -1715,6 +1718,7 @@ def overlay_checkpoint(supplied: Mapping[str, Any], cwd: str, session_id: str, t
         handoff["resume"] = resume
     handoff.pop("session_items", None)
     handoff.pop("settled_items", None)
+    handoff.pop("waiting_status", None)
     handoff["uncommitted_files"] = uncommitted_files(session_id)
     handoff.update({
         "schema_version": 2,
@@ -1784,6 +1788,36 @@ def decision_diagnostics(loops, supplied=()):
     return errors, line
 
 
+def waiting_receipts(items: Sequence[Any], response: Any, session_id: str) -> list[dict[str, Any]]:
+    """Settle only exact, unambiguous waits read through the configured binding."""
+    spec = importlib.util.spec_from_file_location('record_read', Path(__file__).with_name('record_read.py'))
+    reader = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(reader)
+    if reader.verdict(json.dumps(response), 'waiting_status')[0]:
+        return []
+    answered = {row['reference']: row for row in response['rows']
+                if row['state'] in ('answered', 'resolved')}
+    receipts = []
+    for item in items:
+        if not isinstance(item, Mapping) or item.get('status') != 'waiting':
+            continue
+        anchor = item.get('anchor')
+        if not isinstance(anchor, Mapping):
+            continue
+        refs = [anchor[key] for key in ('ask', 'thread') if anchor.get(key)]
+        if len(refs) != 1 or not isinstance(refs[0], str) or refs[0] not in answered:
+            continue
+        row = answered[refs[0]]
+        receipt = settlement_receipt(item, session_id, 'dropped',
+                                     f"Wait {row['state']}: {refs[0]}; resulting work is not finished",
+                                     row['link'])
+        if receipt and all(
+                other.get('status') == 'waiting' and other.get('anchor') == anchor
+                for other in items if carry_identity(other) == carry_identity(item)):
+            receipts.append(receipt)
+    return receipts
+
+
 def checkpoint(supplied: Mapping[str, Any], cwd: str, session_id: str, trigger: str, *,
                positions: bool = False) -> CheckpointResult:
     """Write the session's handoff; ``positions`` also maps supplied loop positions for filing rows."""
@@ -1804,6 +1838,13 @@ def checkpoint(supplied: Mapping[str, Any], cwd: str, session_id: str, trigger: 
     kept = filing_kept(supplied) & settled
     store = settled - kept
     handoff = overlay_checkpoint(supplied, cwd, session_id, trigger, store=store)
+    resume = handoff.get('resume')
+    waits = waiting_receipts(resume.get('open_loops', []) if isinstance(resume, Mapping) else [],
+                             supplied.get('waiting_status'), session_id)
+    receipts += waits
+    store |= {receipt_key(receipt['identity']) for receipt in waits}
+    if waits:
+        handoff = overlay_checkpoint(supplied, cwd, session_id, trigger, store=store)
     diagnostics, count_line = ([], '')
     resume = handoff.get('resume')
     loops = resume.get('open_loops') if isinstance(resume, Mapping) else None

@@ -1497,3 +1497,29 @@ an R3 ask. Catch-up never drops these types under R1 or R6. Commitments use
 The idle pass is due after 50 quiet minutes (20 for Codex) to run before the
 provider prompt cache expires (about an hour after last activity in Claude Code)
 and before idle compaction, using cached, uncompacted context.
+
+### Waiting-source reads
+
+The configured `record_read` skill accepts
+`{"kind":"waiting_status","references":["ask:17","thread:22"]}`.
+Return `{"kind":"waiting_status","rows":[{"reference":"ask:17","title":"Approval","state":"answered","link":"https://example.org/asks/17"}]}`.
+Return one row per exact requested source; states are `pending`, `answered`,
+`resolved`, `ambiguous`, or `not_found`. Only authoritative answers or resolutions
+use the corresponding terminal state. A reply alone is not work completion.
+Access failures return the existing `error` shape. Validate with
+`python3 scripts/lib/record_read.py --expect waiting_status`.
+
+
+A wait on another person is a separate open loop with `status: "waiting"` and
+exactly one non-empty `anchor.ask` or `anchor.thread` identifying its source.
+At checkpoint, invoke the profile's configured `record_read` command with
+`{"kind":"waiting_status","references":["ask:17"]}` for the exact carried
+sources (including inherited waits). Pass its JSON response as top-level
+`waiting_status` to checkpoint. Never invent an answer from conversation text.
+The checkpoint validates the response and writes a settlement receipt only for
+an exact answered or resolved source. Missing bindings, unreadable, unresolved,
+ambiguous or mismatched records leave waits pending. An answer settles only the
+wait: retain any resulting work as a separate item until independently finished.
+Preserve original item identity and source anchors through pickup and sweep.
+Handoffs, asks and sweep records are primary; reconstruct conversation history
+only as a fallback to locate a missing source, then verify it through the reader.

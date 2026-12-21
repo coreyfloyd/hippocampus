@@ -1245,3 +1245,40 @@ def test_lint_reports_missing_context_once_for_typed_loop():
     loop = {"type": "progress", "session_id": "s", "produced_at": "2026-12-10T00:00:00Z", "disposition": "keep"}
     problems, _warnings = load_module().lint_data(_loop_handoff(loop))
     assert len([problem for problem in problems if "context" in problem]) == 1
+
+
+def test_waiting_answers_settle_only_exact_waits(tmp_path, monkeypatch):
+    handoff = load_module()
+    monkeypatch.setenv('HANDOFF_STATE_DIR', str(tmp_path / 'handoffs'))
+    wait = dict(type='open_loop', context='Waiting for approval', status='waiting',
+                disposition='carry', anchor={'ask': 'ask:17'}, session_id='waiter',
+                produced_at='2026-12-21T12:00:00Z')
+    work = dict(wait, context='Implement approved work', status='active')
+    response = dict(kind='waiting_status', rows=[dict(reference='ask:17',
+                    title='Approval', state='answered', link='https://example.org/asks/17')])
+    payload = valid_payload()
+    payload['resume']['open_loops'] = [wait, work]
+    payload['waiting_status'] = response
+    result = handoff.checkpoint(payload, str(tmp_path), 'waiter', 'manual')
+    assert result.exit_code == 0
+    saved = handoff.read_json(result.path)
+    assert saved['resume']['open_loops'] == [work]
+    assert 'waiting_status' not in saved
+    assert handoff.session_item_identity(wait) in handoff.settled_identities()
+    assert not handoff.waiting_receipts([work], response, 'waiter')
+
+
+@pytest.mark.parametrize('state', ['pending', 'ambiguous', 'not_found', 'closed'])
+def test_unanswered_wait_remains_pending(state):
+    handoff = load_module()
+    wait = dict(type='open_loop', context='Waiting', status='waiting', disposition='carry',
+                anchor={'thread': 'thread:1'}, session_id='s', produced_at='2026-12-21T12:00:00Z')
+    response = dict(kind='waiting_status', rows=[dict(reference='thread:1', title='Reply',
+                    state=state, link='https://example.org/thread/1')])
+    assert not handoff.waiting_receipts([wait], response, 's')
+    response['rows'][0]['state'] = 'resolved'
+    assert handoff.waiting_receipts([wait], response, 's')
+    assert not handoff.waiting_receipts([dict(wait, anchor={'thread': 'other'})], response, 's')
+    assert not handoff.waiting_receipts([wait], dict(kind='error', reason='offline'), 's')
+    assert not handoff.waiting_receipts([wait], dict(response, rows=response['rows'] * 2), 's')
+    assert not handoff.waiting_receipts([wait, dict(wait, anchor={'thread': 'other'})], response, 's')
