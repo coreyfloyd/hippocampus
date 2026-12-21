@@ -1312,11 +1312,16 @@ def test_unanswered_wait_remains_pending(state, typed):
 
 
 @pytest.mark.parametrize('items', [7, 'invalid', {'context': 'invalid'}])
-def test_checkpoint_preserves_malformed_session_item_collection(tmp_path, monkeypatch, items):
+@pytest.mark.parametrize('answered', [False, True])
+def test_checkpoint_preserves_malformed_session_item_collection(tmp_path, monkeypatch, items, answered):
     handoff = load_module()
     monkeypatch.setenv('HANDOFF_STATE_DIR', str(tmp_path / 'handoffs'))
     payload = valid_payload()
     payload['session_items'] = items
+    if answered:
+        payload['waiting_status'] = dict(kind='waiting_status', rows=[dict(
+            reference='ask:17', title='Approval', state='answered',
+            link='https://example.org/asks/17')])
     result = handoff.checkpoint(payload, str(tmp_path), 'writer', 'manual')
     assert result.exit_code == 1
     assert handoff.read_json(result.path)['resume']['open_loops'] == items

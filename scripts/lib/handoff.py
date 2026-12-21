@@ -1793,6 +1793,8 @@ def decision_diagnostics(loops, supplied=()):
 
 def waiting_receipts(items: Sequence[Any], response: Any, session_id: str, *, handoff: Any = None) -> list[dict[str, Any]]:
     """Settle only exact, unambiguous waits read through the configured binding."""
+    if not isinstance(items, list):
+        return []  # Preserve malformed collections for checkpoint's post-write lint.
     spec = importlib.util.spec_from_file_location('record_read', Path(__file__).with_name('record_read.py'))
     reader = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(reader)
