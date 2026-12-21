@@ -330,6 +330,25 @@ def drop_item(source, decision, plan, ask, store, node):
     then settles the identity with this drop.
     """
     item = source['item']
+    disposition = checklist.evidence_settlement(decision.get('rule'), item)
+    if disposition:
+        destination = decision.get('destination')
+        if decision.get('status') == 'dropped' or not isinstance(destination, str) or not destination.strip():
+            raise ValueError('evidence settlement is filed, never dropped; R1 requires destination naming the evidence')
+        single = {'subject': source['subject'], 'resume': {'open_loops': [item]}}
+        checked = checklist.file_items(plan, single, [{**decision, 'status': decision.get('status', 'filed'), 'index': 0}], ask,
+                                       execute_writes=False)['filing']['items'][0]
+        if checked['status'] != 'filed':
+            return checked
+        receipt = handoff.settlement_receipt(item, 'filing-catchup:' + node, disposition,
+                                            'already in place under R1', checked['destination'])
+        if receipt is None:
+            receipt = {'identity': {**source['identity'], 'type': item['type']},
+                       'disposition': disposition, 'reason': 'already in place under R1',
+                       'destination': checked['destination'], 'settled_at': handoff.utc_now(),
+                       'settled_by': 'filing-catchup:' + node}
+        handoff.write_settlement_receipts([receipt], handoff.settled_store_path(str(store)))
+        return {**checked, 'receipt': receipt}
     if decision.get('status', 'filed') not in ('filed', 'dropped'):
         raise ValueError('a drop judgment (R1 or R6) takes status dropped or none')
     if item.get('type') not in DROPPABLE:
@@ -359,10 +378,7 @@ def drop_item(source, decision, plan, ask, store, node):
 
 
 def ticket_anchor(item):
-    """The item's ticket anchor when it is a non-empty string, else None."""
-    anchor = item.get('anchor')
-    ticket = anchor.get('ticket') if isinstance(anchor, dict) else None
-    return ticket if isinstance(ticket, str) and ticket.strip() else None
+    return record_write.ticket_anchor(item)
 
 
 def file_item(source, decision, plan, ask, anchored_commitments=False):
@@ -379,6 +395,9 @@ def file_item(source, decision, plan, ask, anchored_commitments=False):
     requested = status == 'pending' and row.get('ask_delivery') == 'requested'
     validation = ({**row, 'status': 'filed', 'destination': row.get('destination') or 'planned'}
                   if status == 'filed' or requested else row)
+    if checklist.evidence_settlement(row.get('rule'), item):
+        return checklist.file_items(plan, {'subject': source['subject'], 'resume': {'open_loops': [item]}},
+                                    [validation], ask, execute_writes=False)['filing']['items'][0]
     if row.get('rule') in ('R1', 'R6'):
         # A drop is settled by ``drop_item``'s receipt, never by a record write.
         raise ValueError('catch-up requires a destination receipt, not a drop')
@@ -499,7 +518,10 @@ def run(args):
         outcome = dict(source, status='pending', error='no filing judgment supplied')
         report['items'].append(outcome)
         if source.get('conflicts'):
-            outcome['error'] = 'conflicting carried copies; no write attempted'
+            if 'anchor' in source['item'] and not isinstance(source['item']['anchor'], dict):
+                outcome.update(status='failed', error='anchor must be an object')
+            else:
+                outcome['error'] = 'conflicting carried copies; no write attempted'
         elif args.command == 'run' and key in by_identity and not store_failed:
             try:
                 # Re-read the store: the carry step may have settled this identity since.

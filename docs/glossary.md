@@ -100,6 +100,10 @@ activity since its last pass: once the session has been quiet for 50 minutes (20
 after its last pass while the session was active within that time, aiming to reuse
 cached context without guaranteeing a cache hit. Its own turns are never activity. Unattended sessions get none.
 _Avoid_: FILE-4H pass
+The idle pass is due after 50 quiet minutes (20 for Codex) to run before the
+provider prompt cache expires (about an hour after last activity in Claude Code)
+and before idle compaction, using cached, uncompacted context.
+
 
 **Wrap**:
 Finishing a session: running the checklist, which is the spine plus any checklist profile steps, and ending by writing and validating the handoff. Unlike a checkpoint, a wrap fails, and says why, when the handoff fails its validity check.
@@ -390,3 +394,21 @@ the answer and recommendation; ties remain disputed, missing checks never lower
 the threshold, and absent refutations do not prove support. The Evidence Record
 retains judgments, dissent, edits and incomplete checks. It follows Research
 Topic's single adversarial review; Research Sources adds no such review.
+
+
+An agent-supplied checkpoint (including a durable checkpoint or wrap handoff)
+checks every decision it will carry against its record-write route, without
+checking approval. Missing or wrong-valued fields are named per decision; the
+handoff is written and items retained, but the command exits 1. Already settled
+decisions are exempt. Inherited incomplete decisions produce one count line:
+supply the decision again with its fields filled in, or settle it with evidence
+under R1. Pre-compaction and stop skeleton writes skip both checks and counts.
+
+R1 settles an already applied lesson, captured knowledge item or recorded decision
+with a non-empty `destination` naming evidence and `read_status: "ok"`. Its
+settlement receipt says `applied`, `captured` or `recorded`, with that evidence as
+destination; missing evidence fails only that row and keeps its item carried.
+This applies to wrap, durable checkpoint, sweep and catch-up, including spilled
+items. Sweep still looks up user decisions in the decisions record: no hit raises
+an R3 ask. Catch-up never drops these types under R1 or R6. Commitments use
+`anchor.ticket` or top-level `ticket`; a non-object anchor fails the row.

@@ -74,25 +74,41 @@ def require_approval(row: Mapping[str, Any]) -> None:
         raise ValueError('a user decision requires explicit user approval and its source')
 
 
+def decision_fields(item: Mapping[str, Any]) -> list[str]:
+    """Fields the implied filing route needs, without checking approval."""
+    agent = not user_decision(item)
+    errors = []
+    for key, value in [('entry', 'agent_log' if agent else 'record'),
+                       ('author_role', 'agent' if agent else 'user')]:
+        if item.get(key) != value:
+            errors.append(key)
+    if agent:
+        try:
+            if ticket_anchor(item):
+                return errors
+        except ValueError:
+            errors.append('anchor')
+    for key in (('author',) if agent else ('author', 'location')):
+        if not _text(item.get(key)):
+            errors.append(key)
+    proposal = item.get('decision_record')
+    if not isinstance(proposal, Mapping):
+        return errors + ['decision_record']
+    checks = {'scope': _scope, 'text': _text, 'why': _text}
+    if not agent:
+        checks.update(title=_text, options=lambda v: isinstance(v, list) and all(_text(o) for o in v))
+    return errors + ['decision_record.' + k for k, check in checks.items() if not check(proposal.get(k))]
+
+
 def decision_request(item: Mapping[str, Any], row: Mapping[str, Any]) -> None:
     """A user's decision files only with explicit approval; an agent's only when no ticket holds it."""
-    entry, proposal = item.get('entry'), item.get('decision_record')
-    roles = {'record': 'user', 'agent_log': 'agent'}
-    if entry not in roles or item.get('author_role') != roles[entry] or not _text(item.get('author')):
-        raise ValueError("a decision requires entry 'record' with author_role 'user', or "
-                         "'agent_log' with author_role 'agent', and its author")
-    if not isinstance(proposal, Mapping) or not _scope(proposal.get('scope')):
-        raise ValueError('decision_record.scope must name exactly one of ' + ', '.join(SCOPES))
-    if not (_text(proposal.get('text')) and _text(proposal.get('why'))):
-        raise ValueError('decision_record requires text and why')
-    if entry == 'agent_log':
+    errors = decision_fields(item)
+    if errors:
+        raise ValueError('decision requires ' + ', '.join(errors))
+    if not user_decision(item):
         if ticket_anchor(item):
             raise ValueError(TICKET_DECISION)
         return
-    options = proposal.get('options')
-    if (not _text(item.get('location')) or not _text(proposal.get('title'))
-            or not isinstance(options, list) or not all(_text(o) for o in options)):
-        raise ValueError('a decision record requires title, options, and the source location')
     require_approval(row)
 
 

@@ -721,3 +721,41 @@ def test_sweep_refuses_retired_record_binding_without_a_report(sandbox):
     profile.write_text(json.dumps({'name': 'user', 'bindings': {'record': None}}))
     result = command(sandbox, 'run', '--scope', 'all', '--user-profile', str(profile), code=1)
     assert 'retired bindings.record' in result.stderr and 'record_writes' in result.stderr
+
+
+@pytest.mark.parametrize('kind,disposition', [('lesson', 'applied'), ('knowledge', 'captured'),
+                                             ('decision', 'recorded')])
+@pytest.mark.parametrize('producer_fields', [False, True])
+def test_r1_evidence_persists_source_identity(sandbox, kind, disposition, producer_fields, monkeypatch):
+    sandbox[3]['HANDOFF_LEDGER_DIR'] = str(sandbox[0] / 'ledger')
+    item = dict(type=kind, context='Existing fixture finding', disposition='carry')
+    if kind == 'decision':
+        item.update(entry='agent_log', author_role='agent')
+    if producer_fields:
+        item.update(session_id='original-producer', produced_at='2026-12-12T16:42:00+00:00')
+    if producer_fields:
+        source(sandbox, loops=[item])
+        run = act(sandbox, [dict(rule='R1', read_status='ok', reason='Already saved',
+                                 destination='record:existing')])
+        row, = next(iter(run['directories'].values()))['filing_outcomes']
+    else:
+        # Exercise the source-derived identity boundary independently of handoff schema lint.
+        import importlib.util
+        from test_sweep import ENGINE
+        spec = importlib.util.spec_from_file_location('sweep_receipt_test', ENGINE)
+        sweep = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sweep)
+        monkeypatch.setenv('HANDOFF_LEDGER_DIR', sandbox[3]['HANDOFF_LEDGER_DIR'])
+        monkeypatch.setattr(sweep, 'save_act', lambda *args: None)
+        row = dict(item=item, identity=dict(session_id='source',
+                   produced_at='2026-12-12T16:42:00+00:00', text=item['context']),
+                   rule='R1', outcome='dry run', destination='record:existing')
+        report = dict(directories={str(sandbox[0]): dict(filing_outcomes=[row], asks_raised=[])})
+        sweep.plan_act(report, dict(candidates=[]), None, {}, sandbox[0] / 'report')
+    assert row['outcome'] == 'already_written'
+    receipt = row['receipt']
+    assert receipt['identity'] == dict(row['identity'], type=kind)
+    assert receipt['disposition'] == disposition
+    assert receipt['destination'] == 'record:existing'
+    stored = Path(sandbox[3]['HANDOFF_LEDGER_DIR']) / 'settled-identities.jsonl'
+    assert [json.loads(line) for line in stored.read_text().splitlines()] == [receipt]

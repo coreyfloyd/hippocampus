@@ -646,7 +646,7 @@ def test_carried_items_preserve_producer_and_decision_and_summary(tmp_path, monk
     payload["resume"]["session_summary"] = "Implemented hippocampus capture."
     items = [{"type": kind, "context": "Actual lesson text" if kind == "lesson" else kind,
               "session_id": "earlier", "produced_at": "2026-10-02T12:00:00Z",
-              "disposition": "record", **({"author": "user", "location": "chat turn 5"} if kind == "decision" else {})}
+              "disposition": "record", **({"entry": "agent_log", "author_role": "agent", "ticket": "https://example.test/1"} if kind == "decision" else {})}
              for kind in ("progress", "commitment", "decision", "knowledge", "lesson")]
     payload["session_items"] = items + [dict(items[0], recorded=True)]
     module.append_ledger("earlier", {"kind": "touched_path", "path": str(tmp_path)})  # A real earlier session.
@@ -1215,7 +1215,9 @@ def test_agent_decision_log_entry_needs_no_location(tmp_path, monkeypatch):
                                     dict(base, entry="record", author_role="user", author="user")]
     problems = module.lint_data(data)[0]
     assert not any(p.startswith("open_loops[0].location") for p in problems)
-    assert "open_loops[1].location is required for a decision" in problems
+    assert not problems
+    errors, _ = module.decision_diagnostics(data['resume']['open_loops'], data['resume']['open_loops'])
+    assert any('location' in error for error in errors if 'Chose the smaller fix' in error)
 
 
 def _loop_handoff(loop):

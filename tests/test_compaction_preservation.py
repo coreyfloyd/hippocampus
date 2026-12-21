@@ -361,3 +361,23 @@ def test_checkpoint_with_null_open_loops_keeps_supplied_session_items(runtime):
     handoff_path = Path(run(runtime, 'resolve', str(directory), '--session-id', 'test').stdout.strip())
     assert json.loads(handoff_path.read_text())['resume']['open_loops'] == [commitment]
     assert run(runtime, 'lint', str(handoff_path)).returncode == 0
+
+
+def test_precompact_keeps_two_thousand_items_without_decision_diagnostics(runtime):
+    directory, _, _ = runtime
+    (directory / 'config.json').write_text(json.dumps({'carry_limit': False}))
+    assert checkpoint(runtime).returncode == 0
+    ledger = directory / 'ledger/session-touched-paths.test.jsonl'
+    with ledger.open('a') as handle:
+        for index in range(2000):
+            item = {'type': 'decision' if index < 900 else 'knowledge', 'context': f'Item {index}',
+                    'session_id': 'test', 'produced_at': '2026-12-20T10:00:00Z', 'disposition': 'file'}
+            identity = [item[key] for key in ('session_id', 'produced_at', 'type', 'context')]
+            handle.write(json.dumps({'kind': 'session_item', 'identity': identity, 'items': [item]}) + '\n')
+    result = run(runtime, 'pre-compact', payload=event(runtime, trigger='auto'))
+    assert result.returncode == 0, result.stderr
+    path = Path(run(runtime, 'resolve', str(directory), '--session-id', 'test').stdout.strip())
+    assert len(json.loads(path.read_text())['resume']['open_loops']) == 2000
+    assert '8-second budget' not in result.stderr
+    assert 'cannot be filed' not in result.stdout + result.stderr
+    assert 'missing or wrong-valued' not in result.stdout + result.stderr
