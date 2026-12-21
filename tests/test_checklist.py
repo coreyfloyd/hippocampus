@@ -1,4 +1,5 @@
 """Checklist profile seam; run with python3 -m unittest discover -s tests -p test_checklist.py."""
+from decision_fixture import complete_user_decision
 import copy
 import importlib.util
 import json
@@ -203,7 +204,10 @@ class ChecklistTests(unittest.TestCase):
             self.engine.compose([user, {"name": "repo", "bindings": {"record": {"command": "/other", "consumes": ["decision"]}}}])
 
     def handoff(self):
-        return {"subject": {"session_id": "resumed-session"}, "resume": {"headline": "wrap", "session_summary": "earlier work", "open_loops": [{"type": kind, "context": kind + " text", "session_id": "earlier-session", "produced_at": "2026-10-02T12:00:00Z", "author": "user", "location": "https://example.test/page", "disposition": "keep"} for kind in ["progress", "commitment", "decision", "knowledge", "lesson", "artifact"]]}}
+        data = {"subject": {"session_id": "resumed-session"}, "resume": {"headline": "wrap", "session_summary": "earlier work", "open_loops": [{"type": kind, "context": kind + " text", "session_id": "earlier-session", "produced_at": "2026-10-02T12:00:00Z", "author": "user", "location": "https://example.test/page", "disposition": "keep"} for kind in ["progress", "commitment", "decision", "knowledge", "lesson", "artifact"]]}}
+
+        data["resume"]["open_loops"][2] = complete_user_decision(data["resume"]["open_loops"][2])
+        return data
 
     def test_bound_slots_receive_carried_items_unchanged_and_acknowledged_items_leave(self):
         profile = self.engine.load_profile(PROFILES / "user.md")
@@ -311,7 +315,9 @@ class ChecklistTests(unittest.TestCase):
         return checkpoint, subprocess.run(command, text=True, capture_output=True, env=environment), target
 
     def item(self, kind):
-        return {"type": kind, "context": kind + " now", "session_id": "wrap-session", "produced_at": "2026-10-06T12:00:00Z", "author": "user", "location": "https://example.test/now", "disposition": "keep"}
+        item = {"type": kind, "context": kind + " now", "session_id": "wrap-session", "produced_at": "2026-10-06T12:00:00Z", "author": "user", "location": "https://example.test/now", "disposition": "keep"}
+
+        return complete_user_decision(item) if kind == "decision" else item
 
     def filing_profile(self, ask=True, record=True):
         profile = {"name": "filing", "bindings": {}}
@@ -534,7 +540,8 @@ class ChecklistTests(unittest.TestCase):
             checkpoint, result, _ = self.wrap(directory, [{"type": "decision", "context": "no author"}])
             self.assertNotEqual(checkpoint.returncode, 0)
             self.assertEqual(result.returncode, 1)
-            self.assertIn("wrap failed: handoff invalid: open_loops[0].author is required for a decision", result.stderr)
+            self.assertIn("wrap failed: handoff invalid:", result.stderr)
+            self.assertIn("open_loops[0].disposition must be a non-empty string", result.stderr)
             missing = subprocess.run([sys.executable, str(ENGINE), "wrap-check", "--written-handoff", str(Path(directory) / "absent.json")], text=True, capture_output=True)
             self.assertEqual(missing.returncode, 1)
             self.assertIn("handoff invalid: no file at", missing.stderr)

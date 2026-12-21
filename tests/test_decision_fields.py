@@ -1,5 +1,6 @@
 """Decision field validation follows the record route, without approval."""
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -36,24 +37,31 @@ def handoff_module():
     return module
 
 
-def test_checkpoint_keeps_invalid_decision_and_hooks_skip_check(tmp_path, monkeypatch):
+@pytest.mark.parametrize('harness', ['claude', 'codex'])
+@pytest.mark.parametrize('trigger', ['manual', 'wrap'])
+def test_checkpoint_keeps_invalid_decision_and_hooks_skip_check(tmp_path, monkeypatch, harness, trigger):
+    monkeypatch.setenv('HIPPOCAMPUS_HARNESS', harness)
     monkeypatch.setenv('HANDOFF_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setenv('HANDOFF_LEDGER_DIR', str(tmp_path / 'ledger'))
     monkeypatch.setenv('HIPPOCAMPUS_CONFIG', str(tmp_path / 'config.json'))
     module = handoff_module()
     item = {'type': 'decision', 'context': 'Pick a route', 'author': 'A', 'location': 'chat',
             'session_id': 'test', 'produced_at': '2026-12-20T10:00:00Z', 'disposition': 'file'}
-    result = module.checkpoint({'resume': {'headline': 'Continue', 'session_summary': 'Working', 'next_action': 'File'}, 'session_items': [item]}, str(tmp_path), 'test', 'manual')
+    result = module.checkpoint({'resume': {'headline': 'Continue', 'session_summary': 'Working', 'next_action': 'File'}, 'session_items': [item]}, str(tmp_path), 'test', trigger)
     assert result.exit_code == 1
-    assert Path(result.path).is_file()
+    assert json.loads(Path(result.path).read_text())['resume']['open_loops'] == [item]
     assert any('entry, author_role, decision_record' in error for error in result.errors)
     assert module.retained_session_items('test') == [item]
-    result = module.checkpoint({'resume': {'headline': 'Continue', 'session_summary': 'Working', 'next_action': 'File'}}, str(tmp_path), 'test', 'manual')
+    result = module.checkpoint({'resume': {'headline': 'Continue', 'session_summary': 'Working', 'next_action': 'File'}}, str(tmp_path), 'test', trigger)
     assert result.exit_code == 0
     assert '1 carried decisions cannot be filed' in result.output
     result = module.checkpoint({'resume': {'headline': 'Continue', 'session_summary': 'Working', 'next_action': 'File'}}, str(tmp_path), 'test', 'pre-compact')
     assert result.exit_code == 0
     assert 'cannot be filed' not in result.output
+    result = module.checkpoint({'resume': {'headline': 'Continue', 'session_summary': 'Working', 'next_action': 'File'},
+                                'session_items': [item]}, str(tmp_path), 'test', 'stop')
+    assert result.exit_code == 0
+    assert module.retained_session_items('test') == [item]
 
 
 @pytest.mark.parametrize('kind,disposition', [('lesson', 'applied'), ('knowledge', 'captured'), ('decision', 'recorded')])

@@ -1,4 +1,5 @@
 """Complete pending asks through the public continuation and report commands."""
+from decision_fixture import complete_user_decision
 import copy
 import json
 import os
@@ -39,6 +40,7 @@ def test_full_asks_survive_continuation_and_end_report(tmp_path, unattended, bou
     common = dict(session_id='producer', produced_at='2026-10-23T12:00:00Z', disposition='carry')
     decision = dict(common, type='decision', context='Approve this action?\n' * 100,
                     author='user', location='https://example.test/decision')
+    decision = complete_user_decision(decision)
     lesson = dict(common, type='lesson', context=json.dumps(proposal), **proposal)
     source = tmp_path / 'source.json'
     source.write_text(json.dumps({'subject': {'session_id': 'producer', 'working_directory': str(tmp_path)},
@@ -198,6 +200,7 @@ def failed_wrap(tmp_path):
     common = dict(session_id='producer', produced_at='2026-10-23T12:00:00Z', disposition='carry')
     decision = dict(common, type='decision', context='Approve the complete action?\n' * 100,
                     choices=choices, author='user', location='https://example.test/decision')
+    decision = complete_user_decision(decision)
     lesson = dict(common, type='lesson', context='Review the complete lesson proposal.\n' * 100,
                   choices=choices, target_file='rules/evidence.md', section='Verification',
                   proposed_text='Retain every detail.\n' * 100, evidence=['Observed omission.\n' * 100])
