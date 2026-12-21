@@ -1247,12 +1247,17 @@ def test_lint_reports_missing_context_once_for_typed_loop():
     assert len([problem for problem in problems if "context" in problem]) == 1
 
 
-def test_waiting_answers_settle_only_exact_waits(tmp_path, monkeypatch):
+@pytest.mark.parametrize('typed', [True, False])
+def test_waiting_answers_settle_only_exact_waits(tmp_path, monkeypatch, typed):
     handoff = load_module()
     monkeypatch.setenv('HANDOFF_STATE_DIR', str(tmp_path / 'handoffs'))
     wait = dict(type='open_loop', context='Waiting for approval', status='waiting',
                 disposition='carry', anchor={'ask': 'ask:17'}, session_id='waiter',
                 produced_at='2026-12-21T12:00:00Z')
+    if not typed:
+        wait.pop('type')
+        wait.pop('session_id')
+        wait.pop('produced_at')
     work = dict(wait, context='Implement approved work', status='active')
     response = dict(kind='waiting_status', rows=[dict(reference='ask:17',
                     title='Approval', state='answered', link='https://example.org/asks/17')])
@@ -1264,15 +1269,20 @@ def test_waiting_answers_settle_only_exact_waits(tmp_path, monkeypatch):
     saved = handoff.read_json(result.path)
     assert saved['resume']['open_loops'] == [work]
     assert 'waiting_status' not in saved
-    assert handoff.session_item_identity(wait) in handoff.settled_identities()
+    identity = (handoff.session_item_identity(wait) or
+                handoff.receipt_key(handoff.loop_receipt_identity(wait, saved)))
+    assert identity in handoff.settled_identities()
     assert not handoff.waiting_receipts([work], response, 'waiter')
 
 
+@pytest.mark.parametrize('typed', [True, False])
 @pytest.mark.parametrize('state', ['pending', 'ambiguous', 'not_found', 'closed'])
-def test_unanswered_wait_remains_pending(state):
+def test_unanswered_wait_remains_pending(state, typed):
     handoff = load_module()
     wait = dict(type='open_loop', context='Waiting', status='waiting', disposition='carry',
                 anchor={'thread': 'thread:1'}, session_id='s', produced_at='2026-12-21T12:00:00Z')
+    if not typed:
+        wait.pop('type')
     response = dict(kind='waiting_status', rows=[dict(reference='thread:1', title='Reply',
                     state=state, link='https://example.org/thread/1')])
     assert not handoff.waiting_receipts([wait], response, 's')

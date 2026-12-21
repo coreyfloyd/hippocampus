@@ -1241,8 +1241,8 @@ def may_carry(item: Any, store: set[tuple[str, ...]], identity: Any = _UNKNOWN) 
 
 
 def settlement_receipt(item: Any, session_id: str, disposition: str, reason: str,
-                       destination: str | None = None) -> dict[str, Any] | None:
-    identity = carry_identity(item)
+                       destination: str | None = None, *, handoff: Any = None) -> dict[str, Any] | None:
+    identity = carry_identity(item) or receipt_key(loop_receipt_identity(item, handoff))
     if not identity or not session_id.strip():
         return None
     return {"identity": dict(zip(RECEIPT_IDENTITY, identity)), "disposition": disposition,
@@ -1788,7 +1788,7 @@ def decision_diagnostics(loops, supplied=()):
     return errors, line
 
 
-def waiting_receipts(items: Sequence[Any], response: Any, session_id: str) -> list[dict[str, Any]]:
+def waiting_receipts(items: Sequence[Any], response: Any, session_id: str, *, handoff: Any = None) -> list[dict[str, Any]]:
     """Settle only exact, unambiguous waits read through the configured binding."""
     spec = importlib.util.spec_from_file_location('record_read', Path(__file__).with_name('record_read.py'))
     reader = importlib.util.module_from_spec(spec)
@@ -1810,10 +1810,12 @@ def waiting_receipts(items: Sequence[Any], response: Any, session_id: str) -> li
         row = answered[refs[0]]
         receipt = settlement_receipt(item, session_id, 'dropped',
                                      f"Wait {row['state']}: {refs[0]}; resulting work is not finished",
-                                     row['link'])
+                                     row['link'], handoff=handoff)
         if receipt and all(
                 other.get('status') == 'waiting' and other.get('anchor') == anchor
-                for other in items if carry_identity(other) == carry_identity(item)):
+                for other in items
+                if (carry_identity(other) or receipt_key(loop_receipt_identity(other, handoff)))
+                == receipt_key(receipt['identity'])):
             receipts.append(receipt)
     return receipts
 
@@ -1840,11 +1842,13 @@ def checkpoint(supplied: Mapping[str, Any], cwd: str, session_id: str, trigger: 
     handoff = overlay_checkpoint(supplied, cwd, session_id, trigger, store=store)
     resume = handoff.get('resume')
     waits = waiting_receipts(resume.get('open_loops', []) if isinstance(resume, Mapping) else [],
-                             supplied.get('waiting_status'), session_id)
+                             supplied.get('waiting_status'), session_id, handoff=handoff)
     receipts += waits
     store |= {receipt_key(receipt['identity']) for receipt in waits}
     if waits:
-        handoff = overlay_checkpoint(supplied, cwd, session_id, trigger, store=store)
+        resume['open_loops'] = [
+            loop for loop in resume['open_loops']
+            if (carry_identity(loop) or receipt_key(loop_receipt_identity(loop, handoff))) not in store]
     diagnostics, count_line = ([], '')
     resume = handoff.get('resume')
     loops = resume.get('open_loops') if isinstance(resume, Mapping) else None
