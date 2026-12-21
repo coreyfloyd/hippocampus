@@ -79,6 +79,10 @@ node at any time; enablement does not require it. Periodic filing is on for that
 with its `job_key` and destination. Passes are timed to the prompt cache: one after 50
 quiet minutes, and one every 4 hours only while you keep working, never when nothing
 changed since the last pass ([when a pass is due](../INTERFACE.md#when-a-scheduled-pass-is-due)).
+The idle pass is due after 50 quiet minutes (20 for Codex) to run before the
+provider prompt cache expires (about an hour after last activity in Claude Code)
+and before idle compaction, using cached, uncompacted context.
+
 
 ### Finish a task with a profile bound
 

@@ -658,7 +658,8 @@ def claimed_decision(item, row, plan):
         found = checklist.record_write.invoke(binding, {'operation': 'lookup', 'kind': 'decisions',
                                                         'identity': key, 'item': item, 'filing': row})
         if found.get('status') == 'found':
-            return dict(row, record_receipt=checklist.record_write.receipt(found, key))
+            receipt = checklist.record_write.receipt(found, key)
+            return dict(row, record_receipt=receipt, destination=receipt['destination'], read_status='ok')
         if found != {'status': 'not_found'}:
             raise ValueError('malformed decisions lookup: expected found receipt or not_found')
     return {'rule': 'R3', 'destination': 'ask', 'choices': ['file the decision record', 'drop it'],
@@ -1253,7 +1254,13 @@ def plan_act(report, discovery, ask, config, path, persist=None):
                                                     and not row.get('ledger_damaged') and not row.get('apply_limited')
                                                     and not row.get('protected_proposal')):
                 continue
-            if row['rule'] in ('R1', 'R6'):
+            if checklist.evidence_settlement(row['rule'], row['item']):
+                disposition = checklist.evidence_settlement(row['rule'], row['item'])
+                receipt = handoff.settlement_receipt(row['item'], 'sweep', disposition,
+                                                    'already in place under R1', row['destination'])
+                handoff.write_settlement_receipts([receipt])
+                row.update(outcome='already_written', receipt=receipt)
+            elif row['rule'] in ('R1', 'R6'):
                 row['outcome'] = 'dropped'
             elif row.get('binding') != 'ask':
                 operation = {'R2': 'comment', 'R5': 'create_ticket', 'R7': 'edit_document',

@@ -382,6 +382,13 @@ def settle(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
     return result
 
 
+EVIDENCE_DISPOSITIONS = {'lesson': 'applied', 'knowledge': 'captured', 'decision': 'recorded'}
+
+
+def evidence_settlement(rule, item):
+    return EVIDENCE_DISPOSITIONS.get(item.get('type')) if rule == 'R1' else None
+
+
 def filing_binding(rule: str, item: Mapping[str, Any], row: Mapping[str, Any]) -> str | None:
     """Resolve the destination binding after the agent chooses the first matching rule."""
     if rule in ("R1", "R6"):
@@ -632,7 +639,7 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
             continue
         rule, status = row.get("rule"), row.get("status")
         lesson_outcome = outcome_for.get(ticket_module.session_item_identity(item))
-        if item.get("applied"):
+        if item.get("applied") and not evidence_settlement(rule, item):
             if rule != "R3":
                 # One mis-ruled row fails alone; the other items still file.
                 error = "an applied lesson's ask files under R3"
@@ -708,11 +715,22 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
         error = row.get("error") or "missing, unsupported, or malformed record read"
         # Information-only R1 does not depend on a record read. Other R1,
         # R2 and R5 require explicit evidence that the read succeeded.
-        needs_read = rule in ("R2", "R5") or (rule == "R1" and not row.get("information_only"))
+        evidence = evidence_settlement(rule, item)
+        needs_read = bool(evidence) or rule in ("R2", "R5") or (rule == "R1" and not row.get("information_only"))
         if status == "read failed" or (needs_read and row.get("read_status") != "ok"):
             entry.update(status="read failed", error=error)
             report["failures"].append(f"{label}: read failed: {error}")
             kept.append(copy.deepcopy(item))
+        elif evidence and status not in ('filed', 'dropped'):
+            kept.append(copy.deepcopy(item))
+        elif evidence:
+            destination = row.get('destination')
+            if not isinstance(destination, str) or not destination.strip():
+                entry.update(status='failed', error='R1 requires destination naming the evidence')
+                report['failures'].append(f'{label}: missing R1 destination evidence')
+                kept.append(copy.deepcopy(item))
+            else:
+                entry.update(status='filed', disposition=evidence, destination=destination)
         elif binding is None:
             if status != "dropped" or not isinstance(row.get("reason"), str) or not row["reason"].strip():
                 raise ValueError(f"{label}: {rule} requires dropped with a reason")
@@ -817,6 +835,8 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
 
         def settlement(item):
             entry = entries.get(ticket_module.session_item_identity(item), {})
+            if entry.get('disposition') in EVIDENCE_DISPOSITIONS.values():
+                return entry['disposition'], 'already in place under R1', entry['destination']
             if entry.get("status") == "dropped":
                 return "dropped", entry.get("reason") or "dropped by the wrap", None
             destination = entry.get("destination")

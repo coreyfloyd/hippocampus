@@ -402,7 +402,7 @@ characters), `disposition`, the producing `session_id`, and `produced_at`. Check
 neither the caller, a session in its resumed chain, nor a session with a ledger on the machine is
 replaced by the caller, with one printed line per correction. An untyped open loop with the same
 `context` as a typed supplied item is dropped, so the loop is written once. A decision also
-has `author` and `location`; an artifact has `location` and a `keep` or `remove`
+uses the fields of its decision filing route (see Decision and change log record writes); an artifact has `location` and a `keep` or `remove`
 disposition. An item carried in a handoff keeps its producer's identity and date until a
 slot binding consumes it. Checkpoint retains every session item other than an artifact
 in the session ledger; it is restored into `resume.open_loops`
@@ -1475,3 +1475,25 @@ retained evidence and rendering for the response and Evidence Record. Both
 commands read inputs and print JSON; neither dispatches, retries or writes files.
 See the [shared procedure](skills/research-sources/references/claim-vote.md) for
 claim/result shapes, independent dispatch and reconciliation requirements.
+
+
+An agent-supplied checkpoint (including a durable checkpoint or wrap handoff)
+checks every decision it will carry against its record-write route, without
+checking approval. Missing or wrong-valued fields are named per decision; the
+handoff is written and items retained, but the command exits 1. Already settled
+decisions are exempt. Inherited incomplete decisions produce one count line:
+supply the decision again with its fields filled in, or settle it with evidence
+under R1. Pre-compaction and stop skeleton writes skip both checks and counts.
+
+R1 settles an already applied lesson, captured knowledge item or recorded decision
+with a non-empty `destination` naming evidence and `read_status: "ok"`. Its
+settlement receipt says `applied`, `captured` or `recorded`, with that evidence as
+destination; missing evidence fails only that row and keeps its item carried.
+This applies to wrap, durable checkpoint, sweep and catch-up, including spilled
+items. Sweep still looks up user decisions in the decisions record: no hit raises
+an R3 ask. Catch-up never drops these types under R1 or R6. Commitments use
+`anchor.ticket` or top-level `ticket`; a non-object anchor fails the row.
+
+The idle pass is due after 50 quiet minutes (20 for Codex) to run before the
+provider prompt cache expires (about an hour after last activity in Claude Code)
+and before idle compaction, using cached, uncompacted context.

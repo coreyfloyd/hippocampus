@@ -233,3 +233,21 @@ drained; enablement does not read it. This command enables nothing. Real cross-n
 recount and delivery of real approval asks are separate coordinated acceptance
 proofs. Until those proofs pass, keep the old filing path. Roll back the package change by reverting its commit; external writes
 and delivered asks retain their receipts and are not automatically reversed.
+
+
+An agent-supplied checkpoint (including a durable checkpoint or wrap handoff)
+checks every decision it will carry against its record-write route, without
+checking approval. Missing or wrong-valued fields are named per decision; the
+handoff is written and items retained, but the command exits 1. Already settled
+decisions are exempt. Inherited incomplete decisions produce one count line:
+supply the decision again with its fields filled in, or settle it with evidence
+under R1. Pre-compaction and stop skeleton writes skip both checks and counts.
+
+R1 settles an already applied lesson, captured knowledge item or recorded decision
+with a non-empty `destination` naming evidence and `read_status: "ok"`. Its
+settlement receipt says `applied`, `captured` or `recorded`, with that evidence as
+destination; missing evidence fails only that row and keeps its item carried.
+This applies to wrap, durable checkpoint, sweep and catch-up, including spilled
+items. Sweep still looks up user decisions in the decisions record: no hit raises
+an R3 ask. Catch-up never drops these types under R1 or R6. Commitments use
+`anchor.ticket` or top-level `ticket`; a non-object anchor fails the row.

@@ -105,7 +105,7 @@ commitment, decision, knowledge, lesson, artifact, or open_loop), `context` (at 
 600 characters except asks and lessons, whose complete text has no length limit), `disposition`, and, for an item another session produced, its `session_id` and `produced_at` (ISO
 timestamp with timezone). Checkpoint fills a new item's missing `session_id` and `produced_at` with this
 session and the write time, records an item whose producer names no known session as this session's, and
-prints one line for each such correction; never copy a producer from a path or another source. Decisions also need `author` and `location` (where decided).
+prints one line for each such correction; never copy a producer from a path or another source. Decisions need the fields of their filing route: user records need `author`, `location`, `entry: "record"`, `author_role: "user"`, and `decision_record` with `scope`, `title`, `text`, `options` and `why`. An agent decision (`entry: "agent_log"`, `author_role: "agent"`) tied to a ticket needs only that route and anchor; without a ticket it needs `author` and `decision_record` with `scope`, `text` and `why`.
 Asks keep their complete `choices` alongside `context`. Lessons carry the full
 proposal in `context`: target file and section, proposed text or diff, and evidence,
 not a pointer. Preserve all of this through compaction, pickup, and wrap. Only items already saved in
@@ -212,3 +212,21 @@ even after filing failures. Enrollment is separate and explicit: a backend refus
 fails publication and never enrolls the session.
 Setup's profile writer accepts `--scheduled-report` as a JSON command object,
 `null` to remove the binding, or omission to preserve it.
+
+
+An agent-supplied checkpoint (including a durable checkpoint or wrap handoff)
+checks every decision it will carry against its record-write route, without
+checking approval. Missing or wrong-valued fields are named per decision; the
+handoff is written and items retained, but the command exits 1. Already settled
+decisions are exempt. Inherited incomplete decisions produce one count line:
+supply the decision again with its fields filled in, or settle it with evidence
+under R1. Pre-compaction and stop skeleton writes skip both checks and counts.
+
+R1 settles an already applied lesson, captured knowledge item or recorded decision
+with a non-empty `destination` naming evidence and `read_status: "ok"`. Its
+settlement receipt says `applied`, `captured` or `recorded`, with that evidence as
+destination; missing evidence fails only that row and keeps its item carried.
+This applies to wrap, durable checkpoint, sweep and catch-up, including spilled
+items. Sweep still looks up user decisions in the decisions record: no hit raises
+an R3 ask. Catch-up never drops these types under R1 or R6. Commitments use
+`anchor.ticket` or top-level `ticket`; a non-object anchor fails the row.
