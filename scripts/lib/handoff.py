@@ -1714,6 +1714,10 @@ def overlay_checkpoint(supplied: Mapping[str, Any], cwd: str, session_id: str, t
             resume["session_history"] = history
         loops = checkpoint_loops(supplied, session_id, store=store)
         if loops is not None:
+            # Preserve inherited loop identities before replacing the handoff producer.
+            loops = [dict(loop, session_id=identity["session_id"], produced_at=identity["produced_at"])
+                     if (identity := loop_receipt_identity(loop, supplied)) else loop
+                     for loop in loops]
             resume["open_loops"] = loops
         handoff["resume"] = resume
     handoff.pop("session_items", None)
