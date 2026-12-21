@@ -1268,6 +1268,7 @@ def test_waiting_answers_settle_only_exact_waits(tmp_path, monkeypatch, typed, p
     payload['written_at'] = '2026-12-20T12:00:00Z'
     identity = (handoff.session_item_identity(wait) or
                 handoff.receipt_key(handoff.loop_receipt_identity(wait, payload)))
+    original = json.loads(json.dumps(payload))
     if pending_checkpoint:
         pending = handoff.checkpoint(payload, str(tmp_path), 'intermediate', 'manual')
         assert pending.exit_code == 0
@@ -1285,6 +1286,10 @@ def test_waiting_answers_settle_only_exact_waits(tmp_path, monkeypatch, typed, p
     assert identity in handoff.settled_identities()
     assert not handoff.may_carry(wait, handoff.settled_identities(), identity)
     assert not handoff.waiting_receipts([work], response, 'waiter')
+    # Replay the original producer payload without another reader response.
+    replay = handoff.checkpoint(original, str(tmp_path), 'successor', 'manual')
+    assert replay.exit_code == 0
+    assert handoff.read_json(replay.path)['resume']['open_loops'] == [expected_work]
 
 
 @pytest.mark.parametrize('typed', [True, False])
@@ -1304,3 +1309,15 @@ def test_unanswered_wait_remains_pending(state, typed):
     assert not handoff.waiting_receipts([wait], dict(kind='error', reason='offline'), 's')
     assert not handoff.waiting_receipts([wait], dict(response, rows=response['rows'] * 2), 's')
     assert not handoff.waiting_receipts([wait, dict(wait, anchor={'thread': 'other'})], response, 's')
+
+
+@pytest.mark.parametrize('items', [7, 'invalid', {'context': 'invalid'}])
+def test_checkpoint_preserves_malformed_session_item_collection(tmp_path, monkeypatch, items):
+    handoff = load_module()
+    monkeypatch.setenv('HANDOFF_STATE_DIR', str(tmp_path / 'handoffs'))
+    payload = valid_payload()
+    payload['session_items'] = items
+    result = handoff.checkpoint(payload, str(tmp_path), 'writer', 'manual')
+    assert result.exit_code == 1
+    assert handoff.read_json(result.path)['resume']['open_loops'] == items
+    assert any('open_loops' in diagnostic for diagnostic in result.errors)
