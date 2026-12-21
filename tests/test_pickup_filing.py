@@ -1,4 +1,5 @@
 """Pickup filing settles inherited items through the durable checkpoint; the carry limit reports the rest."""
+from decision_fixture import complete_user_decision
 import json
 import os
 from pathlib import Path
@@ -183,8 +184,8 @@ def test_missing_filing_prerequisite_files_nothing_and_carries_everything(tmp_pa
         configure(tmp_path, {'pickup': {'filing': True}}, profile(tmp_path, decisions='ok'))
     items = [item('A', 1), item('A', 2)]
     if case == 'no ask owner':
-        items.append(item('A', 3, type='decision', author='Fixture user', author_role='user',
-                          location='fixture conversation', choices=['approve', 'decline']))
+        items.append(complete_user_decision(item('A', 3, type='decision', author='Fixture user', author_role='user',
+                          location='fixture conversation', choices=['approve', 'decline'])))
     assert checkpoint(tmp_path, 'A', items).returncode == 0
     report = pickup(tmp_path, 'B', 'A')
     [line] = filing_lines(report)

@@ -95,6 +95,24 @@ def test_retained_sources_and_outputs_apply_the_same_way(tmp_path, tool, capture
     assert report['asks'] == [] and handoff['resume']['open_loops'] == []
 
 
+@pytest.mark.parametrize('change,status,error', [
+    ({'answer': 'discard it'}, 'failed', 'saved only on its approving choice'),
+    ({'read_status': None}, 'read failed', 'record read'),
+    ({'destination': None}, 'failed', 'destination naming the evidence')])
+def test_r1_fact_save_retains_without_approval_or_evidence(tmp_path, tool, change, status, error):
+    wrap = KnowledgeWrap(tmp_path, tool)
+    wrap.plan()
+    data = wrap.capture([knowledge('The user reviews work from a phone.')], [fact_row()])
+    [carried] = data['resume']['open_loops']
+    row = {'index': 0, 'rule': 'R1', 'status': 'filed', 'answer': 'save it',
+           'read_status': 'ok', 'destination': 'context/preferences.md', **change}
+    filed = wrap.file(data, [row])
+    [entry] = filed['filing']['items']
+    assert entry['status'] == status and error in entry['error']
+    assert filed['resume']['open_loops'] == [carried]
+    assert not (wrap.root / 'context/preferences.md').exists()
+
+
 @pytest.mark.parametrize('routing', [None, 'lesson-policy: sometimes\n'])
 def test_a_fact_about_the_user_is_an_ordinary_ask_that_never_resolves_on_its_own(tmp_path, tool, routing):
     wrap = KnowledgeWrap(tmp_path, tool, routing=routing)
@@ -238,7 +256,8 @@ def fact_row(index=0):
 
 
 @pytest.mark.parametrize('rule,row', [
-    ('R1', {'rule': 'R1', 'status': 'dropped', 'reason': 'Already known', 'information_only': True}),
+    ('R1', {'rule': 'R1', 'status': 'filed', 'read_status': 'ok',
+            'destination': 'context/preferences.md', 'reason': 'Already captured'}),
     ('R6', {'rule': 'R6', 'status': 'dropped', 'reason': 'Not worth keeping'}),
     ('R4', {'rule': 'R4', 'status': 'filed', 'destination': 'context/preferences.md'})])
 def test_a_filing_row_cannot_settle_a_fact_about_the_user_without_the_users_answer(tmp_path, tool, rule, row):
@@ -263,10 +282,13 @@ def test_a_filing_row_cannot_settle_a_fact_about_the_user_without_the_users_answ
     assert [raised['choices'] for raised in report['asks']] == [carried['choices']]
     assert handoff['resume']['open_loops'] == [carried]
     # With the user's answer recorded, the same row settles the fact.
-    answered = wrap.file(data, [{'index': 0, **row, 'answer': 'discard it' if rule != 'R4' else 'save it'},
+    answered = wrap.file(data, [{'index': 0, **row, 'answer': 'discard it' if rule == 'R6' else 'save it'},
                                 {'index': 1, 'rule': 'R1', 'status': 'dropped', 'reason': 'Information only',
                                  'information_only': True}])
     assert answered['filing']['items'][0]['status'] == row['status']
+    if rule == 'R1':
+        assert answered['filing']['items'][0]['disposition'] == 'captured'
+        assert answered['filing']['items'][0]['destination'] == row['destination']
     assert answered['resume']['open_loops'] == []
     report, check, handoff = wrap.finish(answered)
     assert check.returncode == 0, check.stderr

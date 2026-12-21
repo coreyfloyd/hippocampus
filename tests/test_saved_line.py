@@ -1,4 +1,5 @@
 """Saved-state verdicts through filing, reporting, and wrap command lines."""
+from decision_fixture import complete_user_decision
 import json
 import os
 from pathlib import Path
@@ -57,6 +58,7 @@ def test_saved_state_table(tmp_path, state):
     outcome = row()
     if state in ('ask', 'noask', 'pending'):
         source['resume']['open_loops'][0].update(type='decision', choices=['approve', 'defer'], author='user', location='session')
+        source['resume']['open_loops'][0] = complete_user_decision(source['resume']['open_loops'][0])
         outcome = dict(index=0, rule='R3', status='filed' if state == 'ask' else 'pending',
                        destination='ask receipt', error='no ask receipt')
         if state != 'noask':
