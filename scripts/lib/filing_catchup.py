@@ -336,7 +336,7 @@ def drop_item(source, decision, plan, ask, store, node):
         if decision.get('status') == 'dropped' or not isinstance(destination, str) or not destination.strip():
             raise ValueError('evidence settlement is filed, never dropped; R1 requires destination naming the evidence')
         single = {'subject': source['subject'], 'resume': {'open_loops': [item]}}
-        checked = checklist.file_items(plan, single, [{**decision, 'status': 'filed', 'index': 0}], ask,
+        checked = checklist.file_items(plan, single, [{**decision, 'status': decision.get('status', 'filed'), 'index': 0}], ask,
                                        execute_writes=False)['filing']['items'][0]
         if checked['status'] != 'filed':
             return checked

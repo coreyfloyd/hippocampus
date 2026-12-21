@@ -94,6 +94,28 @@ def test_catchup_r1_receipt_recounts_as_settled(tmp_path, kind, disposition):
     assert report(tmp_path)['already_settled']
 
 
+@pytest.mark.parametrize('kind', ['lesson', 'knowledge', 'decision'])
+@pytest.mark.parametrize('status', ['failed', 'uncertain', 'pending', 'read failed'])
+def test_catchup_r1_preserves_unresolved_status(tmp_path, kind, status):
+    import json
+    from test_filing_catchup import setup, run, report, carrier_identity
+    from test_record_writes import item
+    source = {**item(), 'type': kind}
+    setup(tmp_path, [source])
+    row = {'identity': carrier_identity(source), 'rule': 'R1', 'status': status,
+           'read_status': 'ok', 'destination': 'commit:abc', 'reason': 'Not yet confirmed'}
+    (tmp_path / 'decisions.json').write_text(json.dumps([row]))
+    for _ in range(2):
+        result = run(tmp_path)
+        assert result.returncode == 1, result.stderr
+        out = report(tmp_path)
+        assert out['items'][0]['status'] == status
+        assert out['unfiled_before_cutoff'] == 1
+        assert not out['ready_for_durable_filing']
+        assert not out['already_settled']
+        assert not out['items'][0].get('receipt')
+
+
 @pytest.mark.parametrize('anchor', [None, 'wrong'])
 def test_catchup_bare_ticket_and_bad_anchor(tmp_path, anchor):
     from test_filing_catchup import setup, run, report, commitment
