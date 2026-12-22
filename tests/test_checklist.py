@@ -459,7 +459,7 @@ class ChecklistTests(unittest.TestCase):
         self.assertEqual(ask["directory"], "/work")
         self.assertEqual(ask["choices"], ["approve", "decline"])
         self.assertEqual(result["filing"]["items"][4]["binding"], "ask")
-        complete = self.engine.file_items(plan, source, [dict(r, status="filed") if r["status"] == "pending" else r for r in rows], self.engine.ask_binding(profile))
+        complete = self.engine.file_items(plan, source, [dict(r, status="filed") if r["status"] == "pending" else r for r in rows], self.engine.ask_binding(profile), wrap=True)
         self.assertEqual(complete["resume"]["open_loops"], [dict(source["resume"]["open_loops"][4], choices=["approve", "decline"])])
         self.assertIn("lesson text", complete["resume"]["next_action"])
         self.assertEqual(source, original)
@@ -500,9 +500,36 @@ class ChecklistTests(unittest.TestCase):
         result["resume"]["open_loops"] = []
         self.assertIn("missing from handoff", " ".join(self.engine.filing_check(plan, result)[0]))
         complete = self.engine.file_items(plan, source,
-            [dict(index=0, rule="R6", status="dropped", reason="optional observation")])
+            [dict(index=0, rule="R6", status="dropped", reason="optional observation")], wrap=True)
         complete["resume"]["next_action"] = "Next session should do this"
         self.assertIn("Session finished", " ".join(self.engine.filing_check(plan, complete)[0]))
+
+    def test_only_the_wrap_replaces_the_next_action(self):
+        continuation = "Run the integration tests for the parser next"
+        source = self.handoff()
+        source["resume"].update(open_loops=[], next_action=continuation)
+        source["session_items"] = [self.item("progress")]
+        dropped = [dict(index=0, rule="R6", status="dropped", reason="optional observation")]
+        for bound in [True, False]:
+            with self.subTest(bound=bound):
+                plan = self.engine.compose([self.filing_profile(ask=False, record=bound)])
+                rows = [dict(index=0, rule="R2", status="filed", read_status="ok")] if bound else dropped
+                record = self.engine.file_items(plan, source, rows)
+                self.assertEqual(record["resume"]["next_action"], continuation)
+                self.assertEqual(record["filing"]["operation"], "record")
+                self.assertEqual(record["filing"]["failures"], [])
+                self.assertEqual(self.engine.filing_check(plan, record)[0], [])
+                wrap = self.engine.file_items(plan, source, rows, wrap=True)
+                self.assertEqual(wrap["resume"]["next_action"], "Session finished.")
+                self.assertEqual(wrap["filing"]["operation"], "wrap")
+        plan = self.engine.compose([self.filing_profile(ask=False, record=False)])
+        kept = [dict(index=0, rule="R2", status="filed", read_status="ok")]
+        record = self.engine.file_items(plan, source, kept)
+        self.assertEqual(record["resume"]["next_action"], continuation)
+        self.assertEqual(record["resume"]["open_loops"], source["session_items"])
+        self.assertIn("tickets", " ".join(record["filing"]["warnings"]))
+        wrap = self.engine.file_items(plan, source, kept, wrap=True)
+        self.assertTrue(wrap["resume"]["next_action"].startswith("Unfiled items: "))
 
     def test_failed_ask_is_kept_and_unbound_ask_warns_under_directory(self):
         source = self.handoff()
@@ -512,7 +539,7 @@ class ChecklistTests(unittest.TestCase):
             profile = self.filing_profile(ask=bound)
             result = self.engine.file_items(self.engine.compose([profile]), source,
                 [dict(index=0, rule="R3", status="failed", error="write refused", choices=["approve", "decline"])],
-                self.engine.ask_binding(profile))
+                self.engine.ask_binding(profile), wrap=True)
             self.assertEqual(result["resume"]["open_loops"],
                              [dict(source["resume"]["open_loops"][0], choices=["approve", "decline"])])
             report = result["filing"]

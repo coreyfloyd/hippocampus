@@ -420,7 +420,7 @@ JSON
 ```
 
 The finished handoff holds context only, with `resume.next_action` saying
-`Session finished.`. The filing output sets it; when an unbound destination
+`Session finished.`. The wrap's `file` output sets it; when an unbound destination
 keeps items, it names those items instead. Preserve the producing identities
 and provenance of retained items. Do not add a next-session work queue after
 the filing pass. Checkpoint still includes the session's uncommitted files

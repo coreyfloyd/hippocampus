@@ -45,6 +45,7 @@ python3 <package>/scripts/lib/checklist.py record --user-profile <profile> \
 ```
 
 Use checklist's `file` operation at wrap; it runs the same record writes.
+Standalone record keeps the caller's `resume.next_action`; only the wrap sets `Session finished.`.
 The module executes commands and returns the updated handoff payload, including
 its filing report, on stdout even when a write fails. Preserve that payload
 through checkpoint before reporting an error. Never run record-write commands
