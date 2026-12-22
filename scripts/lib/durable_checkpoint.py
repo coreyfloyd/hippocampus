@@ -189,7 +189,6 @@ def run(module, supplied, args):
                 entry['error'] = f"{entry.get('ask_source')} ask: {error}"
             if entry.get('ask_source') and entry.get('ask_status') != 'filed':
                 report['errors'].append(f"{entry['item'].get('context')}: {entry.get('error')}")
-        filed['resume']['next_action'] = continuation
         filed['resume']['open_loops'] = [*filed['resume'].get('open_loops', []), *without_row]
         module.atomic_write(path, module.spill_handoff(filed, args.session_id))
         code, lint = module.lint_output(path)

@@ -551,7 +551,7 @@ def explicit_retention(row: Mapping[str, Any]) -> bool:
 def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
                outcomes: Sequence[Mapping[str, Any]], ask: Mapping[str, str] | None = None,
                *, execute_writes: bool = True, reread_tickets: bool = False,
-               unattended: bool = False) -> dict[str, Any]:
+               unattended: bool = False, wrap: bool = False) -> dict[str, Any]:
     """Apply filing judgments and execute record writes with identity lookup.
 
     The skill supplies one row per remaining loop and unrecorded current item.
@@ -559,6 +559,7 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
     Failed reads and writes keep the source item intact. The same pass runs
     mid-session and at wrap; native steps and asks retain their receipt protocol.
     Sweep uses execute_writes=False to validate a preview without saving anything.
+    Only the wrap replaces resume.next_action; other callers keep the supplied one.
     """
     loops = handoff.get("resume", {}).get("open_loops", [])
     current = handoff.get("session_items", [])
@@ -587,7 +588,8 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
     result.pop("skill_creator_waiting", None)
     result.pop("knowledge_outcomes", None)
     result.pop("knowledge_asks", None)
-    report: dict[str, Any] = {"items": [], "warnings": [], "failures": [], "asks": {}}
+    report: dict[str, Any] = {"operation": "wrap" if wrap else "record",
+                              "items": [], "warnings": [], "failures": [], "asks": {}}
     ticket_module = _load_handoff_module()
     session_id = result.get("subject", {}).get("session_id") or ticket_module.ambient_session_id()
     lesson_outcomes = lessons.outcomes(ticket_module, session_id) if execute_writes else []
@@ -848,8 +850,9 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
     refresh_tickets()
     report["items"].sort(key=lambda row: row["index"])
     result.setdefault("resume", {})["open_loops"] = kept
-    result["resume"]["next_action"] = ("Session finished." if not kept else
-        "Unfiled items: " + "; ".join(item.get("context", str(item)) for item in kept))
+    if wrap:
+        result["resume"]["next_action"] = ("Session finished." if not kept else
+            "Unfiled items: " + "; ".join(item.get("context", str(item)) for item in kept))
     result.pop("session_items", None)
     if lesson_outcomes:
         report["lessons"] = lessons.report_section(lesson_outcomes)
@@ -903,8 +906,11 @@ def carried_loops(data: Mapping[str, Any]) -> list[Any]:
 
 
 def filing_check(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
-                 ask: Mapping[str, str] | None = None) -> tuple[list[str], list[str]]:
-    """Validate filing failures and reject bound items still carried after a wrap."""
+                 ask: Mapping[str, str] | None = None, wrap: bool = False) -> tuple[list[str], list[str]]:
+    """Validate filing failures and reject bound items still carried after a wrap.
+
+    The caller says whether this is the wrap; the payload's filing operation is not trusted.
+    """
     report = data.get("filing", {})
     if not isinstance(report, Mapping):
         return ["filing report must be an object"], []
@@ -930,7 +936,7 @@ def filing_check(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
                 failures.append(f"record write receipt invalid: {error}")
         if row.get("status") in ("unbound", "pending", "failed", "read failed", "uncertain", *NATIVE_STATUSES) and item not in loops:
             failures.append(f"{item.get('context', str(item))}: retained item missing from handoff")
-    if "filing" in data and not loops and data.get("resume", {}).get("next_action") != "Session finished.":
+    if wrap and "filing" in data and not loops and data.get("resume", {}).get("next_action") != "Session finished.":
         failures.append("resume.next_action must say Session finished. when filing is complete")
     for item in loops:
         if not isinstance(item, Mapping):
@@ -961,7 +967,7 @@ def filing_check(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
 def saved_state(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
                 ask: Mapping[str, str] | None = None) -> tuple[str, list[str], list[str]]:
     """Use receipts and current Git state for the report and wrap verdict alike."""
-    failures, warnings = filing_check(plan, data, ask)
+    failures, warnings = filing_check(plan, data, ask, wrap=True)
     kept: list[str] = []
     not_saved: list[str] = list(failures)
     rows = data.get("filing", {}).get("items", [])
@@ -1694,7 +1700,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 raise ValueError("file requires --handoff and --filing")
             subject_session = (handoff.get("subject") or {}).get("session_id") or session_id
             output = file_items(plan, handoff, json.loads(args.filing.read_text()), ask,
-                                reread_tickets=args.operation == "file",
+                                reread_tickets=args.operation == "file", wrap=args.operation == "file",
                                 unattended=args.unattended or session_unattended(subject_session))
         elif args.operation == "wrap-check":
             if not args.written_handoff:
@@ -1706,7 +1712,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 failures.append("this session's slate completed unattended; "
                                 "run the checklist with --unattended on plan, report, and wrap-check")
             data = json.loads(args.written_handoff.read_text()) if args.written_handoff.exists() and not failures else {}
-            _, warnings = filing_check(plan, data, ask)
+            _, warnings = filing_check(plan, data, ask, wrap=True)
             for warning in warnings:
                 print(f"checklist: warning: {warning}", file=sys.stderr)
             for failure in failures:

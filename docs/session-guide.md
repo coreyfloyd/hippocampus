@@ -532,7 +532,7 @@ may run `before-spine` or after `record`, `knowledge`, `lessons`, or `persist`;
 only `own-worktree` may follow `handoff`. Additions retain declaration order
 within profile order. Carried open loops go to bindings consuming their types;
 untyped and unacknowledged loops also pass through the filing rules. A
-finished handoff says `Session finished.`; when destinations are unbound,
+finished wrap handoff says `Session finished.`; when destinations are unbound,
 its next action names the retained items. Checkpoints may still carry unfiled items.
 
 ### Checklist report input

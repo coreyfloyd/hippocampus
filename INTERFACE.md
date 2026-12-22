@@ -876,9 +876,12 @@ its binding and outcome; asks include their command payload. Keep this report
 in the checkpoint payload and pass the written handoff to `report --handoff H`.
 Without an ask binding, retain the handoff and list its asks under their
 directory for the sweep report. Failed writes also retain items and report
-errors. A completed filing sets `resume.next_action` to `Session finished.`;
-retained items are named there. The wrap check fails on bound carried items,
-but warns and passes for unbound destinations. Checkpoint behavior is unchanged.
+errors. The filing report's `operation` is `wrap` for `file` and `record`
+otherwise. Only the wrap sets `resume.next_action`: `Session finished.` when
+complete, otherwise the retained items are named there; `record` keeps the
+caller's `resume.next_action`. The wrap check fails on bound carried items
+and, with nothing carried, on any other `resume.next_action` than `Session finished.`
+whatever the report's `operation`, but warns and passes for unbound destinations. Checkpoint behavior is unchanged.
 
 **Unattended mode** is optional and absent by default. A user who launches sessions and
 leaves them to execute approved work describes that mode in the `unattended` section:
