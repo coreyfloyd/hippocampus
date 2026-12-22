@@ -11,3 +11,4 @@ Generated from the decision records in this folder by the decisions record write
 | [0006](0006-approve-the-spec-for-the-signed-in-browser-route-i-recommend.md) | *Approve the spec for the signed-in browser route?* I recommend *BUILD*. | 2026-12-22 | active |
 | [0022](0022-offer-voting-in-research-topic-and-research-sources.md) | Offer voting in Research Topic and Research Sources | 2026-12-20 | active |
 | [0023](0023-skip-second-voting-review.md) | Skip second voting review | 2026-12-20 | active |
+| [0024](0024-approve-request-only-voting-implementation.md) | Approve request-only voting implementation | 2026-12-21 | active |
