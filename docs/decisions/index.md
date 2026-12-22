@@ -13,3 +13,4 @@ Generated from the decision records in this folder by the decisions record write
 | [0023](0023-skip-second-voting-review.md) | Skip second voting review | 2026-12-20 | active |
 | [0024](0024-approve-request-only-voting-implementation.md) | Approve request-only voting implementation | 2026-12-21 | active |
 | [0025](0025-confirm-source-closure-after-the-last-absorb-write.md) | Confirm source closure after the last absorb write | 2026-12-22 | active |
+| [0026](0026-review-the-signed-in-browser-route-once.md) | Review the signed-in browser route once | 2026-12-22 | active |
