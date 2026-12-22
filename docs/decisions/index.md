@@ -16,3 +16,9 @@ Generated from the decision records in this folder by the decisions record write
 | [0011](0011-keep-sweep-decision-lookup.md) | Keep sweep decision lookup | 2026-12-18 | active |
 | [0012](0012-resume-approved-pipeline-work.md) | Resume approved pipeline work | 2026-12-19 | active |
 | [0013](0013-authorize-release-0-19-0.md) | Authorize release 0.19.0 | 2026-12-19 | active |
+| [0014](0014-authorize-release-0-19-1.md) | Authorize release 0.19.1 | 2026-12-19 | active |
+| [0015](0015-integrate-research-claim-voting.md) | Integrate research claim voting | 2026-12-19 | active |
+| [0016](0016-make-claim-and-verifier-counts-configurable.md) | Make claim and verifier counts configurable | 2026-12-19 | active |
+| [0017](0017-authorize-release-0-19-2.md) | Authorize release 0.19.2 | 2026-12-20 | active |
+| [0018](0018-set-vote-defaults-and-majority-rules.md) | Set vote defaults and majority rules | 2026-12-20 | active |
+| [0019](0019-recommend-voting-without-automatic-activation.md) | Recommend voting without automatic activation | 2026-12-20 | active |
