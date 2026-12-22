@@ -254,3 +254,57 @@ def test_codex_hunk_outside_a_block_ending_the_file_without_a_newline_passes(tmp
     hunk = "@@\n-top\n+changed\n"
     assert run(patch_payload(target, hunk)) is None
     assert run(patch_payload(target, hunk + "\\ No newline at end of file\n")) is None
+
+
+def move_payload(source, dest, hunk=""):
+    body = f"*** Begin Patch\n*** Update File: {source}\n*** Move to: {dest}\n{hunk}*** End Patch\n"
+    return {"hook_event_name": "PreToolUse", "tool_name": "apply_patch", "tool_input": {"command": body},
+            "cwd": str(Path(dest).parent)}
+
+
+def delete_payload(path, cwd):
+    body = f"*** Begin Patch\n*** Delete File: {path}\n*** End Patch\n"
+    return {"hook_event_name": "PreToolUse", "tool_name": "apply_patch", "tool_input": {"command": body}, "cwd": str(cwd)}
+
+
+def test_codex_delete_of_a_file_holding_a_composed_block_is_refused(tmp_path):
+    source, target, _ = compose_block(tmp_path)
+    assert_refused(run(delete_payload(target, tmp_path)), target, source)
+    assert_refused(run(delete_payload("AGENTS.md", tmp_path)), target, source)
+
+
+@pytest.mark.parametrize("hunk", ["", "@@\n-my own rules\n+mine\n"])
+def test_codex_move_away_from_a_file_holding_a_composed_block_is_refused(tmp_path, hunk):
+    source, target, _ = compose_block(tmp_path)
+    assert_refused(run(move_payload(target, tmp_path / "moved.md", hunk)), target, source)
+
+
+@pytest.mark.parametrize("hunk", ["", "@@\n-x\n+y\n"])
+def test_codex_move_onto_a_file_holding_a_composed_block_is_refused(tmp_path, hunk):
+    source, target, _ = compose_block(tmp_path)
+    other = tmp_path / "other.md"
+    other.write_text("x\n")
+    assert_refused(run(move_payload(other, target, hunk)), target, source)
+
+
+def test_codex_move_onto_a_file_keeping_its_composed_block_passes(tmp_path):
+    _, target, block = compose_block(tmp_path)
+    copy = tmp_path / "copy.md"
+    copy.write_text("new opening\n")
+    hunk = "@@\n new opening\n" + "".join(f"+{line}\n" for line in block.splitlines())
+    assert run(move_payload(copy, target, hunk)) is None
+
+
+def test_codex_delete_and_move_of_files_without_a_well_formed_block_pass(tmp_path):
+    _, target, block = compose_block(tmp_path)
+    target.write_text(target.read_text().replace(block.splitlines(keepends=True)[-1], ""))
+    plain = tmp_path / "plain.md"
+    plain.write_text("plain\n")
+    assert run(delete_payload(target, tmp_path)) is None
+    assert run(delete_payload(plain, tmp_path)) is None
+    assert run(move_payload(plain, tmp_path / "renamed.md")) is None
+
+
+def test_codex_move_from_an_unreadable_source_fails_open(tmp_path):
+    _, target, _ = compose_block(tmp_path)
+    assert run(move_payload(tmp_path / "missing.md", target)) is None
