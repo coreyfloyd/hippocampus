@@ -366,3 +366,43 @@ def test_removing_a_section_between_others_leaves_one_blank_line():
     approve(planned('--lookup-clear'), '--lookup-clear')
     text = profile_path().read_text()
     assert 'Knowledge lookup' not in text and '\n\n\n' not in text and text.endswith('## After\n\nKept.\n')
+
+
+ROUTE = 'Run `ssh reader-node read-page "<url>"` and use its output.'
+
+
+def test_an_approved_browser_route_is_previewed_written_once_and_validates():
+    lookup_ready_root()
+    plan = planned('--browser-route', ROUTE)
+    assert plan['browser_route'] == {'current': None, 'proposed': ROUTE}
+    assert '+## Browser route' in plan['profile_diff'] and not profile_path().read_text().count('Browser route')
+    approve(plan, '--browser-route', ROUTE)
+    for again in (planned('--browser-route', ROUTE), planned()):
+        assert again['status'] == 'complete' and not again['profile_diff']
+        assert again['browser_route']['current'] == ROUTE
+    assert profile_path().read_text().count('## Browser route') == 1
+    assert complete(profile_path()).returncode == 0
+
+
+def test_a_declined_route_keeps_the_existing_section_and_a_new_one_replaces_only_it():
+    lookup_ready_root()
+    approve(planned('--browser-route', ROUTE), '--browser-route', ROUTE)
+    profile_path().write_text(profile_path().read_text() + '\n## After\n\nKept.\n')
+    before = profile_path().read_bytes()
+    assert not planned()['profile_diff']
+    approve(planned('--browser-route', 'Ask the reader agent on reader-node to open the page.'),
+            '--browser-route', 'Ask the reader agent on reader-node to open the page.')
+    text = profile_path().read_text()
+    assert ROUTE not in text and text.count('## Browser route') == 1 and text.endswith('## After\n\nKept.\n')
+    assert text.replace('Ask the reader agent on reader-node to open the page.', ROUTE).encode() == before
+
+
+def test_a_route_that_would_break_the_profile_sections_is_a_conflict():
+    lookup_ready_root()
+    before = profile_path().read_bytes()
+    for bad in ('  ', 'Use this.\n## Another section'):
+        plan = planned('--browser-route', bad)
+        assert not plan['ready'] and plan['conflicts']
+        assert setup('apply', '--approval-fingerprint', plan['approval_fingerprint'],
+                     '--browser-route', bad).returncode == 1
+    assert profile_path().read_bytes() == before

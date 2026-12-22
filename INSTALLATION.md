@@ -267,6 +267,41 @@ replaces the default lesson routing. `hippocampus-set-up` explains both and show
 each change before writing it.
 The validated frontmatter schema is currently `profile_version: 4`.
 
+### Browser route
+
+Some sites, Reddit among them, block the runtime's direct page reads but show
+the page to the user's own signed-in browser. An optional `## Browser route`
+section in the profile body describes, in plain language, how the research
+skills (`quick-research`, `feedback-research`, `research-sources`) may read
+such a page. It adds no frontmatter field, and profiles without it stay valid.
+Describe one route in any of three forms:
+
+- **Command:** a command that prints the page's rendered text. Two macOS
+  examples are installed:
+  `~/.local/share/hippocampus/current/scripts/browser/read-safari.sh <url>` and
+  `.../read-chrome.sh <url>`. Each opens the page in a new window it owns,
+  prints the rendered text to stdout and diagnostics to stderr, closes only the
+  tab it opened, and exits non-zero without page text when anything fails. The
+  Chrome reader needs View > Developer > Allow JavaScript from Apple Events;
+  both need automation access under System Settings > Privacy & Security >
+  Automation.
+- **Runtime tool:** browser tools the runtime already has, such as the
+  Claude in Chrome extension's `mcp__claude-in-chrome__*` tools in a Claude Code
+  session started with `--chrome`. No helper script.
+- **Delegation:** hand the read to another agent or runtime that has access.
+
+The signed-in browser can be on another machine, such as a separate node kept
+for signed-in browsing. Name that machine in the route: a command such as
+`ssh reader-node '~/.local/share/hippocampus/current/scripts/browser/read-chrome.sh "<url>"'`
+runs the reader where the browser is signed in and returns its output, and a
+delegation can name the agent on that machine. The readers there need a logged-in
+desktop session and automation access for the program that runs them.
+
+`hippocampus-set-up` offers the route as an optional choice and writes it only
+after you approve the exact profile change. A route is a way to try, not proof
+of access: the skills count a page as read only when the route returned its
+content, and otherwise report snippet-only coverage or an unread source.
+
 ## Install a published release
 
 Published GitHub Releases under the current release contract include six matching assets: the versioned

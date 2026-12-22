@@ -57,9 +57,15 @@ def section(lookup):
 
 
 def replaced(text, lookup):
-    """Replace the one section, or append it; an empty section is removed with its blank line."""
-    new = section(lookup)
-    match = SECTION.search(text)
+    return replace_section(text, SECTION, section(lookup))
+
+
+def replace_section(text, pattern, new):
+    """Replace the one body section ``pattern`` matches with ``new``, or append it.
+
+    An empty ``new`` removes the section with its blank line.
+    """
+    match = pattern.search(text)
     if not match:
         return text.rstrip("\n") + "\n\n" + new if new else text
     before, after = text[:match.start()], text[match.end():]

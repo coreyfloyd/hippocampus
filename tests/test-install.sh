@@ -13,7 +13,7 @@ printf 'test cache\n' > "$SOURCE_ROOT/skills/absorb/scripts/__pycache__/distribu
 printf 'test cache\n' > "$SOURCE_ROOT/skills/absorb/scripts/distribution.test.pyo"
 cleanup() {
   status=$?
-  rm -rf "$TEST_HOME" "${COLLISION_HOME:-}" "${PROFILE_HOME:-}" "${CONCURRENT_HOME:-}" "${TAMPER_HOME:-}" "${UPGRADE_HOME:-}" "${BROKEN_HOME:-}" "${CURRENT_DIR_HOME:-}" "${RETIRED_HOME:-}" "${NOPY_HOME:-}" "${MISSINGLINK_HOME:-}" "${REMEDY_HOME:-}" "${DSSTORE_HOME:-}" "${MODIFIED_HOME:-}" "${MIGRATE_HOME:-}" "${DIRTY_HOME:-}" "${JUNK_HOME:-}" "$BUILD_SENTINEL"
+  rm -rf "$TEST_HOME" "${COLLISION_HOME:-}" "${PROFILE_HOME:-}" "${CONCURRENT_HOME:-}" "${TAMPER_HOME:-}" "${UPGRADE_HOME:-}" "${BROKEN_HOME:-}" "${CURRENT_DIR_HOME:-}" "${RETIRED_HOME:-}" "${NOPY_HOME:-}" "${MISSINGLINK_HOME:-}" "${REMEDY_HOME:-}" "${DSSTORE_HOME:-}" "${MODIFIED_HOME:-}" "${MIGRATE_HOME:-}" "${DIRTY_HOME:-}" "${JUNK_HOME:-}" "${READER_HOME:-}" "$BUILD_SENTINEL"
   exit "$status"
 }
 trap cleanup EXIT
@@ -115,7 +115,8 @@ test -f "$TEST_HOME/.local/share/hippocampus/releases/$VERSION/profiles/karpathy
 test -f "$TEST_HOME/.local/share/hippocampus/releases/$VERSION/scripts/validate_profile.py"
 test -f "$TEST_HOME/.local/share/hippocampus/releases/$VERSION/scripts/compose_rules.py"
 test -f "$TEST_HOME/.local/share/hippocampus/releases/$VERSION/scripts/rules_setup.py"
-test -x "$TEST_HOME/.local/share/hippocampus/releases/$VERSION/skills/quick-research/reddit-read.sh"
+test -x "$TEST_HOME/.local/share/hippocampus/releases/$VERSION/scripts/browser/read-safari.sh"
+test -x "$TEST_HOME/.local/share/hippocampus/releases/$VERSION/scripts/browser/read-chrome.sh"
 test -x "$TEST_HOME/.local/share/hippocampus/releases/$VERSION/skills/transcribe/tools/apple-speech/run-transcribe.sh"
 test ! -e "$TEST_HOME/.local/share/hippocampus/releases/$VERSION/skills/transcribe/tools/apple-speech/.build/hippocampus-test-sentinel"
 for skill in "$ROOT"/skills/*; do
@@ -270,6 +271,33 @@ if HOME="$TAMPER_HOME" CODEX_HOME="$TAMPER_HOME/.codex" bash "$SOURCE_ROOT/insta
   exit 1
 fi
 rm -rf "$TAMPER_HOME"
+
+# Each browser reader is in the release manifest and required by --verify.
+INTACT_MANIFEST="$(release_manifest "$SOURCE_ROOT")"
+for reader in read-safari.sh read-chrome.sh; do
+  cp -p "$SOURCE_ROOT/scripts/browser/$reader" "$TEST_HOME/$reader.orig"
+  printf '# changed\n' >> "$SOURCE_ROOT/scripts/browser/$reader"
+  test "$(release_manifest "$SOURCE_ROOT")" != "$INTACT_MANIFEST"
+  cp -p "$TEST_HOME/$reader.orig" "$SOURCE_ROOT/scripts/browser/$reader"
+done
+test "$(release_manifest "$SOURCE_ROOT")" = "$INTACT_MANIFEST"
+for reader in read-safari.sh read-chrome.sh; do
+  READER_HOME="$(mktemp -d)"
+  mkdir -p "$READER_HOME/.config/hippocampus" "$READER_HOME/knowledge/raw" "$READER_HOME/knowledge/wiki" "$READER_HOME/knowledge/output" "$READER_HOME/knowledge/docs"
+  touch "$READER_HOME/knowledge/wiki/hot.md" "$READER_HOME/knowledge/docs/log.md" "$READER_HOME/knowledge/docs/DECISIONS.md"
+  sed "s|/absolute/path/to/knowledge|$READER_HOME/knowledge|" "$SOURCE_ROOT/profiles/karpathy-wiki.example.md" > "$READER_HOME/.config/hippocampus/profile.md"
+  HOME="$READER_HOME" CODEX_HOME="$READER_HOME/.codex" bash "$SOURCE_ROOT/install.sh"
+  HOME="$READER_HOME" CODEX_HOME="$READER_HOME/.codex" bash "$SOURCE_ROOT/install.sh" --verify
+  READER_RELEASE="$READER_HOME/.local/share/hippocampus/releases/$VERSION"
+  rm "$READER_RELEASE/scripts/browser/$reader"
+  # A matching manifest isolates the reader check from the manifest hash check.
+  release_manifest "$READER_RELEASE" > "$READER_RELEASE/manifest"
+  if HOME="$READER_HOME" CODEX_HOME="$READER_HOME/.codex" bash "$SOURCE_ROOT/install.sh" --verify 2>"$READER_HOME/stderr.log"; then
+    exit 1
+  fi
+  grep -Fq "verify failed: browser reader $READER_HOME/.local/share/hippocampus/current/scripts/browser/$reader" "$READER_HOME/stderr.log"
+  rm -rf "$READER_HOME"
+done
 
 # F2: no python3 on PATH must refuse before any filesystem changes, naming the tool.
 NOPY_HOME="$(mktemp -d)"

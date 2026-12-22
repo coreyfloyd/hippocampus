@@ -56,23 +56,13 @@ Run all searches in parallel.
 1. **Reddit** (always): `WebSearch` with `allowed_domains: ["reddit.com"]` — pick the 3 most relevant threads
 2. **Domain source 1**: first authoritative source from the table above
 3. **Domain source 2** (if warranted): second source or a broader `WebSearch`
-4. **Read full Reddit threads** through the user's signed-in browser session:
-   Reddit blocks programmatic scrapers but serves the real page to the user's
-   own logged-in browser, so the route is: load the thread in that browser,
-   extract the rendered text. Use the browser route named in the profile's
-   local policy (blocked-channel routes). The bundled helper is the
-   **Safari-only reference implementation** of that route — background tab, no
-   focus steal, closes its own tab; it requires an interactive macOS session
-   with Safari signed into Reddit:
-   ```bash
-   ./reddit-read.sh "<thread-url>"
-   ```
-   Other implementations of the same route (a browser-automation tool the
-   runtime provides, another browser's scripting interface, delegating the
-   read to a compatible runtime with access) are equally valid when local
-   policy names them. When no browser route is available, fall back to
-   search-result snippets and note the reduced coverage. Scrape non-Reddit
-   sources with `curl https://defuddle.md/<url>` as normal.
+4. **Read full Reddit threads** through the user's
+   [browser route](../research-sources/references/browser-route.md): Claude
+   cannot reliably read Reddit directly, so use the profile's declared route or
+   offer to run this skill in Codex. Only a page the route returned counts as
+   read; otherwise use the search snippets, labelled snippet-only, or say the
+   thread could not be read. Read non-Reddit sources with
+   `curl https://defuddle.md/<url>` as normal.
 
 ## Output Format
 
