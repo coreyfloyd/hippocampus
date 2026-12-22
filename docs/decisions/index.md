@@ -12,3 +12,4 @@ Generated from the decision records in this folder by the decisions record write
 | [0014](0014-authorize-release-0-19-1.md) | Authorize release 0.19.1 | 2026-12-19 | active |
 | [0015](0015-integrate-research-claim-voting.md) | Integrate research claim voting | 2026-12-19 | active |
 | [0016](0016-make-claim-and-verifier-counts-configurable.md) | Make claim and verifier counts configurable | 2026-12-19 | active |
+| [0017](0017-authorize-release-0-19-2.md) | Authorize release 0.19.2 | 2026-12-20 | active |
