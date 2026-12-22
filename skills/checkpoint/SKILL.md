@@ -21,6 +21,11 @@ Use [checklist](../checklist/SKILL.md) for profiles, planning, native receipts a
 filing judgments. Do not remove worktrees, finish the session, cancel its work,
 or release its processes. Preserve its next action. Ordinary checkpoint stays carry-only.
 
+A FILE-4H job sends its pass into the user's existing running interactive session
+([scheduler contract](../../INTERFACE.md#durable-checkpoint-and-file-4h)); it never starts a session of its own.
+A headless session (`claude -p`, `codex exec`) or a subagent is refused by
+checklist-actor-guard and cannot run a durable checkpoint: it stops and reports instead.
+
 Restore retained items before choosing filing rows. When `carry_limit_mode` is
 `spill`, the handoff omits excess retained items and records `spilled_count`.
 Run `python3 <handoff.py> carried-items --path <handoff> --session-id <session>`

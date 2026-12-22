@@ -515,6 +515,30 @@ def test_headless_cli_and_guard_refuse_wrap(sandbox,source):
     assert cli(ADAPTER,'checklist-nudge',data=p,env=env).stdout==''
 
 
+def guard_checkpoint_writer(sandbox, session_id, source):
+    """Run the Codex actor guard on a durable checkpoint for a session whose rollout records `source`."""
+    home, _ = sandbox
+    rollout = home / '.codex/sessions/2026/rollout-{}.jsonl'.format(session_id)
+    rollout.parent.mkdir(parents=True, exist_ok=True)
+    rollout.write_text(json.dumps({'type': 'session_meta', 'payload': {'id': session_id, 'source': source}}) + '\n')
+    env = dict(os.environ, HANDOFF_TIMER_DIR=str(home / 'state/timers'))
+    command = 'bash ' + str(ROOT / 'skills/checkpoint/scripts/checkpoint.sh') + ' --durable'
+    result = cli(ADAPTER, 'actor-guard', data={'session_id': session_id, 'tool_input': {'command': command}}, env=env)
+    assert result.returncode == 0, result.stderr
+    return result.stdout
+
+
+def test_codex_exec_session_is_denied_the_checkpoint_writer(sandbox):
+    decision = json.loads(guard_checkpoint_writer(sandbox, 'th-exec', 'exec'))['hookSpecificOutput']
+    assert decision['permissionDecision'] == 'deny'
+    assert 'a factory session never runs the checklist or writes a handoff' in decision['permissionDecisionReason']
+
+
+@pytest.mark.parametrize('source', ['cli', 'vscode', 'appServer'])
+def test_codex_interactive_session_may_run_the_checkpoint_writer(sandbox, source):
+    assert guard_checkpoint_writer(sandbox, 'th-cli', source) == ''
+
+
 def test_interactive_codex_ignores_headless_claude_parent(sandbox):
     p=payload('PostToolUse',sandbox,tool_input={'command':'python3 scripts/lib/checklist.py plan'})
     env=dict(os.environ,CODEX_THREAD_ID='captured-session',CLAUDE_CODE_ENTRYPOINT='sdk-cli')
