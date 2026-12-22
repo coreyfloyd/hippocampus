@@ -692,6 +692,16 @@ class ChecklistTests(unittest.TestCase):
                     self.assertIn("a factory session never runs the checklist or writes a handoff", result.stderr)
             self.assertFalse(target.exists())
 
+    def test_actor_guard_allows_only_an_interactive_claude_session_the_checkpoint_writer(self):
+        payload = {"session_id": "s", "tool_input": {"command": "bash scripts/checkpoint.sh --durable"}}
+        environment = {key: value for key, value in os.environ.items() if key not in ("CODEX_THREAD_ID", "HIPPOCAMPUS_HARNESS")}
+        with mock.patch.dict(os.environ, environment, clear=True):
+            self.assertIsNone(self.engine.actor_guard(payload, "cli"))
+            for entrypoint in ("sdk-cli", "sdk-py", "headless"):
+                with self.subTest(entrypoint=entrypoint):
+                    self.assertTrue(self.engine.actor_guard(payload, entrypoint).startswith("checklist DENY: a factory session"))
+            self.assertTrue(self.engine.actor_guard(dict(payload, agent_id="a1"), "cli").startswith("checklist DENY: a subagent session"))
+
     def test_unattended_slate_checkpoints_per_ticket_and_wraps_once_after_the_slate(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {"UNATTENDED_STATE_DIR": directory}):
             state = self.afk_state(directory, "afk-session")
