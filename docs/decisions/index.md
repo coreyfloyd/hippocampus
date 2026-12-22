@@ -10,3 +10,4 @@ Generated from the decision records in this folder by the decisions record write
 | [0005](0005-the-50-minute-reason-is-now-in-the-coreyfloyd-hippocampus-54.md) | *The 50-minute reason is now in the [coreyfloyd/hippocampus#540](https://github.com/coreyfloyd/hippocampus/issues/540) spec, and nothing else changed. Reply `APPROVE` or `CHANGES` here.* | 2026-12-21 | active |
 | [0006](0006-approve-the-spec-for-the-signed-in-browser-route-i-recommend.md) | *Approve the spec for the signed-in browser route?* I recommend *BUILD*. | 2026-12-22 | active |
 | [0007](0007-keep-prior-merges-and-accept-the-reviewed-change.md) | Keep prior merges and accept the reviewed change | 2026-12-18 | active |
+| [0008](0008-investigate-bugs-before-drafting-specs.md) | Investigate bugs before drafting specs | 2026-12-18 | active |
