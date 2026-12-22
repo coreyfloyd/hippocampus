@@ -14,3 +14,4 @@ Generated from the decision records in this folder by the decisions record write
 | [0016](0016-make-claim-and-verifier-counts-configurable.md) | Make claim and verifier counts configurable | 2026-12-19 | active |
 | [0017](0017-authorize-release-0-19-2.md) | Authorize release 0.19.2 | 2026-12-20 | active |
 | [0018](0018-set-vote-defaults-and-majority-rules.md) | Set vote defaults and majority rules | 2026-12-20 | active |
+| [0019](0019-recommend-voting-without-automatic-activation.md) | Recommend voting without automatic activation | 2026-12-20 | active |
