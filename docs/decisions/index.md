@@ -12,3 +12,4 @@ Generated from the decision records in this folder by the decisions record write
 | [0007](0007-keep-prior-merges-and-accept-the-reviewed-change.md) | Keep prior merges and accept the reviewed change | 2026-12-18 | active |
 | [0008](0008-investigate-bugs-before-drafting-specs.md) | Investigate bugs before drafting specs | 2026-12-18 | active |
 | [0009](0009-protect-the-pre-compaction-time-budget.md) | Protect the pre-compaction time budget | 2026-12-18 | active |
+| [0010](0010-review-carried-item-settlement.md) | Review carried-item settlement | 2026-12-18 | active |
