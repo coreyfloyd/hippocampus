@@ -278,10 +278,11 @@ Describe one route in any of three forms:
 
 - **Command:** a command that prints the page's rendered text. Two macOS
   examples are installed:
-  `~/.local/share/hippocampus/current/scripts/browser/read-safari.sh <url>` and
-  `.../read-chrome.sh <url>`. Each opens the page in a new window it owns,
-  prints the rendered text to stdout and diagnostics to stderr, closes only the
-  tab it opened, and exits non-zero without page text when anything fails. The
+  `~/.local/share/hippocampus/current/scripts/browser/read-safari.sh '<url>'` and
+  `.../read-chrome.sh '<url>'`, for `http` and `https` URLs only. Each opens
+  the page in a new window it owns, prints the rendered text to stdout and
+  diagnostics to stderr, closes only the tab it opened, and exits non-zero
+  without page text when anything fails. The
   Chrome reader needs View > Developer > Allow JavaScript from Apple Events;
   both need automation access under System Settings > Privacy & Security >
   Automation.
@@ -292,10 +293,12 @@ Describe one route in any of three forms:
 
 The signed-in browser can be on another machine, such as a separate node kept
 for signed-in browsing. Name that machine in the route: a command such as
-`ssh reader-node '~/.local/share/hippocampus/current/scripts/browser/read-chrome.sh "<url>"'`
-runs the reader where the browser is signed in and returns its output, and a
-delegation can name the agent on that machine. The readers there need a logged-in
-desktop session and automation access for the program that runs them.
+`ssh reader-node ~/.local/share/hippocampus/current/scripts/browser/read-chrome.sh "$(printf %q '<url>')"`
+runs the reader where the browser is signed in and returns its output. The URL
+sits in single quotes and `printf %q` escapes it again for the remote shell,
+so nothing in a URL can run as a command on either machine. A delegation can
+name the agent on that machine. The readers there need a logged-in desktop
+session and automation access for the program that runs them.
 
 `hippocampus-set-up` offers the route as an optional choice and writes it only
 after you approve the exact profile change. A route is a way to try, not proof

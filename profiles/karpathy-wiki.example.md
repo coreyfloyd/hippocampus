@@ -104,14 +104,14 @@ them, add a section headed `## Browser route` to this body and describe, in
 plain language, one route of your choice. Set-up can write it for you with your
 approval. This example deliberately has none; each line below is one form:
 
-- Command: "Run `~/.local/share/hippocampus/current/scripts/browser/read-safari.sh <url>`
+- Command: "Run `~/.local/share/hippocampus/current/scripts/browser/read-safari.sh '<url>'`
   (or `read-chrome.sh`) and use its output as the page text."
 - Runtime tool: "In Claude Code started with `--chrome`, use the Claude in
   Chrome extension's `mcp__claude-in-chrome__*` tools to open the page in a new
   tab, read its text, then close only that tab. No helper script."
 - Delegation: "Ask the reader agent on the machine whose browser is signed in
   to open the page and return its text", or a command that reaches that
-  machine, such as `ssh reader-node '~/.local/share/hippocampus/current/scripts/browser/read-chrome.sh <url>'`.
+  machine, such as `ssh reader-node ~/.local/share/hippocampus/current/scripts/browser/read-chrome.sh "$(printf %q '<url>')"`.
 
 The browser does not have to be on the machine running the skill. A route is a
 way to try, not proof of access: the skills count a page as read only when the

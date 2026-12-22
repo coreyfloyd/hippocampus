@@ -20,7 +20,8 @@
 set -uo pipefail
 
 PROG="read-chrome"
-[ $# -eq 1 ] && [ -n "$1" ] || { echo "usage: read-chrome.sh <url>" >&2; exit 2; }
+case "${1:-}" in http://*|https://*) [ $# -eq 1 ] ;; *) false ;; esac \
+  || { echo "usage: read-chrome.sh <http(s) url>" >&2; exit 2; }
 URL="$1"
 ERR="$(mktemp "${TMPDIR:-/tmp}/$PROG.XXXXXX")" || exit 1
 trap 'rm -f "$ERR"' EXIT
@@ -54,7 +55,9 @@ APPLESCRIPT
 }
 
 # Print OK, the tab URL and its rendered text; LOADING and the URL while it
-# loads; GONE when no tab has the id; UNCERTAIN when more than one does.
+# loads; FAILED, the URL and the error when the text cannot be read (so cleanup
+# can still match the tab); GONE when no tab has the id; UNCERTAIN when more
+# than one does.
 read_page() {
   osascript - "$1" 2>"$ERR" <<'APPLESCRIPT'
 on run argv
@@ -69,7 +72,11 @@ on run argv
     set owned to item 1 of found
     set pageURL to URL of owned
     if loading of owned then return "LOADING" & linefeed & pageURL
-    set pageText to execute owned javascript "document.body ? document.body.innerText : ''"
+    try
+      set pageText to execute owned javascript "document.body ? document.body.innerText : ''"
+    on error errText number errNum
+      return "FAILED" & linefeed & pageURL & linefeed & errText & " (" & errNum & ")"
+    end try
   end tell
   if pageText is missing value then set pageText to ""
   return "OK" & linefeed & pageURL & linefeed & pageText
@@ -113,6 +120,15 @@ cleanup() {
   esac
 }
 
+# The text read failed in the owned tab: report why, close the tab at the URL
+# observed in it, and fail. Argument: the URL, a newline, the error.
+read_failed() {
+  printf '%s\n' "${1#*$'\n'}" > "$ERR"
+  printf '%s: could not read the page: %s\n' "$PROG" "$(why)" >&2
+  cleanup "${1%%$'\n'*}"
+  exit 1
+}
+
 # Poll until the rendered text and URL stay unchanged for 4 seconds (pages and
 # comments load late, and a short stub can sit still for a few seconds before
 # they arrive), or about 20 seconds pass. A redirect is followed in the same tab: the
@@ -124,6 +140,7 @@ for _ in $(seq 1 25); do
   case "$reply" in
     GONE) fail "the opened tab disappeared before it was read; no other tab was touched" ;;
     OK$'\n'*) ;;
+    FAILED$'\n'*) read_failed "${reply#FAILED$'\n'}" ;;
     LOADING$'\n'*) final="${reply#LOADING$'\n'}" stable=0 prev_len=-1; continue ;;
     *) fail "tab ownership became uncertain; left every tab open, including tab id $OWNED" ;;
   esac

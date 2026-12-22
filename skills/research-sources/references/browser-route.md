@@ -11,7 +11,9 @@ user's browser can display it.
    It describes the user's route in plain language: a command, a runtime tool,
    or delegation to another agent or runtime. Follow it as written. The browser
    it names may be on another machine; never assume it runs where this skill
-   runs.
+   runs. When the route is a shell command, quote the URL so no shell can
+   expand it: in single quotes, and escaped again with `printf %q` when another
+   machine's shell runs the command (as over `ssh`).
 2. Without a declared route, try this runtime's own direct read first; a
    runtime other than Claude may be able to read the page. Only when this
    runtime is blocked too, tell the user that the page could not be read
