@@ -24,3 +24,9 @@ Generated from the decision records in this folder by the decisions record write
 | [0019](0019-recommend-voting-without-automatic-activation.md) | Recommend voting without automatic activation | 2026-12-20 | active |
 | [0020](0020-reconcile-prior-merges-with-specs.md) | Reconcile prior merges with specs | 2026-12-20 | active |
 | [0021](0021-require-approved-specs-for-builds.md) | Require approved specs for builds | 2026-12-20 | active |
+| [0022](0022-offer-voting-in-research-topic-and-research-sources.md) | Offer voting in Research Topic and Research Sources | 2026-12-20 | active |
+| [0023](0023-skip-second-voting-review.md) | Skip second voting review | 2026-12-20 | active |
+| [0024](0024-approve-request-only-voting-implementation.md) | Approve request-only voting implementation | 2026-12-21 | active |
+| [0025](0025-confirm-source-closure-after-the-last-absorb-write.md) | Confirm source closure after the last absorb write | 2026-12-22 | active |
+| [0026](0026-review-the-signed-in-browser-route-once.md) | Review the signed-in browser route once | 2026-12-22 | active |
+| [0027](0027-recheck-the-revised-signed-in-browser-specification-once.md) | Recheck the revised signed-in browser specification once | 2026-12-22 | active |
