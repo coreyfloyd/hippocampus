@@ -292,8 +292,9 @@ exit 1"""
 class Releases:
     """Two real release folders under one runtime root, driven through their helpers."""
 
-    def __init__(self, base, cli):
+    def __init__(self, base, cli, copy):
         self.base = base
+        self.copy = copy
         self.home = base / 'home'
         self.home.mkdir()
         self.runtime = self.home / '.local/share/hippocampus'
@@ -308,7 +309,8 @@ class Releases:
 
     def activate(self, version):
         tree_root = self.base / f'source-{version}'
-        shutil.copytree(ROOT, tree_root, ignore=shutil.ignore_patterns('.git', '.build', '__pycache__', '.pytest_cache'))
+        self.copy(tree_root)
+        assert not (tree_root / '.worktrees').exists() and not (tree_root / '.git').exists()
         (tree_root / 'VERSION').write_text(version + '\n')
         manifest = tree_root / '.claude-plugin/plugin.json'
         manifest.write_text(json.dumps(dict(json.loads(manifest.read_text()), version=version)))
@@ -360,16 +362,16 @@ class Releases:
 CLIS = pytest.mark.parametrize('cli', ['stub', 'claude'])
 
 
-def releases_for(tmp_path, cli):
+def releases_for(tmp_path, cli, copy):
     if cli == 'claude' and not shutil.which('claude'):
         pytest.skip('claude command unavailable')
-    return Releases(tmp_path, 'claude') if cli == 'claude' else Releases(tmp_path, str(ROOT / 'tests/fixtures/install-route/claude'))
+    return Releases(tmp_path, 'claude' if cli == 'claude' else str(ROOT / 'tests/fixtures/install-route/claude'), copy)
 
 
 @CLIS
 @pytest.mark.parametrize('start', ['stable-source', 'release-folder'])
-def test_upgrade_completes_unattended_and_keeps_options_and_data(tmp_path, cli, start):
-    releases = releases_for(tmp_path, cli)
+def test_upgrade_completes_unattended_and_keeps_options_and_data(tmp_path, checkout_copy, cli, start):
+    releases = releases_for(tmp_path, cli, checkout_copy)
     releases.activate('9.0.0')
     if start == 'stable-source':
         releases.helper()
@@ -395,8 +397,8 @@ def test_upgrade_completes_unattended_and_keeps_options_and_data(tmp_path, cli, 
 
 
 @CLIS
-def test_move_to_the_stable_source_keeps_a_disabled_plugin_disabled(tmp_path, cli):
-    releases = releases_for(tmp_path, cli)
+def test_move_to_the_stable_source_keeps_a_disabled_plugin_disabled(tmp_path, checkout_copy, cli):
+    releases = releases_for(tmp_path, cli, checkout_copy)
     releases.activate('9.0.0')
     releases.register_old_style('9.0.0')
     releases.run(releases.cli, 'plugin', 'disable', 'hippocampus@hippocampus')
@@ -408,8 +410,8 @@ def test_move_to_the_stable_source_keeps_a_disabled_plugin_disabled(tmp_path, cl
 @CLIS
 @pytest.mark.parametrize('disabled', [True, False])
 @pytest.mark.parametrize('upgrade', [False, True])
-def test_rerun_and_upgrade_keep_the_plugin_enablement(tmp_path, cli, disabled, upgrade):
-    releases = releases_for(tmp_path, cli)
+def test_rerun_and_upgrade_keep_the_plugin_enablement(tmp_path, checkout_copy, cli, disabled, upgrade):
+    releases = releases_for(tmp_path, cli, checkout_copy)
     releases.activate('9.0.0')
     releases.helper()
     if disabled:
@@ -424,8 +426,8 @@ def test_rerun_and_upgrade_keep_the_plugin_enablement(tmp_path, cli, disabled, u
 
 @pytest.mark.parametrize('failing', ['install', 'update'])
 @pytest.mark.parametrize('start', ['stable-source', 'release-folder'])
-def test_failed_upgrade_restores_the_registration(tmp_path, start, failing):
-    releases = releases_for(tmp_path, 'stub')
+def test_failed_upgrade_restores_the_registration(tmp_path, checkout_copy, start, failing):
+    releases = releases_for(tmp_path, 'stub', checkout_copy)
     releases.activate('9.0.0')
     if start == 'stable-source':
         releases.helper()
@@ -450,8 +452,8 @@ def test_failed_upgrade_restores_the_registration(tmp_path, start, failing):
     assert (plugins / 'cache/hippocampus/hippocampus/9.0.0').is_dir()
 
 
-def test_inactive_release_is_refused_before_any_change(tmp_path):
-    releases = releases_for(tmp_path, 'stub')
+def test_inactive_release_is_refused_before_any_change(tmp_path, checkout_copy):
+    releases = releases_for(tmp_path, 'stub', checkout_copy)
     releases.activate('9.0.0')
     releases.activate('9.0.1')
     result = releases.run(sys.executable, releases.runtime / 'releases/9.0.0/scripts/install-claude.py',
@@ -461,8 +463,8 @@ def test_inactive_release_is_refused_before_any_change(tmp_path):
     assert not (releases.config / 'plugins').exists()
 
 
-def test_project_scope_install_is_reported_before_the_move(tmp_path):
-    releases = releases_for(tmp_path, 'stub')
+def test_project_scope_install_is_reported_before_the_move(tmp_path, checkout_copy):
+    releases = releases_for(tmp_path, 'stub', checkout_copy)
     releases.activate('9.0.0')
     releases.register_old_style('9.0.0')
     registry = releases.config / 'plugins/installed_plugins.json'
@@ -476,12 +478,12 @@ def test_project_scope_install_is_reported_before_the_move(tmp_path):
     assert json.loads(registry.read_text()) == value
 
 
-def test_real_claude_conflict_is_caught_and_the_printed_command_resolves_it(tmp_path):
+def test_real_claude_conflict_is_caught_and_the_printed_command_resolves_it(tmp_path, checkout_copy):
     cli = shutil.which('claude')
     if not cli:
         pytest.skip('claude command unavailable')
     source = tmp_path / 'other-release'
-    shutil.copytree(ROOT, source, ignore=shutil.ignore_patterns('.git', '.build', '__pycache__', '.pytest_cache'))
+    checkout_copy(source)
     home = tmp_path / 'home'
     home.mkdir()
     env = {k: v for k, v in os.environ.items() if not k.startswith(('CLAUDE_', 'CODEX_'))}
