@@ -10,3 +10,4 @@ Generated from the decision records in this folder by the decisions record write
 | [0005](0005-the-50-minute-reason-is-now-in-the-coreyfloyd-hippocampus-54.md) | *The 50-minute reason is now in the [coreyfloyd/hippocampus#540](https://github.com/coreyfloyd/hippocampus/issues/540) spec, and nothing else changed. Reply `APPROVE` or `CHANGES` here.* | 2026-12-21 | active |
 | [0006](0006-approve-the-spec-for-the-signed-in-browser-route-i-recommend.md) | *Approve the spec for the signed-in browser route?* I recommend *BUILD*. | 2026-12-22 | active |
 | [0014](0014-authorize-release-0-19-1.md) | Authorize release 0.19.1 | 2026-12-19 | active |
+| [0015](0015-integrate-research-claim-voting.md) | Integrate research claim voting | 2026-12-19 | active |
