@@ -14,3 +14,5 @@ Generated from the decision records in this folder by the decisions record write
 | [0009](0009-protect-the-pre-compaction-time-budget.md) | Protect the pre-compaction time budget | 2026-12-18 | active |
 | [0010](0010-review-carried-item-settlement.md) | Review carried-item settlement | 2026-12-18 | active |
 | [0011](0011-keep-sweep-decision-lookup.md) | Keep sweep decision lookup | 2026-12-18 | active |
+| [0012](0012-resume-approved-pipeline-work.md) | Resume approved pipeline work | 2026-12-19 | active |
+| [0013](0013-authorize-release-0-19-0.md) | Authorize release 0.19.0 | 2026-12-19 | active |
