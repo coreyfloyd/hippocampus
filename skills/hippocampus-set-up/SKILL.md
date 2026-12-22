@@ -456,3 +456,11 @@ even after filing failures. Enrollment is separate and explicit: a backend refus
 fails publication and never enrolls the session.
 Setup's profile writer accepts `--scheduled-report` as a JSON command object,
 `null` to remove the binding, or omission to preserve it.
+
+Absorb's closing step uses the optional user-profile `close_source` binding:
+`"close_source": {"command": ["/path/to/closer"]}`. Offer it only when the user
+has a command that closes a source's own task or intake record and answers with
+the receipt protocol in absorb's distribution contract; never invent one. Only
+user profiles may bind it. Unbound, absorb skips the step. The profile writer
+accepts `--close-source` as a JSON command object, `null` to remove it, or
+omission to preserve it.

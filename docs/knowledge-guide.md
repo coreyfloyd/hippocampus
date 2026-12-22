@@ -58,7 +58,7 @@ Outside the wiki, `output/catalog.md` (the profile's optional
 decision first, then absorbed ones, with date, title, status and promotion
 target from each report's frontmatter (`title`, `created`, `status`,
 `promotable_to`), falling back to its first heading and its file name. A status
-of `absorbed`, `declined` or `superseded` lists a report as done; any other
+of `absorbed`, `closed`, `declined` or `superseded` lists a report as done; any other
 status, or none, lists it as waiting. Hidden and `_`-prefixed paths and README,
 AGENTS and CLAUDE files are not reports. Article counts include only files
 directly in a topic folder. The first time the block is added to a hand-written

@@ -24,7 +24,10 @@ from typing import Any, Callable
 
 PACKAGE = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(PACKAGE / 'scripts'))
+sys.path.insert(0, str(PACKAGE / 'scripts/lib'))
 import validate_profile as profile_schema
+import checklist
+import record_write
 
 BLOCK = re.compile(r'^```hippocampus\n(.*?)\n```[ \t]*$', re.M | re.S)
 KINDS = {'wiki', 'document', 'action', 'retain', 'discard'}
@@ -680,17 +683,89 @@ def finalize(root: Path, record: Path, references: list[Path]) -> Path:
         state.update(status='absorbed', use='artifact', compile_mode='exclude',
                      absorbed_at=now(), archived_from=record.relative_to(root).as_posix())
         save(record, state)
-        text = record.read_text()
-        fields = dict(status='absorbed', use='artifact', compile_mode='exclude',
-                      absorbed_at=state['absorbed_at'], archived_from=state['archived_from'])
-        if text.startswith('---\n'):
-            head, body = text[4:].split('\n---', 1)
-            lines = [line for line in head.splitlines() if line.split(':', 1)[0] not in fields]
-            text = '---\n' + '\n'.join(lines + [f'{k}: {v}' for k, v in fields.items()]) + '\n---' + body
-        else:
-            text = '---\n' + '\n'.join(f'{k}: {v}' for k, v in fields.items()) + '\n---\n\n' + text
-        atomic_write(record, text)
+        set_frontmatter(record, dict(status='absorbed', use='artifact', compile_mode='exclude',
+                                     absorbed_at=state['absorbed_at'], archived_from=state['archived_from']))
         return move_with_references(root, record, destination, [record, *references])
+
+
+def set_frontmatter(record: Path, fields: dict) -> None:
+    text = record.read_text()
+    if text.startswith('---\n'):
+        head, body = text[4:].split('\n---', 1)
+        lines = [line for line in head.splitlines() if line.split(':', 1)[0] not in fields]
+        text = '---\n' + '\n'.join(lines + [f'{k}: {v}' for k, v in fields.items()]) + '\n---' + body
+    else:
+        text = '---\n' + '\n'.join(f'{k}: {v}' for k, v in fields.items()) + '\n---\n\n' + text
+    atomic_write(record, text)
+
+
+def closed(result: Any, key: str) -> bool:
+    return (isinstance(result, dict) and result.get('status') == 'closed'
+            and isinstance(result.get('receipt'), dict) and result['receipt'].get('identity') == key)
+
+
+def close(profile: Path, record: Path, binding: dict | None) -> dict:
+    """Ask the user's close_source binding to confirm each source's closure, once per source."""
+    if binding is None:
+        return dict(status='skipped', reason='close_source binding not configured; sources left as they are')
+    root, _ = profile_schema.validate(profile)
+    record = within(root, record)
+    with locked(record):
+        state = read_record(record); terminal(state)
+        if state.get('status') not in {'absorbed', 'closed'}:
+            raise ValueError('finalize the record before closing its sources')
+        pending = []
+        for source in state['sources']:
+            if source.get('closure'):
+                continue
+            if source.get('closure_inflight'):
+                pending.append(dict(id=source['id'], reason='closure uncertain: reconcile first by read-back or verified absence'))
+                continue
+            key = digest([state['record_id'], source['id']])
+            source['closure_inflight'] = key
+            save(record, state)  # Persist before the owner can act.
+            request = dict(idempotency_key=key, record_id=state['record_id'],
+                           source={k: source[k] for k in ('id', 'path', 'url') if source.get(k)},
+                           record=str(record), knowledge_root=str(root))
+            try:
+                result = record_write.invoke(binding, request)
+            except record_write.Rejected as error:
+                # The owner answered and changed nothing: safe to retry.
+                source.update(closure_inflight=None, closure_error=str(error))
+                pending.append(dict(id=source['id'], reason=f'closure failed: {error}'))
+            except ValueError as error:
+                source['closure_error'] = f'closure uncertain: {error}'
+                pending.append(dict(id=source['id'], reason=f'closure uncertain: reconcile first: {error}'))
+            else:
+                if closed(result, key):
+                    source.update(closure=dict(result['receipt'], closed_at=now()), closure_inflight=None, closure_error=None)
+                else:
+                    source['closure_error'] = 'closure unconfirmed: receipt identity missing or different'
+                    pending.append(dict(id=source['id'], reason='closure unconfirmed: reconcile first by read-back'))
+            save(record, state)
+        if not pending and state['status'] != 'closed':
+            state.update(status='closed', closed_at=now())
+            save(record, state)
+            if state['kind'] == 'research':
+                set_frontmatter(record, dict(status='closed', closed_at=state['closed_at']))
+    return dict(status='pending' if pending else 'closed',
+                closed=[s['id'] for s in state['sources'] if s.get('closure')], pending=pending)
+
+
+def reconcile_closure(path: Path, source_id: str, result: dict) -> None:
+    with locked(path):
+        state = read_record(path)
+        source = next(s for s in state['sources'] if s['id'] == source_id)
+        key = source.get('closure_inflight')
+        if not key:
+            raise ValueError('source has no uncertain closure to reconcile')
+        if closed(result, key):
+            source.update(closure=dict(result['receipt'], closed_at=now()), closure_inflight=None, closure_error=None)
+        elif result.get('absent') is True and result.get('checked'):
+            source.update(closure_inflight=None, closure_error='closure absence verified; close may retry')
+        else:
+            raise ValueError('reconciliation requires a closed receipt for this key or verified absence')
+        save(path, state)
 
 
 def command_workflow(argv: list[str]) -> Callable[[dict], dict]:
@@ -709,12 +784,14 @@ def main() -> None:
     sub = parser.add_subparsers(dest='command', required=True)
     cap = sub.add_parser('capture')
     cap.add_argument('--input', type=Path, required=True, help='JSON identity/date/title/sources and optional template/event_url')
-    for command in ('inspect', 'plan', 'execute', 'reconcile', 'finalize', 'file-source', 'prepare-research', 'check-research'):
+    for command in ('inspect', 'plan', 'execute', 'reconcile', 'finalize', 'file-source', 'prepare-research', 'check-research', 'close'):
         p = sub.add_parser(command); p.add_argument('record', type=Path)
         if command in {'plan', 'reconcile', 'prepare-research'}:
             p.add_argument('--input', type=Path, required=True)
         if command == 'reconcile':
-            p.add_argument('--row', required=True)
+            target = p.add_mutually_exclusive_group(required=True)
+            target.add_argument('--row')
+            target.add_argument('--source', dest='source_id')
         if command == 'execute':
             p.add_argument('--workflows', type=Path, required=True, help='approved local workflow argv map by row kind')
         if command in {'finalize', 'file-source'}:
@@ -742,7 +819,15 @@ def main() -> None:
         workflows = {kind: command_workflow(argv) for kind, argv in json.loads(args.workflows.read_text()).items()}
         print(json.dumps(execute(args.profile, path, workflows), indent=2))
     elif args.command == 'reconcile':
-        reconcile(path, args.row, json.loads(args.input.read_text()))
+        if args.source_id:
+            reconcile_closure(path, args.source_id, json.loads(args.input.read_text()))
+        else:
+            reconcile(path, args.row, json.loads(args.input.read_text()))
+    elif args.command == 'close':
+        report = close(args.profile, path, checklist.load_close_source_binding())
+        print(json.dumps(report, indent=2))
+        if report['status'] == 'pending':
+            raise SystemExit(1)
     elif args.command == 'finalize':
         print(finalize(root, path, args.reference))
     elif args.command == 'file-source':

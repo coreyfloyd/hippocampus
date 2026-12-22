@@ -144,6 +144,8 @@ def load_profiles(user_profile: Path | None, repository_profiles: Sequence[Path]
             raise ValueError(f"{path}: repository profiles cannot bind ask")
         if "record_read" in profile:
             raise ValueError(f"{path}: repository profiles cannot bind record_read")
+        if "close_source" in profile:
+            raise ValueError(f"{path}: repository profiles cannot bind close_source")
         if profile.get("bindings"):
             raise ValueError(f"{path}: repository profiles only add steps; cannot bind {', '.join(profile['bindings'])}")
     return profiles
@@ -192,18 +194,43 @@ def ask_binding(profile: Mapping[str, Any]) -> dict[str, str] | None:
     return dict(binding)
 
 
+def close_source_binding(profile: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Optional user-only command absorb runs once per source to confirm its closure."""
+    if "close_source" not in profile:
+        return None
+    binding = profile["close_source"]
+    command = binding.get("command") if isinstance(binding, Mapping) else None
+    if (not isinstance(binding, Mapping) or set(binding) != {"command"}
+            or not (isinstance(command, str) and command.strip()
+                    or isinstance(command, list) and command
+                    and all(isinstance(token, str) and token.strip() for token in command))):
+        raise ValueError(f"{profile.get('name', 'profile')}: close_source requires only a non-empty command "
+                         "string or argv array")
+    return dict(binding)
+
+
 def has_ask_owner(binding: Mapping[str, Any] | None) -> bool:
     """A configured owner, or the writer routing each ask to an owner it returns."""
     return bool((binding or {}).get("owner_agent") or (binding or {}).get("routed_owner"))
 
 
-def load_ask_binding() -> dict[str, str] | None:
+def load_user_profile() -> dict[str, Any] | None:
     """Read only the checklist profile, never the knowledge root or provider state."""
     explicit = os.environ.get("CHECKLIST_USER_PROFILE")
     path = Path(explicit) if explicit else Path(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))) / "hippocampus/checklist-profile.md"
     if not explicit and not path.exists():
         return None
-    return ask_binding(load_profile(path))
+    return load_profile(path)
+
+
+def load_ask_binding() -> dict[str, str] | None:
+    profile = load_user_profile()
+    return ask_binding(profile) if profile is not None else None
+
+
+def load_close_source_binding() -> dict[str, Any] | None:
+    profile = load_user_profile()
+    return close_source_binding(profile) if profile is not None else None
 
 
 def require_ask_receipt(binding: Mapping[str, str] | None, receipt: Any,
@@ -249,7 +276,7 @@ def compose(profiles: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
         if "decision_records" in profile:
             print(f"{name}: {RETIRED_DECISION_ROUTES}", file=sys.stderr)
         unknown = sorted(set(profile) - {"name", "bindings", "steps", "record_read", "record_writes", "ask",
-                                         "decision_records", "scheduled_report"})
+                                         "decision_records", "scheduled_report", "close_source"})
         if unknown:
             steps = _removed_spine_steps(profile, unknown)
             if steps:
@@ -263,6 +290,7 @@ def compose(profiles: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
             writes = declared_writes
         record_read_binding(profile)
         ask_binding(profile)
+        close_source_binding(profile)
         scheduled_report_binding(profile)
         declared = profile.get("bindings", {})
         if not isinstance(declared, Mapping):

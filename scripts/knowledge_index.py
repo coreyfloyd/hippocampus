@@ -31,8 +31,9 @@ NO_INDEX = f"{NEEDED} (no _index.md)"
 DEFAULT_CATALOG = "output/catalog.md"
 HOOK_MARK = "# hippocampus knowledge index hook"
 CHAIN_SUFFIX = ".pre-hippocampus"
-# A report whose status is one of these is done: absorb marks a finished report absorbed.
-DONE = {"absorbed", "declined", "superseded"}
+# A report whose status is one of these is done: absorb marks a finished report absorbed, then closed
+# once every source owner confirms closure.
+DONE = {"absorbed", "closed", "declined", "superseded"}
 NOT_REPORTS = {"readme.md", "agents.md", "claude.md"}
 LINE = re.compile(r"^- (?:\[\[[^|\]]*\|(?P<linked>[^\]]+)\]\]|(?P<bare>.+?)) · \d+ articles? — (?P<desc>.*)$")
 

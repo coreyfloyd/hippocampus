@@ -163,7 +163,7 @@ _Avoid_: launch setup
 `wiki/_master-index.md`, the map of every wiki topic. Its topic lines are a generated block, rewritten on every write: one line per topic folder with its link, article count and hand-written description, or a `description needed` marker. Text outside the block is never changed.
 
 **Output catalog**:
-The generated list of research reports, `output/catalog.md` unless the knowledge profile's `output_catalog_file` names another path: reports waiting for absorb or a decision first, then absorbed or closed ones (status `absorbed`, `declined` or `superseded`), each with date, title, status and promotion target from its frontmatter. Rewritten on every write; edits to it are replaced.
+The generated list of research reports, `output/catalog.md` unless the knowledge profile's `output_catalog_file` names another path: reports waiting for absorb or a decision first, then absorbed or closed ones (status `absorbed`, `closed`, `declined` or `superseded`), each with date, title, status and promotion target from its frontmatter. Rewritten on every write; edits to it are replaced.
 _Avoid_: report index
 
 **Session cache**:
@@ -183,8 +183,12 @@ A named spine step that a checklist profile binds to a command. Only `persist` i
 _Avoid_: hook, plugin
 
 **Binding command**:
-A configured command the package runs itself, without a shell: a record write, the ask binding, the ticket read, a durable-checkpoint scheduled-report or scheduler adapter, a sweep open-session check, or the lesson pull-request command. Only a leading path prefix in an argument expands (`INTERFACE.md` §6 Binding commands). Persist and record-read bindings are run by the agent instead.
+A configured command the package runs itself, without a shell: a record write, the ask binding, the ticket read, a durable-checkpoint scheduled-report or scheduler adapter, a sweep open-session check, absorb's source-closure binding, or the lesson pull-request command. Only a leading path prefix in an argument expands (`INTERFACE.md` §6 Binding commands). Persist and record-read bindings are run by the agent instead.
 _Avoid_: shell command
+
+**Source closure**:
+Absorb's closing step after its last write: the user profile's optional `close_source` binding confirms, once per source, that the source's own task or intake record is closed, and returns a receipt keyed by record and source identity. Absorb reports completion only when every source has one; a record whose sources are all confirmed has status `closed`. Unbound, the step is skipped.
+_Avoid_: source cleanup
 
 **Native step**:
 A package-owned checklist step: knowledge capture runs knowledge-capture and lessons run improve-harness. They are not configurable slots. Lesson destinations remain configurable through the lesson routing. A carried item is removed only after its step returns a receipt.

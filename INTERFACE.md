@@ -783,6 +783,14 @@ it unbound; `null` is not a binding. A repository profile cannot declare
 `record_read`, even if no user profile binds it. The composer rejects it with an
 error naming `record_read`. The `plan` result includes `record_read` as that object,
 or `null` when unbound; it adds no spine step. The composer never executes it.
+
+**Source-closure binding.** A user profile may declare
+`"close_source": {"command": ["/path/to/closer"]}`: exactly one field, `command`,
+a non-empty string or argv array. A repository profile cannot declare it, and a
+malformed one is refused with an error naming `close_source`. Only absorb's
+`distribution.py close` runs it, once per source, with the request and receipt
+protocol in the absorb distribution contract's helper interface; the checklist
+never does. Unbound, absorb's closing step is skipped.
 The binding and validator contract below is identical for Claude Code and Codex.
 
 ### Record-write protocol
@@ -790,7 +798,8 @@ The binding and validator contract below is identical for Claude Code and Codex.
 **Binding commands.** The package itself runs these commands, each without a shell:
 per-kind record writes, the ask binding (durable checkpoint and catch-up deliver
 requested asks), the ticket read, `--scheduled-report`, `--adapter`, sweep
-`open_session_checks`, and the knowledge profile's `lesson-pull-request-command`.
+`open_session_checks`, absorb's `close_source`, and the knowledge profile's
+`lesson-pull-request-command`.
 A string is split with shell quoting. Then, in each argument, only a leading
 `$NAME`, `${NAME}` or `~` followed by `/` or ending the argument is replaced, once,
 from the running environment; its replacement is not expanded again. Everything else
