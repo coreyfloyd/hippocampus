@@ -170,14 +170,14 @@ def test_claude_failed_update_restores_existing_settings_and_plugin(tmp_path, in
     assert (config / 'settings.json').read_text() == '{"enabledPlugins":{"other":true}}'
 
 
-def test_claude_native_cli_cutover_from_checkout_and_release_tree(tmp_path):
+def test_claude_native_cli_cutover_from_checkout_and_release_tree(tmp_path, checkout_copy):
     import shutil
     import pytest
     cli = shutil.which('claude')
     if not cli:
         pytest.skip('claude command unavailable')
     source = tmp_path / 'extracted-release'
-    shutil.copytree(ROOT, source, ignore=shutil.ignore_patterns('.git', '.build', '__pycache__', '.pytest_cache'))
+    checkout_copy(source)
     for index, tree in enumerate((ROOT, source)):
         home = tmp_path / f'home-{index}'
         links = home / '.claude/skills'
@@ -202,11 +202,11 @@ def test_claude_native_cli_cutover_from_checkout_and_release_tree(tmp_path):
                 assert len(commands) == len(set(commands))
 
 
-def test_codex_install_from_extracted_tree_verifies_native_trust(tmp_path, requires_codex_cli):
+def test_codex_install_from_extracted_tree_verifies_native_trust(tmp_path, checkout_copy, requires_codex_cli):
     import shutil
     codex = shutil.which('codex')
     source = tmp_path / 'extracted-release'
-    shutil.copytree(ROOT, source, ignore=shutil.ignore_patterns('.git', '.build', '__pycache__', '.pytest_cache'))
+    checkout_copy(source)
     home = tmp_path / 'home'
     home.mkdir()
     env = {k: v for k, v in os.environ.items() if not k.startswith(('CLAUDE_', 'CODEX_'))}

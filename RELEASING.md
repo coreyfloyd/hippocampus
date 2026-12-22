@@ -154,6 +154,10 @@ signing adds only the detached checksum signature; never rebuild the candidate.
 Run all checks against the exact commit intended for release. The rules set-up
 checks need Python 3.11 or newer as the first `python3` on `PATH`; confirm with
 `python3 --version`. On an older Python they stop with a one-line message.
+The pytest run needs no free space beyond its working set: each test removes
+its temporary files when it finishes, pass or fail, and its checkout copies
+hold only tracked and unignored files. The 2026-12-22 measurement peaked at
+about 40 MB of temporary files, with one worker or with `-n 8`.
 
 ```bash
 git diff --check
