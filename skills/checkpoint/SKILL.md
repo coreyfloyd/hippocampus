@@ -23,8 +23,10 @@ or release its processes. Preserve its next action. Ordinary checkpoint stays ca
 
 A FILE-4H job sends its pass into the user's existing running interactive session
 ([scheduler contract](../../INTERFACE.md#durable-checkpoint-and-file-4h)); it never starts a session of its own.
-A headless session (`claude -p`, `codex exec`) or a subagent is refused by
-checklist-actor-guard and cannot run a durable checkpoint: it stops and reports instead.
+A headless session (`claude -p`, `codex exec`) or a subagent never runs a durable
+checkpoint: it stops and reports instead. Where checklist-actor-guard is registered (the
+Codex install registers it; in Claude Code it is an [optional hook](../../INTERFACE.md#5-hooks)),
+it refuses such a session; without it nothing else stops the write.
 
 Restore retained items before choosing filing rows. When `carry_limit_mode` is
 `spill`, the handoff omits excess retained items and records `spilled_count`.
