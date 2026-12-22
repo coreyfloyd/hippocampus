@@ -304,6 +304,32 @@ From the package root, the handoff engine can also confirm storage resolution:
 python3 scripts/lib/handoff.py state-dir
 ```
 
+### Record-write activation check
+
+Per-kind record writes in set-up and sweep ship in release 0.14.0 and later.
+Each tool runs the package from `current`, so an upgrade reaches both tools only
+after the release is installed and each tool's helper has run again from it:
+
+```bash
+bash ~/.local/share/hippocampus/current/install.sh --verify
+python3 ~/.local/share/hippocampus/current/scripts/install-claude.py   # Claude Code
+python3 ~/.local/share/hippocampus/current/scripts/install-codex.py    # Codex
+```
+
+Then run these read-only checks. `install.sh --verify` passing confirms that the
+Claude plugin and the Codex skill links both resolve to the current release, so
+the commands below describe what both tools run.
+
+| Check | Read | Pass when |
+| --- | --- | --- |
+| Set-up helper | `python3 ~/.local/share/hippocampus/current/skills/hippocampus-set-up/scripts/profile.py --help` | The options list `--record-writes` |
+| Checklist profile | `/bin/cat "${CHECKLIST_USER_PROFILE:-${XDG_CONFIG_HOME:-$HOME/.config}/hippocampus/checklist-profile.md}"` | It names `record_writes` and has no `bindings.record`; set-up, sweep and pickup refuse that retired binding |
+| Sweep retention | `/usr/bin/python3 -c 'import json,sys; [print(w.get("binding"), bool(w.get("command")), bool(w.get("receipt"))) for w in json.load(open(sys.argv[1]))["payload"]["work"]]' "${SWEEP_JOURNAL:?set the absolute path of an existing act journal}"` | No row prints `False True`: every record write with a receipt kept its selected command for undo |
+
+Read the act journal (`<run-id>.journal.json`) of the next sweep act run that
+filed through a record write; do not start a sweep or replay a filing write only
+for this check. Run the checks once for each tool that sweeps.
+
 ## Uninstall
 
 Claude Code:
