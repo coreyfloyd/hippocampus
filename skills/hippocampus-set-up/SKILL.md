@@ -147,8 +147,19 @@ user:
 - **Delegation:** hand the read to another agent or runtime that has access,
   including one on another machine.
 
-Write the user's own words as the route. Plan `--browser-route "<text>"`, show
-the exact `profile_diff` and apply only on approval with the same option. A
+Write the user's own words as the route. Routes often hold backticks, `$` and
+quotes, so pass the text through a quoted heredoc, which the shell leaves
+unexpanded and never runs:
+
+```sh
+--browser-route "$(cat <<'ROUTE'
+<the user's route, verbatim>
+ROUTE
+)"
+```
+
+Plan with it, show the exact `profile_diff` and `browser_route.proposed`, and
+apply only on approval with the same option. A
 decline or no answer means planning without the option: any existing section
 stays exactly as it is. A route containing a level-one or level-two heading is a
 conflict.

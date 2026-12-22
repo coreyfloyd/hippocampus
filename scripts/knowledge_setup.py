@@ -46,7 +46,8 @@ FILES = (("operation_log_file", "docs/log.md"), ("decision_log_file", "docs/DECI
 ROUTES = ("wiki_followup_destination", "artifact_followup_destination")
 lookup_module = _load("knowledge_lookup", HERE / "lib/knowledge_lookup.py")
 ROUTE_HEADING = "## Browser route"
-ROUTE_SECTION = re.compile(r"^## Browser route[ \t]*\n.*?(?=^## |\Z)", re.M | re.S)
+# The section ends at the next level-one or level-two heading, so text after it is never replaced.
+ROUTE_SECTION = re.compile(r"^## Browser route[ \t]*\n.*?(?=^#{1,2}[ \t]|\Z)", re.M | re.S)
 
 
 def parsed(path):

@@ -113,8 +113,9 @@ cleanup() {
   esac
 }
 
-# Poll until the rendered text and URL stop changing (pages and comments load
-# late), or about 20 seconds pass. A redirect is followed in the same tab: the
+# Poll until the rendered text and URL stay unchanged for 4 seconds (pages and
+# comments load late, and a short stub can sit still for a few seconds before
+# they arrive), or about 20 seconds pass. A redirect is followed in the same tab: the
 # URL observed there becomes the URL that cleanup must match.
 text="" final="$URL" prev_len=-1 prev_url="" stable=0
 for _ in $(seq 1 25); do
@@ -130,13 +131,13 @@ for _ in $(seq 1 25); do
   final="${rest%%$'\n'*}"
   text=""; [ "$rest" = "$final" ] || text="${rest#*$'\n'}"
   if [ "${#text}" -gt 0 ] && [ "${#text}" -eq "$prev_len" ] && [ "$final" = "$prev_url" ]; then
-    stable=$((stable + 1)); [ "$stable" -ge 2 ] && break
+    stable=$((stable + 1)); [ "$stable" -ge 5 ] && break
   else
     stable=0
   fi
   prev_len="${#text}" prev_url="$final"
 done
-[ "$stable" -ge 2 ] || printf '%s: the page did not settle in time; using the last text read\n' "$PROG" >&2
+[ "$stable" -ge 5 ] || printf '%s: the page did not settle in time; using the last text read\n' "$PROG" >&2
 
 cleanup "$final"
 [ -n "${text//[[:space:]]/}" ] || fail "the page at $final returned no text"

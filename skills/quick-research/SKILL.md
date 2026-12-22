@@ -58,8 +58,9 @@ Run all searches in parallel.
 3. **Domain source 2** (if warranted): second source or a broader `WebSearch`
 4. **Read full Reddit threads** through the user's
    [browser route](../research-sources/references/browser-route.md): Claude
-   cannot reliably read Reddit directly, so use the profile's declared route or
-   offer to run this skill in Codex. Only a page the route returned counts as
+   cannot reliably read Reddit directly, so use the profile's declared route;
+   without one, try a direct read, and when it is blocked offer to declare a
+   route or, from Claude, to run this skill in Codex. Only a page the route returned counts as
    read; otherwise use the search snippets, labelled snippet-only, or say the
    thread could not be read. Read non-Reddit sources with
    `curl https://defuddle.md/<url>` as normal.

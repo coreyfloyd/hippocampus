@@ -387,13 +387,14 @@ def test_an_approved_browser_route_is_previewed_written_once_and_validates():
 def test_a_declined_route_keeps_the_existing_section_and_a_new_one_replaces_only_it():
     lookup_ready_root()
     approve(planned('--browser-route', ROUTE), '--browser-route', ROUTE)
-    profile_path().write_text(profile_path().read_text() + '\n## After\n\nKept.\n')
+    profile_path().write_text(profile_path().read_text() + '\n# Taxonomy\n\nMine.\n\n## After\n\nKept.\n')
     before = profile_path().read_bytes()
     assert not planned()['profile_diff']
     approve(planned('--browser-route', 'Ask the reader agent on reader-node to open the page.'),
             '--browser-route', 'Ask the reader agent on reader-node to open the page.')
     text = profile_path().read_text()
-    assert ROUTE not in text and text.count('## Browser route') == 1 and text.endswith('## After\n\nKept.\n')
+    assert ROUTE not in text and text.count('## Browser route') == 1
+    assert text.endswith('# Taxonomy\n\nMine.\n\n## After\n\nKept.\n')
     assert text.replace('Ask the reader agent on reader-node to open the page.', ROUTE).encode() == before
 
 

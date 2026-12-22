@@ -12,10 +12,12 @@ user's browser can display it.
    or delegation to another agent or runtime. Follow it as written. The browser
    it names may be on another machine; never assume it runs where this skill
    runs.
-2. Without a declared route, tell the user that the page could not be read
-   directly and offer two ways forward: declare a route with
-   `hippocampus-set-up`, or run this skill in Codex. Continue with the outcome
-   below while they decide.
+2. Without a declared route, try this runtime's own direct read first; a
+   runtime other than Claude may be able to read the page. Only when this
+   runtime is blocked too, tell the user that the page could not be read
+   directly and offer the ways forward that apply: declare a route with
+   `hippocampus-set-up`, or, when this runtime is Claude, run this skill in
+   Codex. Continue with the outcome below while they decide.
 
 ## What counts as a read
 
