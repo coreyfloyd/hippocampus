@@ -27,18 +27,29 @@ _PROTECTED_STATE += [os.environ[key] for key in (
 _PROTECTED_STATE = [str(Path(root).expanduser().resolve()) for root in _PROTECTED_STATE]
 install_write_guard(_PROTECTED_STATE)
 ROOT = Path(__file__).resolve().parents[1]
+# The caller's git environment, before isolate_git_configuration hides its global excludes file.
+_CALLER_GIT_ENV = {key: value for key, value in os.environ.items()
+                   if key not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
 
 
 def copy_checkout(destination, source, temporary_root):
     """Copy a checkout as a clone sees it: tracked and unignored files only, so no
     .git, .worktrees or dist, and nothing under a temporary root inside it."""
     source = Path(source).resolve()
-    skipped = [root for root in (Path(temporary_root).resolve(), Path(tempfile.gettempdir()).resolve())
+    temporary_root = Path(temporary_root).resolve()
+    # An xdist worker's basetemp is popen-gwN; the run's root holds its siblings too.
+    if temporary_root.name.startswith('popen-gw'):
+        temporary_root = temporary_root.parent
+    skipped = [root for root in (temporary_root, Path(tempfile.gettempdir()).resolve())
                if root.is_relative_to(source)]
     listing = subprocess.run(['git', '-C', str(source), 'ls-files', '-z', '--cached', '--others',
-                              '--exclude-standard'], capture_output=True, text=True, check=True).stdout
+                              '--exclude-standard'], capture_output=True, text=True, check=True,
+                             env=_CALLER_GIT_ENV).stdout
     for name in sorted(set(filter(None, listing.split('\0')))):
         path = source / name
+        # A nested repository is listed as one folder entry; a clone would not hold it.
+        if path.is_dir() and not path.is_symlink():
+            continue
         if os.path.lexists(path) and not any(path.is_relative_to(root) for root in skipped):
             (destination / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, destination / name, follow_symlinks=False)

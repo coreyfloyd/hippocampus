@@ -54,15 +54,17 @@ def test_nested_run_removes_each_tests_files_pass_or_fail(tmp_path):
     assert list(basetemp.iterdir()) == [], output
 
 
-def test_checkout_copy_skips_git_ignored_output_and_an_inner_temporary_root(tmp_path, checkout_copy):
+def test_checkout_copy_skips_ignored_output_nested_repositories_and_an_inner_temporary_root(tmp_path, checkout_copy):
     source = tmp_path / 'repository'
     for name, text in (('a.txt', 'a'), ('scripts/x.py', 'x'), ('.gitignore', '.worktrees/\ndist/\n'),
-                       ('.worktrees/w/big', 'big'), ('dist/out', 'out'), ('pt-temp/test0/leftover', 'old')):
+                       ('.worktrees/w/big', 'big'), ('dist/out', 'out'), ('pt-temp/popen-gw1/leftover', 'old'),
+                       ('scratch-clone/file', 'nested')):
         (source / name).parent.mkdir(parents=True, exist_ok=True)
         (source / name).write_text(text)
     subprocess.run(['git', 'init', '-q', str(source)], check=True)
+    subprocess.run(['git', 'init', '-q', str(source / 'scratch-clone')], check=True)
     subprocess.run(['git', '-C', str(source), 'add', 'a.txt', 'scripts/x.py', '.gitignore'], check=True)
-    destination = source / 'pt-temp/test1/copy'
-    checkout_copy(destination, source=source, temporary_root=source / 'pt-temp')
+    destination = source / 'pt-temp/popen-gw0/test1/copy'
+    checkout_copy(destination, source=source, temporary_root=source / 'pt-temp/popen-gw0')
     copied = sorted(str(path.relative_to(destination)) for path in destination.rglob('*') if path.is_file())
     assert copied == ['.gitignore', 'a.txt', 'scripts/x.py']
