@@ -13,3 +13,4 @@ Generated from the decision records in this folder by the decisions record write
 | [0008](0008-investigate-bugs-before-drafting-specs.md) | Investigate bugs before drafting specs | 2026-12-18 | active |
 | [0009](0009-protect-the-pre-compaction-time-budget.md) | Protect the pre-compaction time budget | 2026-12-18 | active |
 | [0010](0010-review-carried-item-settlement.md) | Review carried-item settlement | 2026-12-18 | active |
+| [0011](0011-keep-sweep-decision-lookup.md) | Keep sweep decision lookup | 2026-12-18 | active |
