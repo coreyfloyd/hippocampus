@@ -307,28 +307,69 @@ python3 scripts/lib/handoff.py state-dir
 ### Record-write activation check
 
 Per-kind record writes in set-up and sweep ship in release 0.14.0 and later.
-Each tool runs the package from `current`, so an upgrade reaches both tools only
-after the release is installed and each tool's helper has run again from it:
+Install that release by the signed route in [INSTALLATION.md](../INSTALLATION.md),
+run the install helper for each tool you use, then run these checks. The checks
+are read-only: they install, configure and file nothing.
 
-```bash
-bash ~/.local/share/hippocampus/current/install.sh --verify
-python3 ~/.local/share/hippocampus/current/scripts/install-claude.py   # Claude Code
-python3 ~/.local/share/hippocampus/current/scripts/install-codex.py    # Codex
-```
+1. Package: `bash ~/.local/share/hippocampus/current/install.sh --verify`. It
+   checks the release manifest and profile, but passes with a single installed
+   client, so it is not evidence for the other tool.
+2. Each tool: name the tools you use. The command exits 1 when a named tool has
+   no enabled Claude plugin or skill links resolving to the current release.
 
-Then run these read-only checks. `install.sh --verify` passing confirms that the
-Claude plugin and the Codex skill links both resolve to the current release, so
-the commands below describe what both tools run.
+   ```bash
+   python3 -B - claude codex <<'PY'
+   import json, os, subprocess, sys
+   from pathlib import Path
+   current = Path.home() / '.local/share/hippocampus/current'
+   names = ('hippocampus-set-up', 'sweep')
+   def linked(skills):
+       return all((skills / n).is_symlink() and os.readlink(skills / n) == str(current / 'skills' / n) for n in names)
+   def claude():
+       root = Path(os.environ.get('CLAUDE_CONFIG_DIR', Path.home() / '.claude'))
+       listed = subprocess.run(['claude', 'plugin', 'list', '--json'], capture_output=True, text=True, check=True).stdout
+       for entry in json.loads(listed):
+           folder = entry.get('readFromFolder') or entry.get('installPath')
+           if entry.get('id') == 'hippocampus@hippocampus' and entry.get('enabled') is True and folder \
+                   and Path(folder).resolve() == current.resolve():
+               return True
+       return linked(root / 'skills')
+   def codex():
+       return linked(Path(os.environ.get('CODEX_HOME', Path.home() / '.codex')) / 'skills')
+   failed = [tool for tool in sys.argv[1:] if not {'claude': claude, 'codex': codex}[tool]()]
+   for tool in sys.argv[1:]:
+       print(tool, 'missing' if tool in failed else 'runs the current release')
+   sys.exit(1 if failed else 0)
+   PY
+   ```
 
-| Check | Read | Pass when |
-| --- | --- | --- |
-| Set-up helper | `python3 ~/.local/share/hippocampus/current/skills/hippocampus-set-up/scripts/profile.py --help` | The options list `--record-writes` |
-| Checklist profile | `/bin/cat "${CHECKLIST_USER_PROFILE:-${XDG_CONFIG_HOME:-$HOME/.config}/hippocampus/checklist-profile.md}"` | It names `record_writes` and has no `bindings.record`; set-up, sweep and pickup refuse that retired binding |
-| Sweep retention | `/usr/bin/python3 -c 'import json,sys; [print(w.get("binding"), bool(w.get("command")), bool(w.get("receipt"))) for w in json.load(open(sys.argv[1]))["payload"]["work"]]' "${SWEEP_JOURNAL:?set the absolute path of an existing act journal}"` | No row prints `False True`: every record write with a receipt kept its selected command for undo |
+3. Set-up helper: `python3 -B ~/.local/share/hippocampus/current/skills/hippocampus-set-up/scripts/profile.py --help`
+   lists `--record-writes`.
+4. Checklist profile: `cat "${CHECKLIST_USER_PROFILE:-${XDG_CONFIG_HOME:-$HOME/.config}/hippocampus/checklist-profile.md}"`
+   names `record_writes` and has no `bindings.record`; set-up, sweep and pickup
+   refuse that retired binding.
+5. Sweep: set `SWEEP_JOURNAL` to the absolute path of an existing act journal
+   (`<run-id>.journal.json`) from a sweep that filed through a record write. Do
+   not start a sweep or replay a filing write for this check. The command passes
+   only when the journal has at least one completed record-write row and every such
+   row kept its selected command with its receipt for undo; a journal with no such
+   row fails instead of passing.
 
-Read the act journal (`<run-id>.journal.json`) of the next sweep act run that
-filed through a record write; do not start a sweep or replay a filing write only
-for this check. Run the checks once for each tool that sweeps.
+   ```bash
+   python3 -B - ~/.local/share/hippocampus/current "${SWEEP_JOURNAL:?set the absolute act-journal path}" <<'PY'
+   import json, sys
+   sys.path.insert(0, sys.argv[1] + '/scripts/lib')
+   from record_write import KINDS
+   work = json.load(open(sys.argv[2]))['payload']['work']
+   rows = [w for w in work if w.get('binding') in KINDS and w.get('receipt')]
+   if not rows:
+       sys.exit('no completed record-write row in this journal; use another act journal')
+   missing = [w.get('write_id') for w in rows if not w.get('command')]
+   if missing:
+       sys.exit('record writes without their command: ' + ', '.join(map(str, missing)))
+   print(len(rows), 'record-write rows keep their command with their receipt')
+   PY
+   ```
 
 ## Uninstall
 
