@@ -622,8 +622,9 @@ first line is the composer's ownership header and names the sources from that he
 file's import lines, using `scripts/lib/rules_guard.py`. In a user-owned file it also denies
 an edit that would change the composed block between the composer's block markers, markers
 included, and names the sources the block names: an Edit or MultiEdit replacement that
-reaches into the block, a Write whose content changes it, or an apply_patch Add File or
-Update File hunk that changes it. The guard applies the edit to the file's text in memory and
+reaches into the block, a Write whose content changes it, an apply_patch Add File or
+Update File hunk that changes it, a Delete File of the file, a Move to away from it, or a
+Move to onto it whose result changes the block. The guard applies the edit to the file's text in memory and
 compares the block before and after; an edit it cannot apply passes, as the tool would refuse
 it too. A file with a malformed marker pair, or more than one pair, passes: compose refuses
 such a file with nothing written, so no hand edit is lost. Edits outside the block, sources and other files pass. Set-up registers it (`rules_setup.py`, mutation kind

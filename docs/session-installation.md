@@ -86,7 +86,8 @@ PreToolUse hook that refuses an edit to a rules file the composer generated and
 names its source. In a rules file you own that holds a composed block, it refuses
 only an edit that changes the block (the text between the composer's block
 markers, which the next compose replaces) and names the block's sources; edits
-elsewhere in the file pass. It joins the rules plan for each installed tool, with the exact
+elsewhere in the file pass. For Codex that includes deleting the file, moving it
+away, and moving another file onto it unless the result keeps the block. It joins the rules plan for each installed tool, with the exact
 resulting file in the preview, and is written only on approval:
 
 ```text
