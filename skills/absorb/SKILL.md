@@ -96,7 +96,17 @@ retrying. The transcript remains primary evidence; the meeting record stays in p
 After the last write, run `python3 ../../scripts/knowledge_index.py all` (resolved relative to this skill) so the
 master index block and the output catalog show the retained report and any new topic.
 
+Then close the sources: run the helper's `close RECORD`. It runs the user's
+optional `close_source` binding once per source and records each confirmed
+closure receipt; with no binding it changes nothing and reports the step skipped.
+Report the absorb complete only when `close` reports `closed` or `skipped`.
+Otherwise name each pending source and its reason. Rerun `close` after a failure:
+it calls only sources without a receipt. An uncertain closure is never retried
+blindly; reconcile it first with `reconcile RECORD --source ID`. Rerun the index
+afterwards when `close` changed a research report's status.
+
 Report confirmed task dates/targets, compiled or updated documents, custom-class receipts,
-pending confirmations, source coverage and separate record/source retention paths.
+pending confirmations, source coverage, source closure (closed, skipped or pending
+sources) and separate record/source retention paths.
 Persist using the knowledge store's own Git and delivery rules. No scheduling,
 messages, release or publication is authorized by this skill.

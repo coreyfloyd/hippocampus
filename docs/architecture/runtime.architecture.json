@@ -13,7 +13,7 @@
     },
     "viewBox": [
       1240,
-      1640
+      1780
     ],
     "legend": {
       "mode": "auto",
@@ -518,13 +518,55 @@
       ]
     },
     {
+      "id": "close",
+      "type": "backend",
+      "label": "close",
+      "sublabel": "close_source binding \u00b7 per-source receipt",
+      "pos": [
+        610,
+        1310
+      ],
+      "size": [
+        230,
+        100
+      ],
+      "sources": [
+        {
+          "path": "skills/absorb/scripts/distribution.py",
+          "line": 707,
+          "label": "implemented workflow contract"
+        }
+      ]
+    },
+    {
+      "id": "source-owner",
+      "type": "database",
+      "label": "Source owner",
+      "sublabel": "user binding \u00b7 task or intake closed",
+      "pos": [
+        940,
+        1310
+      ],
+      "size": [
+        270,
+        100
+      ],
+      "sources": [
+        {
+          "path": "skills/absorb/SKILL.md",
+          "line": 99,
+          "label": "closing step after the last write"
+        }
+      ]
+    },
+    {
       "id": "setup",
       "type": "backend",
       "label": "setup",
       "sublabel": "approved root and local policy",
       "pos": [
         275,
-        1460
+        1600
       ],
       "size": [
         280,
@@ -545,7 +587,7 @@
       "sublabel": "root, task routes and wiki state",
       "pos": [
         790,
-        1460
+        1600
       ],
       "size": [
         350,
@@ -855,6 +897,34 @@
       "toSide": "left"
     },
     {
+      "id": "close-after-retention",
+      "from": "file-source",
+      "to": "close",
+      "label": "after last write",
+      "via": [],
+      "variant": "dashed",
+      "labelAt": [
+        735,
+        1296
+      ],
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "close-confirm",
+      "from": "close",
+      "to": "source-owner",
+      "label": "confirm closure",
+      "via": [],
+      "variant": "dashed",
+      "labelAt": [
+        846,
+        1347
+      ],
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
       "id": "setup-profile",
       "from": "setup",
       "to": "profile",
@@ -863,7 +933,7 @@
       "variant": "dashed",
       "labelAt": [
         650,
-        1495
+        1635
       ],
       "fromSide": "right",
       "toSide": "left"
@@ -890,7 +960,8 @@
       "title": "Workflow contract, not deployment status",
       "items": [
         "Colors and shapes identify roles; no node denotes a running command or completed installation.",
-        "Meeting records stay at their original path after processing. Research finalize and transcript file-source are distinct operations."
+        "Meeting records stay at their original path after processing. Research finalize and transcript file-source are distinct operations.",
+        "With a close_source binding, absorb reports completion only after every source owner confirms closure; unbound, the closing step is skipped."
       ]
     },
     {

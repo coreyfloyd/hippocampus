@@ -130,6 +130,26 @@ It does not generate prose, search external systems or grant approval.
   first; use their owning workflow for remote receipts and authored targets.
   Verify them afterward. On a collision choose a distinct authorized filename
   or reconcile identical versions; never overwrite different source content.
+- `close RECORD`: after `finalize` and the last write, confirm each source's
+  closure through the user checklist profile's optional `close_source` binding
+  (`$CHECKLIST_USER_PROFILE`, else `${XDG_CONFIG_HOME:-~/.config}/hippocampus/checklist-profile.md`),
+  a binding command run without a shell. Unbound: prints `status: skipped`,
+  changes nothing. Bound: refused while any row is pending or before finalize.
+  For each source without a `closure` receipt it persists `closure_inflight`,
+  the key `digest([record_id, source id])`, then sends one JSON request:
+  `idempotency_key`, `record_id`, `source` (`id` and its current `path` or
+  `url`), `record` and `knowledge_root`. The key is stable when `file-source`
+  or `finalize` moves a path. Only `{"status": "closed", "receipt": {"identity":
+  KEY, ...}}` records the receipt. `{"status": "failed", "error": ...}` means the
+  owner changed nothing: the source stays pending and the next `close` calls it
+  again. Anything else (no JSON, a crash, another status, another identity) is
+  uncertain: the source keeps `closure_inflight` and is not called again until
+  `reconcile RECORD --source ID --input result.json` records the closed receipt
+  for that key or `absent: true` with nonempty `checked` evidence. When every
+  source has a receipt the record's status becomes `closed` (a research report's
+  frontmatter too). Prints `status` (`closed`, `pending` or `skipped`),
+  `closed` source IDs and `pending` IDs with reasons; exits 1 while pending.
+  Service-specific state, task updates and notifications belong to the binding.
 
 The helper checks deterministic mechanics. Agent instructions still own source
 reading, semantic evidence sufficiency, approvals, context confirmation, authored

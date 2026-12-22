@@ -31,6 +31,7 @@ def main():
     parser.add_argument('--ask', help='JSON ask command object, or null to unbind; omit to preserve')
     parser.add_argument('--record-read', help='command naming the user-owned read skill')
     parser.add_argument('--scheduled-report', help='JSON command object, or null to unbind; omit to preserve')
+    parser.add_argument('--close-source', help='JSON close_source command object, or null to unbind; omit to preserve')
     args = parser.parse_args()
     if not args.user_present:
         raise ValueError('setup requires the user present; unattended setup stopped without writes')
@@ -80,6 +81,13 @@ def main():
         else:
             checklist.scheduled_report_binding({'scheduled_report': reporting})
             profile['scheduled_report'] = reporting
+    if args.close_source is not None:
+        closing = json.loads(args.close_source)
+        if closing is None:
+            profile.pop('close_source', None)
+        else:
+            checklist.close_source_binding({'close_source': closing})
+            profile['close_source'] = closing
     encoded = json.dumps(profile, indent=2) + '\n'
     if path.suffix == '.json':
         text = encoded

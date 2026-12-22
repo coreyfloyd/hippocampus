@@ -23,7 +23,7 @@ from textwrap import wrap
 model = json.loads((root / 'docs/architecture/runtime.architecture.json').read_text())
 roles = {'backend':'process','frontend':'record','database':'store','security':'control','external':'input'}
 labels = {'process':'COMMAND','record':'RECORD','store':'STORE','control':'CONTROL','input':'SOURCE INPUT'}
-panels = {'capture':(130,430),'execution':(480,905),'retention':(975,1345)}
+panels = {'capture':(130,430),'execution':(480,905),'retention':(975,1485)}
 def tag(name, attrs, content=''):
     return '<'+name+' '+ ' '.join(f'{k}="{html.escape(str(v),quote=True)}"' for k,v in attrs.items())+'>'+content+'</'+name+'>'
 def text(x,y,value,cls='wf-sub',anchor=None):
@@ -59,7 +59,7 @@ def workflow_svg(panel=None,prefix='workflow'):
     out+=tag('rect',{'width':1240,'height':height,'fill':'var(--bg)','rx':12})
     if panel:out+=legend(15)
     else:out+=text(30,33,'Capture → review → approved execution; retention follows terminal rows','wf-heading')+legend(59)
-    headings=[('capture',155,'1 · Capture output and row authority'),('execution',485,'2 · Approved routes and independent compiler scope'),('retention',965,'3 · Separate retention transitions after distribution'),('configuration',1415,'4 · Configure the knowledge root before persistent workflows')]
+    headings=[('capture',155,'1 · Capture output and row authority'),('execution',485,'2 · Approved routes and independent compiler scope'),('retention',965,'3 · Separate retention transitions after distribution'),('configuration',1555,'4 · Configure the knowledge root before persistent workflows')]
     content=''
     for key,y,title in headings:
         if panel is None or panel==key:content+=text(30,y,title,'wf-heading')
@@ -90,7 +90,7 @@ def workflow_svg(panel=None,prefix='workflow'):
             body+=text(x+16,y+21,labels[role],'wf-tag')+text(x+16,y+46,n['label'],'wf-label')
             for i,line in enumerate(wrap(n['sublabel'],int((w-32)/6.3),break_long_words=False,break_on_hyphens=False)):body+=text(x+16,y+66+i*14,line,'wf-sub')
         content+=tag('g',{'id':'node-'+n['id'],'data-node-id':n['id'],'data-node-kind':n['type'],'data-node-label':n['label'],'data-node-sublabel':n['sublabel'],'data-node-context':labels[role],'data-workflow-role':role,'data-bounds':f'{x},{y},{w},{h}','tabindex':'0' if prefix=='architecture' else '-1','role':'button' if prefix=='architecture' else 'group','aria-label':labels[role]+': '+n['label']+'; '+n['sublabel'],'aria-pressed':'false'},body)
-    notes=[(435,'Both records carry proposed rows. Existing authority carries through; pending facts or uncovered scope block execution.'),(915,'Compiler scope may come from absorb or a direct authorized request. Reports are synthesis, never primary compiler evidence.'),(1320,'Meeting record: same path after processing. Repeated nodes show the same command/object in a detail panel.'),(1342,'Primary transcript archive ≠ excluded report archive. Pending rows retain intake/output; ingestion status is separate.')]
+    notes=[(435,'Both records carry proposed rows. Existing authority carries through; pending facts or uncovered scope block execution.'),(915,'Compiler scope may come from absorb or a direct authorized request. Reports are synthesis, never primary compiler evidence.'),(1460,'Meeting record: same path after processing. Repeated nodes show the same command/object in a detail panel.'),(1482,'Primary transcript archive ≠ excluded report archive. Pending rows retain intake/output; ingestion status is separate.')]
     for y,value in notes:
         if panel is None or top<=y<=bottom:content+=text(30,y,value,'wf-note')
     if panel:out+=tag('g',{'transform':f'translate(0,{100-top})'},content)
