@@ -444,11 +444,13 @@ Audit the configured wiki with wiki-audit. Do not modify it.
 - **Apple Speech** source is bundled under the `transcribe` skill and built on demand.
   The local route requires macOS 26 or later; otherwise the calling workflow
   must use another input route.
-- Full Reddit-thread reading used by `quick-research` and `feedback-research`
-  follows the authorized browser route in local policy. The bundled Safari helper
-  requires an interactive macOS session signed into Reddit; other configured
-  browser tools are valid. Without a route, report snippet-only coverage. Other
-  sources continue through available web tools.
+- Full Reddit-thread reading used by `quick-research`, `feedback-research` and
+  `research-sources` follows the profile's optional `## Browser route` (see
+  [INSTALLATION.md](../INSTALLATION.md#browser-route)). The bundled Safari and
+  Chrome readers need an interactive macOS session signed into Reddit; a
+  runtime's browser tools or delegation are equally valid. Without a working
+  route, the skills report snippet-only coverage. Other sources continue through
+  available web tools.
 - **Obsidian** is not required to run the system or to read the wiki, but it
   is the practical way for a person to browse it. Wiki articles link to each
   other with `[[wikilinks]]`, which GitHub, VS Code, and most Markdown viewers

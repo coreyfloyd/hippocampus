@@ -324,6 +324,9 @@ if [ "${1:-}" = "--verify" ]; then
   verify_check "example profile" "$CURRENT_LINK/profiles/karpathy-wiki.example.md" test -f "$CURRENT_LINK/profiles/karpathy-wiki.example.md"
   verify_check "profile validator" "$CURRENT_LINK/scripts/validate_profile.py" test -f "$CURRENT_LINK/scripts/validate_profile.py"
   verify_check "rules setup helper" "$CURRENT_LINK/scripts/rules_setup.py" test -f "$CURRENT_LINK/scripts/rules_setup.py"
+  for reader in read-safari.sh read-chrome.sh; do
+    verify_check "browser reader" "$CURRENT_LINK/scripts/browser/$reader" test -x "$CURRENT_LINK/scripts/browser/$reader"
+  done
   python3 "$ROOT/scripts/verify-install.py" "$CURRENT_LINK" "$CLAUDE_DIR" "$CODEX_DIR"
   verify_check "wiki contract" "$CURRENT_LINK/contracts/karpathy-wiki.md" test -f "$CURRENT_LINK/contracts/karpathy-wiki.md"
   validate_profile; exit 0

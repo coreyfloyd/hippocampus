@@ -129,6 +129,41 @@ gets a short reminder naming the session cache path from the profile and
 show the exact `profile_diff` and apply only on approval. Rerunning it adds
 nothing. To remove it, plan and apply `--lookup-prompt-reminder off`.
 
+## Offer an optional browser route
+
+Some sites block the runtime's direct reads but show the page to the user's own
+signed-in browser. The research readers look for the user's route to such pages
+in the profile's optional `## Browser route` section. Every `plan` reports
+`browser_route`: `current` (the section's text) and `proposed`. Offer the route
+as optional and describe its three forms without choosing a browser for the
+user:
+
+- **Command:** a command that prints a page's rendered text, such as one of the
+  package's example readers under `<package-root>/scripts/browser/`, or the
+  user's own; it may run on another machine, for example over `ssh` on the
+  machine whose browser is signed in.
+- **Runtime tool:** browser tools the runtime already has, such as a browser
+  extension's page-reading tools; no helper script.
+- **Delegation:** hand the read to another agent or runtime that has access,
+  including one on another machine.
+
+Write the user's own words as the route. Routes often hold backticks, `$` and
+quotes, so pass the text through a quoted heredoc, which the shell leaves
+unexpanded and never runs:
+
+```sh
+--browser-route "$(cat <<'ROUTE'
+<the user's route, verbatim>
+ROUTE
+)"
+```
+
+Plan with it, show the exact `profile_diff` and `browser_route.proposed`, and
+apply only on approval with the same option. A
+decline or no answer means planning without the option: any existing section
+stays exactly as it is. A route containing a level-one or level-two heading is a
+conflict.
+
 ## Configure policy: auto-apply and lesson routing
 
 The knowledge profile is the one home for policy: its `auto_apply` field and its

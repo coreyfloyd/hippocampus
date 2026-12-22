@@ -11,6 +11,7 @@ missing and writes the profile. Existing files, profile lines and body text are
 kept; a released profile with ``wiki_enabled: false`` stays readable and is
 upgraded only through an approved plan. The optional memory layer (``memory/`` and
 ``memory_enabled: true``) is planned only when the user chooses it with ``--memory on``.
+The optional ``## Browser route`` body section is written only from ``--browser-route``.
 """
 import argparse
 import contextlib
@@ -20,6 +21,7 @@ import importlib.util
 import io
 import json
 import pathlib
+import re
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -43,6 +45,9 @@ FILES = (("operation_log_file", "docs/log.md"), ("decision_log_file", "docs/DECI
          ("hot_file", "wiki/hot.md"))
 ROUTES = ("wiki_followup_destination", "artifact_followup_destination")
 lookup_module = _load("knowledge_lookup", HERE / "lib/knowledge_lookup.py")
+ROUTE_HEADING = "## Browser route"
+# The section ends at the next level-one or level-two heading, so text after it is never replaced.
+ROUTE_SECTION = re.compile(r"^## Browser route[ \t]*\n.*?(?=^#{1,2}[ \t]|\Z)", re.M | re.S)
 
 
 def parsed(path):
@@ -70,6 +75,14 @@ def kind(path):
     if path.is_dir():
         return "directory"
     return "file" if path.is_file() else "other" if path.exists() or path.is_symlink() else "absent"
+
+
+def browser_route(text):
+    """The text of the profile's one ``## Browser route`` section, or None."""
+    sections = ROUTE_SECTION.findall(text or "")
+    if len(sections) > 1:
+        raise ValueError(f"the knowledge profile has more than one {ROUTE_HEADING!r} section; merge them first")
+    return sections[0].split("\n", 1)[1].strip() or None if sections else None
 
 
 def lookup_answer(base, current, lookup, problems, memory_on=False):
@@ -108,7 +121,7 @@ def lookup_answer(base, current, lookup, problems, memory_on=False):
     return answer
 
 
-def plan(profile, root=None, routes=None, lookup=None, memory=None, research_vote=None):
+def plan(profile, root=None, routes=None, lookup=None, memory=None, research_vote=None, route_text=None):
     profile = pathlib.Path(profile)
     routes = {key: value for key, value in (routes or {}).items() if value is not None}
     original = profile.read_bytes().decode("utf-8") if profile.is_file() else None
@@ -209,6 +222,16 @@ def plan(profile, root=None, routes=None, lookup=None, memory=None, research_vot
         answer = lookup_answer(base, current, lookup, result["conflicts"], memory_on)
         result["lookup"]["proposed"] = answer
         proposed = lookup_module.replaced(proposed, answer)
+    # The browser route is the user's own text: only an approved --browser-route writes it.
+    result["browser_route"] = {"current": browser_route(original), "proposed": None}
+    if route_text is not None:
+        route_text = route_text.strip()
+        if not route_text or re.search(r"^#{1,2}\s", route_text, re.M):
+            result["conflicts"].append("the browser route must be nonempty text without level-one or "
+                                       "level-two headings")
+        else:
+            result["browser_route"]["proposed"] = route_text
+            proposed = lookup_module.replace_section(proposed, ROUTE_SECTION, f"{ROUTE_HEADING}\n\n{route_text}\n")
     result["profile_diff"] = "".join(difflib.unified_diff(
         (original or "").splitlines(keepends=True), proposed.splitlines(keepends=True), str(profile), str(profile)))
     if original is not None and not result["profile_diff"]:
@@ -240,8 +263,8 @@ def plan(profile, root=None, routes=None, lookup=None, memory=None, research_vot
     return result
 
 
-def apply(profile, fingerprint, root=None, routes=None, lookup=None, memory=None, research_vote=None):
-    fresh = plan(profile, root, routes, lookup, memory, research_vote)
+def apply(profile, fingerprint, root=None, routes=None, lookup=None, memory=None, research_vote=None, route_text=None):
+    fresh = plan(profile, root, routes, lookup, memory, research_vote, route_text)
     if fresh["approval_fingerprint"] != fingerprint:
         raise ValueError("the approved knowledge setup changed; rerun plan and approve the new fingerprint")
     if not fresh["ready"]:
@@ -291,6 +314,9 @@ def main():
                         help="turn the lookup prompt reminder of both tools on or off")
     parser.add_argument("--memory", choices=("on", "off"),
                         help="the user's choice to turn the memory layer (memory/) on or off; off keeps memory/")
+    parser.add_argument("--browser-route", metavar="TEXT",
+                        help="the user's approved browser route, in plain language, for the profile's "
+                             "'## Browser route' section; omit to keep the section as it is")
     parser.add_argument("--approval-fingerprint", help="fingerprint printed by the approved plan")
     args = parser.parse_args()
     lookup = None
@@ -307,11 +333,12 @@ def main():
                      if getattr(args, key) is not None} or None
     try:
         if args.command == "plan":
-            result = plan(profile, args.root, routes, lookup, args.memory, research_vote)
+            result = plan(profile, args.root, routes, lookup, args.memory, research_vote, args.browser_route)
         else:
             if not args.approval_fingerprint:
                 parser.error("apply requires --approval-fingerprint from the approved plan")
-            result = apply(profile, args.approval_fingerprint, args.root, routes, lookup, args.memory, research_vote)
+            result = apply(profile, args.approval_fingerprint, args.root, routes, lookup, args.memory, research_vote,
+                           args.browser_route)
     except (OSError, ValueError, policy.compose.ComposeError) as exc:
         print(f"knowledge-setup: {exc}", file=sys.stderr)
         return 1

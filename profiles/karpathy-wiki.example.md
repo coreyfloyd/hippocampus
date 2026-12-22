@@ -65,13 +65,7 @@ example deliberately has none.
 
 This body is intentionally free-form and remains outside the public package.
 Use it for personal taxonomy, source-library routing, output conventions,
-knowledge-base operation rules, and blocked-channel routes — alternate
-retrieval paths for channels the primary runtime cannot reach (for example,
-"community source: delegate the read to <runtime with access>", or "browser
-route: <the user's chosen browser and mechanism>" — the bundled browser
-helper is one implementation; a runtime's browser-automation tool or another
-browser's scripting interface are equally valid), which the research skills
-consult before accepting reduced coverage. Skills that read the profile read this
+and knowledge-base operation rules. Skills that read the profile read this
 free-form local policy body after the validated YAML frontmatter. The required frontmatter fields configure the root, operation log, decision
 log, session cache and the two independent destinations: wiki maintenance and
 source-derived actions. Use this body to define local entry
@@ -101,6 +95,27 @@ a transcript and its record may share a filename in different folders.
 Identity lookup reuses existing records and preserves user edits and paths,
 even when a title changes on retry. Different meetings with the same title get
 a stable identity suffix; filing refuses to overwrite different source content.
+
+## Optional browser route
+
+Some sites, Reddit among them, block the runtime's direct reads but show the
+page to your own signed-in browser. To give the research skills a way to read
+them, add a section headed `## Browser route` to this body and describe, in
+plain language, one route of your choice. Set-up can write it for you with your
+approval. This example deliberately has none; each line below is one form:
+
+- Command: "Run `~/.local/share/hippocampus/current/scripts/browser/read-safari.sh '<url>'`
+  (or `read-chrome.sh`) and use its output as the page text."
+- Runtime tool: "In Claude Code started with `--chrome`, use the Claude in
+  Chrome extension's `mcp__claude-in-chrome__*` tools to open the page in a new
+  tab, read its text, then close only that tab. No helper script."
+- Delegation: "Ask the reader agent on the machine whose browser is signed in
+  to open the page and return its text", or a command that reaches that
+  machine, such as `ssh reader-node ~/.local/share/hippocampus/current/scripts/browser/read-chrome.sh "$(printf %q '<url>')"`.
+
+The browser does not have to be on the machine running the skill. A route is a
+way to try, not proof of access: the skills count a page as read only when the
+route returned its content, and otherwise report snippet-only coverage.
 
 ## Example custom class: writing opportunities (opt-in)
 

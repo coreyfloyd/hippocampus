@@ -67,11 +67,7 @@ Run searches in parallel.
 1. **Reddit — always.** `WebSearch` with `allowed_domains: ["reddit.com"]`. Target the decision: e.g. "<subject> stability daily driver worth it", "<subject> problems after a month". Pull the 4-8 most relevant threads.
 2. **Primary community forum** for the topic (from Phase 2).
 3. **Official source for hard constraints** when the decision has a factual gate (system requirements, compatibility, pricing). Sentiment can't override a hard requirement.
-4. **Read full Reddit threads** through the user's signed-in browser session — comment bodies are the lived-experience signal this skill exists for. Use the browser route named in the profile's local policy; the bundled browser-helper reference implementation is:
-   ```bash
-   ../quick-research/reddit-read.sh "<thread-url>"
-   ```
-   Run it on the 3-5 most relevant threads. See `quick-research` Phase 2 step 4 for the route contract and alternate implementations; when no browser route is available, check local policy for another blocked-channel route (for example, delegating the read to a compatible runtime with access) before settling for snippet-level coverage. Extract non-Reddit forums with `curl https://defuddle.md/<url>` as normal.
+4. **Read full Reddit threads** on the 3-5 most relevant threads — comment bodies are the lived-experience signal this skill exists for. Claude cannot reliably read Reddit directly: follow the [browser route](../research-sources/references/browser-route.md), using the profile's declared route; without one, try a direct read, and when it is blocked offer to declare a route or, from Claude, to run this skill in Codex. Only a page the route returned counts as read; otherwise use the search snippets, labelled snippet-only, or say the thread could not be read, and never attribute claims to comments you did not see. Extract non-Reddit forums with `curl https://defuddle.md/<url>` as normal.
 
 ## Phase 4 — Synthesize (sentiment-weighted)
 
@@ -131,7 +127,7 @@ Scope: [version or date range the feedback covers]   Researched: [date]
 - [User group / Discord / forum] — (url)
 
 ## Sources
-- [Thread or page](url) — [date] — [poster's version] — [read via browser / Defuddle / snippet only]
+- [Thread or page](url) — [date] — [poster's version] — [read via the browser route / Defuddle / snippet-only: reason / unread: reason]
 
 ## Wiki candidates (optional; see ../absorb/references/wiki-candidates.md)
 | ID | Source | Reusable finding | Proposed wiki target |

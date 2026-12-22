@@ -380,6 +380,16 @@ search found or why an angle could not be checked. A claim that something does
 not exist names the catalog listings read, and a question naming several
 vendors or tools is answered for each.
 
+## Browser route
+
+The user's plain-language description, in the knowledge profile's optional
+`## Browser route` section, of how a reader gets a page the runtime cannot fetch
+directly: a command, a runtime tool or delegation to another agent or machine.
+Set-up writes it only with approval. A route is a way to try, not proof of
+access: only page content actually returned counts as a read; otherwise the
+reader reports snippet-only coverage or an unread source.
+_Avoid_: blocked-channel route, scraper
+
 ## Adversarial review
 
 One separate agent's challenge to a research draft's framing, fit to the user's
