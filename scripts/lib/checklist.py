@@ -906,8 +906,11 @@ def carried_loops(data: Mapping[str, Any]) -> list[Any]:
 
 
 def filing_check(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
-                 ask: Mapping[str, str] | None = None) -> tuple[list[str], list[str]]:
-    """Validate filing failures and reject bound items still carried after a wrap."""
+                 ask: Mapping[str, str] | None = None, wrap: bool = False) -> tuple[list[str], list[str]]:
+    """Validate filing failures and reject bound items still carried after a wrap.
+
+    The caller says whether this is the wrap; the payload's filing operation is not trusted.
+    """
     report = data.get("filing", {})
     if not isinstance(report, Mapping):
         return ["filing report must be an object"], []
@@ -933,7 +936,7 @@ def filing_check(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
                 failures.append(f"record write receipt invalid: {error}")
         if row.get("status") in ("unbound", "pending", "failed", "read failed", "uncertain", *NATIVE_STATUSES) and item not in loops:
             failures.append(f"{item.get('context', str(item))}: retained item missing from handoff")
-    if report.get("operation") == "wrap" and not loops and data.get("resume", {}).get("next_action") != "Session finished.":
+    if wrap and "filing" in data and not loops and data.get("resume", {}).get("next_action") != "Session finished.":
         failures.append("resume.next_action must say Session finished. when filing is complete")
     for item in loops:
         if not isinstance(item, Mapping):
@@ -964,7 +967,7 @@ def filing_check(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
 def saved_state(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
                 ask: Mapping[str, str] | None = None) -> tuple[str, list[str], list[str]]:
     """Use receipts and current Git state for the report and wrap verdict alike."""
-    failures, warnings = filing_check(plan, data, ask)
+    failures, warnings = filing_check(plan, data, ask, wrap=True)
     kept: list[str] = []
     not_saved: list[str] = list(failures)
     rows = data.get("filing", {}).get("items", [])
@@ -1709,7 +1712,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 failures.append("this session's slate completed unattended; "
                                 "run the checklist with --unattended on plan, report, and wrap-check")
             data = json.loads(args.written_handoff.read_text()) if args.written_handoff.exists() and not failures else {}
-            _, warnings = filing_check(plan, data, ask)
+            _, warnings = filing_check(plan, data, ask, wrap=True)
             for warning in warnings:
                 print(f"checklist: warning: {warning}", file=sys.stderr)
             for failure in failures:

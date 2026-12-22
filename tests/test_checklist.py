@@ -72,7 +72,7 @@ class ChecklistTests(unittest.TestCase):
                     source["resume"]["open_loops"] = [item]
                     row = dict(index=0, rule="R4", status=status, reason="native reason",
                                error="native error", destination="capture disposition or applied lesson receipt")
-                    filed = self.engine.file_items(plan, source, [row])
+                    filed = self.engine.file_items(plan, source, [row], wrap=True)
                     self.assertEqual(filed["resume"]["open_loops"], [] if status == "filed" else [item])
                     target = Path(directory) / "handoff.json"
                     environment = dict(os.environ, HANDOFF_PATH=str(target), HANDOFF_STATE_DIR=directory,
@@ -502,7 +502,7 @@ class ChecklistTests(unittest.TestCase):
         complete = self.engine.file_items(plan, source,
             [dict(index=0, rule="R6", status="dropped", reason="optional observation")], wrap=True)
         complete["resume"]["next_action"] = "Next session should do this"
-        self.assertIn("Session finished", " ".join(self.engine.filing_check(plan, complete)[0]))
+        self.assertIn("Session finished", " ".join(self.engine.filing_check(plan, complete, wrap=True)[0]))
 
     def test_only_the_wrap_replaces_the_next_action(self):
         continuation = "Run the integration tests for the parser next"
@@ -519,6 +519,9 @@ class ChecklistTests(unittest.TestCase):
                 self.assertEqual(record["filing"]["operation"], "record")
                 self.assertEqual(record["filing"]["failures"], [])
                 self.assertEqual(self.engine.filing_check(plan, record)[0], [])
+                # The wrap's check ignores the payload's operation: a record filing still must finish.
+                self.assertIn("Session finished", " ".join(self.engine.filing_check(plan, record, wrap=True)[0]))
+                self.assertIn("Session finished", " ".join(self.engine.saved_state(plan, record)[1]))
                 wrap = self.engine.file_items(plan, source, rows, wrap=True)
                 self.assertEqual(wrap["resume"]["next_action"], "Session finished.")
                 self.assertEqual(wrap["filing"]["operation"], "wrap")
