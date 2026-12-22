@@ -22,3 +22,5 @@ Generated from the decision records in this folder by the decisions record write
 | [0017](0017-authorize-release-0-19-2.md) | Authorize release 0.19.2 | 2026-12-20 | active |
 | [0018](0018-set-vote-defaults-and-majority-rules.md) | Set vote defaults and majority rules | 2026-12-20 | active |
 | [0019](0019-recommend-voting-without-automatic-activation.md) | Recommend voting without automatic activation | 2026-12-20 | active |
+| [0020](0020-reconcile-prior-merges-with-specs.md) | Reconcile prior merges with specs | 2026-12-20 | active |
+| [0021](0021-require-approved-specs-for-builds.md) | Require approved specs for builds | 2026-12-20 | active |
