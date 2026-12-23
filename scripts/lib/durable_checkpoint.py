@@ -291,8 +291,24 @@ def run(module, supplied, args):
                         row['destination'] = 'ask'
                 except (OSError, ValueError, TypeError, KeyError) as error:
                     row.update(status='failed', error=str(error))
-        filed = checklist.file_items(plan, data, rows, ask,
-                                     unattended=checklist.session_unattended(args.session_id))
+        try:
+            filed = checklist.file_items(plan, data, rows, ask,
+                                         unattended=checklist.session_unattended(args.session_id))
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            deliveries = []
+            for row in rows:
+                item = data['resume']['open_loops'][row['index']]
+                if row.get('status') != 'filed' or checklist.filing_binding(row['rule'], item, row) != 'ask':
+                    continue
+                deliveries.append(dict(item=item, status='pending', ask_status='filed', binding='ask',
+                                       native_step='knowledge', receipt=row.get('receipt')))
+            handed = record_delivered_asks(module, carried, deliveries, ask)
+            module.retain_session_items(
+                [loop for loop in carried if module.session_item_identity(loop) in handed],
+                args.session_id, foreign=True, judged=True)
+            module.atomic_write(path, module.spill_handoff(initial.filing_data, args.session_id))
+            report['unfiled'] = copy.deepcopy(carried)
+            raise
         for entry in filed['filing']['items']:
             # The same delivery as catch-up: an ask the pass raised reaches the user through the ask writer.
             try:

@@ -89,7 +89,7 @@ A wait on another person (`status: "waiting"` with exactly one `anchor.ask` or
 overdue; it counts toward the carry size. So is an item with a **delivered ask**: one
 whose ask a durable pass delivered, or whose `filed` row's receipt it validated, with
 the writer's acknowledgement naming the item and its owner. The pass records the ask's
-destination on the item as `delivered_ask`, retained with the item's identity and
+destination on the item even if a later filing row fails, as `delivered_ask`, retained with the item's identity and
 restored like the keep record, and shown by `carried-items`; record writes never
 receive it. A request, a `filed` status without a valid receipt, or a failed delivery
 records nothing and leaves an earlier record. A supplied `delivered_ask` is dropped
