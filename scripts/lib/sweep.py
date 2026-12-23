@@ -655,8 +655,8 @@ def claimed_decision(item, row, plan):
     binding = step.get('record_writes', {}).get('decisions')
     if binding:
         key = checklist.record_write.identity(item)
-        found = checklist.record_write.invoke(binding, {'operation': 'lookup', 'kind': 'decisions',
-                                                        'identity': key, 'item': item, 'filing': row})
+        found = checklist.record_write.invoke(
+            binding, checklist.record_write.lookup_request('decisions', key, item, row))
         if found.get('status') == 'found':
             receipt = checklist.record_write.receipt(found, key)
             return dict(row, record_receipt=receipt, destination=receipt['destination'], read_status='ok')

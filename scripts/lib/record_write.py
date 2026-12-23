@@ -214,17 +214,31 @@ def receipt(response: Mapping[str, Any], expected: Mapping[str, Any]) -> dict[st
     return value
 
 
+def _as_judged(item: Mapping[str, Any]) -> dict[str, Any]:
+    """The item without the session's carry bookkeeping, which is not part of the record."""
+    return {k: v for k, v in item.items() if k not in ('keep_record', 'writer_ask')}
+
+
+def lookup_request(kind: str, key: Mapping[str, str], item: Mapping[str, Any],
+                   row: Mapping[str, Any]) -> dict[str, Any]:
+    """The one request shape for a lookup and, with its operation replaced, the write."""
+    filing = dict(row)
+    # A filing row's own copies of the item, its ask payload included, are reduced the same way.
+    for name in ('item', 'ask'):
+        if isinstance(filing.get(name), Mapping):
+            filing[name] = _as_judged(filing[name])
+    return {'operation': 'lookup', 'kind': kind, 'identity': key, 'item': _as_judged(item), 'filing': filing}
+
+
 def execute(binding: Mapping[str, Any], kind: str, item: Mapping[str, Any], row: Mapping[str, Any],
             *, context: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """A failed lookup blocks writes. Missing write acknowledgement is uncertain."""
     output = copy.deepcopy(dict(row))
-    # The writer's earlier ask rides on the carried item; it is not part of the record.
-    item = {k: v for k, v in item.items() if k != 'writer_ask'}
     phase = 'lookup'
     try:
         key = identity(item)
         check_request(kind, item, row)
-        request = {'operation': 'lookup', 'kind': kind, 'identity': key, 'item': item, 'filing': row}
+        request = lookup_request(kind, key, item, row)
         if context is not None:
             request.update(context)
         found = invoke(binding, request)

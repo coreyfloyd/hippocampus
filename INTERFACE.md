@@ -872,7 +872,10 @@ nothing expanded; now only that leading path prefix does.
 
 A per-kind record-write command receives one JSON
 request on stdin and returns one JSON response on stdout. `lookup` and `write`
-carry the complete item and filing row with the unchanged identity. Before any
+carry the item as filing judged it and the filing row with the unchanged identity:
+neither the `item` nor an item copy inside the filing row holds the item's
+`keep_record` or the writer's earlier ask (`writer_ask`). Claude Code and Codex send
+the same requests, asks included. Before any
 write, lookup returns either `{"status":"not_found"}` or
 `{"status":"found","receipt":{"identity":<same identity>,"destination":"durable location"}}`.
 A write returns `{"status":"saved","receipt":<same receipt shape>}`.
