@@ -280,7 +280,7 @@ def inventory(store, cutoff, receipts, paths=None, closable=None, listing_store=
                     # An untyped or empty loop is identified by its receipt identity, whose reserved
                     # type keeps an empty loop and an untyped loop of the same text apart.
                     identity = loop
-                item = {**handoff.without_keep_record(carried['item']), 'session_id': identity['session_id'],
+                item = {**handoff.without_carry_marks(carried['item']), 'session_id': identity['session_id'],
                         'produced_at': identity['produced_at']}
                 if sweep.timestamp(identity['produced_at']) >= sweep.timestamp(cutoff):
                     continue

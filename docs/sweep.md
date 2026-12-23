@@ -16,6 +16,11 @@ active and archived rollouts count. A transcript store that cannot be inspected
 prevents filing for that run and is reported. Malformed handoffs are reported
 with their paths and reasons and left in place. Discovery executes no binding.
 
+An act plan is incomplete until its completion rounds finish. Run
+`python3 scripts/lib/sweep.py verify-complete --journal <journal-path>` as the
+final check. Scheduled callers must require its zero exit in their own workflow;
+neither a report path nor a finished agent turn proves completion.
+
 ## Configuration
 
 Add a `sweep` object to the existing hippocampus configuration file resolved by

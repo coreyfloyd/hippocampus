@@ -63,12 +63,15 @@ handoff written and nothing lost, when:
 
 - a carried item's due date is before today (UTC), with or without a row; the report
   lists it under `overdue`, and `errors` and stderr name the count and each item (the same
-  in Claude Code and Codex); only filing or dropping it clears one past its seven days;
+  in Claude Code and Codex); only filing, dropping or a delivered ask clears one past its seven days;
 - the carry size (written plus spilled items) is over the carry limit;
 - the carry limit or its mode cannot be read.
 
 A wait on another person (`status: "waiting"` with one `anchor.ask` or
 `anchor.thread`) takes a `due` too but is outside the seven days and never overdue.
+So is an item whose ask a durable pass delivered and the writer acknowledged: the pass
+records it on the item as `delivered_ask`, so you need not deliver it again. It still
+counts toward the carry size and keeps its ask route until it is settled.
 Report these failures to the user; never drop an item just to make the pass succeed.
 
 For an ask awaiting the user's answer that must be delivered now, use

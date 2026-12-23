@@ -13,24 +13,52 @@ KEEP_WINDOW = timedelta(days=7)
 OVERDUE_TEXT = 100  # Characters of an item's text on its overdue line.
 
 
+def acknowledged_receipt(row, ask):
+    """The receipt of a pending row's delivered ask, its identity and owner validated, else None."""
+    if row.get('status') != 'pending' or row.get('ask_status') != 'filed':
+        return None
+    native = row.get('binding') == 'ask' and row.get('native_step') in checklist.NATIVE
+    if not native and row.get('ask_source') not in ('unattended', 'writer'):
+        return None
+    receipt = row.get('receipt') if native else row.get('ask_receipt')
+    try:
+        checklist.require_ask_receipt(ask, receipt, row.get('ask') or row['item'], required_owner=True)
+        checklist.record_write.receipt({'receipt': receipt}, checklist.record_write.identity(row['item']))
+    except ValueError:
+        return None
+    return receipt
+
+
 def row_succeeded(row, ask):
     """Explicit retention or an acknowledged approval route can succeed without saving the item."""
     if checklist.explicit_retention(row):
         return True
     if row.get('status') == 'filed' or (row.get('status') == 'dropped' and row.get('binding') is None):
         return True
-    if row.get('status') != 'pending' or row.get('ask_status') != 'filed':
-        return False
-    native = row.get('binding') == 'ask' and row.get('native_step') in checklist.NATIVE
-    if not native and row.get('ask_source') != 'unattended':
-        return False
-    receipt = row.get('receipt') if native else row.get('ask_receipt')
-    try:
-        checklist.require_ask_receipt(ask, receipt, row.get('ask') or row['item'], required_owner=True)
-        checklist.record_write.receipt({'receipt': receipt}, checklist.record_write.identity(row['item']))
-    except ValueError:
-        return False
-    return True
+    # A writer's scope question is delivered, but the record write it replaces did not happen.
+    return row.get('ask_source') != 'writer' and acknowledged_receipt(row, ask) is not None
+
+
+def record_delivered_asks(module, loops, rows, ask):
+    """Record each delivered ask on every carried copy of its item; return their identities.
+
+    An item with no session-item identity has it on its own written copy.
+    """
+    handed = set()
+    for row in rows:
+        receipt = acknowledged_receipt(row, ask)
+        if receipt is None:
+            continue
+        identity = module.session_item_identity(row['item'])
+        if identity:
+            handed.add(identity)
+        unmarked = module.without_carry_marks(row['item'])
+        for loop in loops:
+            same = (module.session_item_identity(loop) == identity if identity
+                    else module.without_carry_marks(loop) == unmarked)
+            if same and not module.delivered_ask(loop):
+                loop[module.DELIVERED_ASK] = receipt['destination']
+    return handed
 
 
 def settled_rows(positions, rows):
@@ -86,7 +114,7 @@ def keep_records(module, loops, rows, started_at):
     """The loops with the keep record each keep row gives its item, and the identities judged.
 
     A keep row needs a due date inside seven days of the item's first keep; a wait on
-    another person is exempt from the window. One bad row refuses the set.
+    another person or a delivered ask is exempt from the window. One bad row refuses the set.
     """
     records = {}
     for row in rows if isinstance(rows, list) else []:
@@ -100,7 +128,7 @@ def keep_records(module, loops, rows, started_at):
         previous = module.keep_record(item)
         first_kept = min([started_at, *([previous['first_kept']] if previous else [])], key=module.keep_time)
         last = module.keep_time(first_kept).date() + KEEP_WINDOW
-        if due > last and not module.wait_reference(item):
+        if due > last and not module.outside_keep_window(item):
             raise ValueError(f'keep row {index} due {due} is later than {last}, '
                              f'{KEEP_WINDOW.days} days after the item was first kept')
         # Copies of one identity share one record; the earliest due holds.
@@ -130,7 +158,7 @@ def judge_carry(module, report, loops):
     overdue, lines = [], []
     for loop in loops:
         record = module.keep_record(loop)
-        if not record or module.wait_reference(loop):
+        if not record or module.outside_keep_window(loop):
             continue
         # A date recorded while the item was a wait may reach past its window.
         window_end = module.keep_time(record['first_kept']).date() + KEEP_WINDOW
@@ -275,9 +303,10 @@ def run(module, supplied, args):
                 report['errors'].append(f"{entry['item'].get('context')}: {entry.get('error')}")
         filed['resume']['open_loops'] = [*filed['resume'].get('open_loops', []), *without_row]
         carried = filed['resume']['open_loops']
-        # Before spilling, which re-reads the ledger: the new due dates must be there.
+        handed = record_delivered_asks(module, carried, filed['filing']['items'], ask)
+        # Before spilling, which re-reads the ledger: the new due dates and delivered asks must be there.
         module.retain_session_items(
-            [loop for loop in carried if module.session_item_identity(loop) in judged],
+            [loop for loop in carried if module.session_item_identity(loop) in judged | handed],
             args.session_id, foreign=True, judged=True)
         module.atomic_write(path, module.spill_handoff(filed, args.session_id))
         code, lint = module.lint_output(path)

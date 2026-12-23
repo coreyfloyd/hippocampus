@@ -18,8 +18,9 @@ DUE = (datetime.now(timezone.utc) + timedelta(days=3)).date().isoformat()
 
 
 def bare(items):
-    """The items without the keep record a durable pass adds."""
-    return [{key: value for key, value in item.items() if key != 'keep_record'} for item in items]
+    """The items without the keep record and delivered ask a durable pass adds."""
+    return [{key: value for key, value in item.items() if key not in ('keep_record', 'delivered_ask')}
+            for item in items]
 
 
 def invoke(tmp_path, provider, mode='ok', durable=True, items=None, rows=None, profile=None, extra=(), loops=(),
@@ -672,7 +673,7 @@ def test_unattended_decision_ask_reaches_the_ask_writer(tmp_path, monkeypatch, p
     assert write['item']['choices'] == ['approve', 'decline']
     assert write['item']['decision_record'] == decision['decision_record']
     assert requests(tmp_path) == []
-    assert report['unfiled'] == [decision]
+    assert bare(report['unfiled']) == [decision]
 
 
 @pytest.mark.parametrize('provider', ['claude', 'codex'])
@@ -712,12 +713,14 @@ def test_native_ask_success_keeps_capture_pending_and_reuses_receipt(tmp_path, p
         result = invoke(tmp_path, provider, items=[source], rows=[row], profile=owned_ask_profile)
         assert result.returncode == 0, result.stderr
         report = json.loads((tmp_path / 'report.json').read_text())
-        assert report['errors'] == [] and report['unfiled'] == [source]
+        assert report['errors'] == [] and bare(report['unfiled']) == [source]
         [entry] = report['items']
         assert entry['status'] == 'pending' and entry['ask_status'] == 'filed'
         assert entry['receipt']['identity']['text'] == source['context']
         assert entry['receipt']['owner_agent'] == 'fixture-owner'
         assert len(json.loads((tmp_path / 'store.json').read_text())) == 1
+        [carried] = report['unfiled']
+        assert carried['delivered_ask'] == entry['receipt']['destination']
 
 
 @pytest.mark.parametrize('provider', ['claude', 'codex'])
@@ -738,7 +741,7 @@ def test_unsuccessful_native_rows_fail_even_alongside_delivered_asks(tmp_path, p
     result = invoke(tmp_path, provider, items=sources, rows=rows, profile=profile)
     assert result.returncode == 1
     report = json.loads((tmp_path / 'report.json').read_text())
-    assert report['unfiled'] == sources
+    assert bare(report['unfiled']) == sources
     assert report['items'][0]['ask_status'] == 'filed'
     assert report['items'][1]['status'] == status
 

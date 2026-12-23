@@ -350,7 +350,7 @@ def test_explicit_deferred_judgment_never_writes(tmp_path, status):
 @pytest.mark.parametrize('mode', ['ok', 'lost'])
 def test_native_approval_retry_stays_unready_until_capture(tmp_path, provider, kind, rule, mode):
     import record_write
-    from test_durable_checkpoint import invoke, owned_ask_profile
+    from test_durable_checkpoint import bare, invoke, owned_ask_profile
     original = {**item('Capture this proposal'), 'type': kind, 'session_id': 'fixture',
                 'disposition': 'Await native capture', 'choices': ['approve', 'defer']}
     sources = setup(tmp_path, [original], mode)
@@ -382,7 +382,7 @@ def test_native_approval_retry_stays_unready_until_capture(tmp_path, provider, k
     row['index'] = 0
     assert invoke(live, provider, items=[original], rows=[row], profile=owned_ask_profile).returncode == 0
     durable_report = json.loads((live / 'report.json').read_text())
-    assert durable_report['errors'] == [] and durable_report['unfiled'] == [original]
+    assert durable_report['errors'] == [] and bare(durable_report['unfiled']) == [original]
     # Execute a fixture native capture, then pass its actual saved readback through
     # the existing native receipt route. Approval delivery alone never did this.
     capture = tmp_path / 'capture'
