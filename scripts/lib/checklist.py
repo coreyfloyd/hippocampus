@@ -907,6 +907,16 @@ def carried_loops(data: Mapping[str, Any]) -> list[Any]:
     return loops
 
 
+def settled_rows(rows: Sequence[Mapping[str, Any]], loops: Sequence[Any]) -> dict[int, str]:
+    """Kept filing rows whose item is closed, by position: its identity has a receipt and no carried copy."""
+    module = _load_handoff_module()
+    words = module.settled_dispositions()
+    carried = {module.carry_identity(loop) for loop in loops}
+    return {index: words[key] for index, row in enumerate(rows)
+            if row.get("status") not in ("filed", "dropped")
+            for key in [module.carry_identity(row.get("item"))] if key in words and key not in carried}
+
+
 def filing_check(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
                  ask: Mapping[str, str] | None = None, wrap: bool = False) -> tuple[list[str], list[str]]:
     """Validate filing failures and reject bound items still carried after a wrap.
@@ -924,7 +934,8 @@ def filing_check(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
     bindings.update(writes)
     unmarked = _load_handoff_module().without_carry_marks
     loops = [unmarked(loop) for loop in carried_loops(data)]
-    for row in report.get("items", []):
+    settled = settled_rows(report.get("items", []), loops)
+    for index, row in enumerate(report.get("items", [])):
         item = row.get("item")
         if row.get("binding") == "ask" and (row.get("status") == "filed" or row.get("ask_status") == "filed"):
             try:
@@ -937,7 +948,9 @@ def filing_check(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
                 record_write.receipt(row, record_write.identity(item))
             except (ValueError, AttributeError) as error:
                 failures.append(f"record write receipt invalid: {error}")
-        if row.get("status") in ("unbound", "pending", "failed", "read failed", "uncertain", *NATIVE_STATUSES) and unmarked(item) not in loops:
+        if index in settled:
+            warnings.append(f"{item.get('context', str(item))}: settled as {settled[index]}; not carried")
+        elif row.get("status") in ("unbound", "pending", "failed", "read failed", "uncertain", *NATIVE_STATUSES) and unmarked(item) not in loops:
             failures.append(f"{item.get('context', str(item))}: retained item missing from handoff")
     if wrap and "filing" in data and not loops and data.get("resume", {}).get("next_action") != "Session finished.":
         failures.append("resume.next_action must say Session finished. when filing is complete")
@@ -975,21 +988,26 @@ def saved_state(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
     not_saved: list[str] = list(failures)
     rows = data.get("filing", {}).get("items", [])
     writes = next(step for step in plan if step["id"] == "record")["record_writes"]
-    for row in rows:
+    settled = settled_rows(rows, carried_loops(data))
+    for index, row in enumerate(rows):
+        # A closed item is never listed as kept; its row's own failure still counts.
+        keeping = [] if index in settled else kept
         item = row.get("item", {})
         label = item.get("context", str(item))
         status, binding = row.get("status"), row.get("binding")
         reason = row.get("error") or row.get("reason") or "no successful write receipt"
         if explicit_retention(row):
-            kept.append(f"{label}: explicitly retained: {reason}")
-        elif row.get("apply_failed"):
+            keeping.append(f"{label}: explicitly retained: {reason}")
+        elif row.get("apply_failed") and index not in settled:
             # The lesson is safe in the handoff, so the wrap continues without it.
-            kept.append(f"{label}: lesson failed and stays carried: {reason}")
+            keeping.append(f"{label}: lesson failed and stays carried: {reason}")
         elif binding == "ask" and (status == "filed" or row.get("ask_status") == "filed"):
             if not isinstance(row.get("destination"), str) or not row["destination"].strip():
                 not_saved.append(f"{label}: pending with no ask receipt")
+        elif index in settled and status in ("pending", "unbound"):
+            pass  # A closed item is owed no write.
         elif status == "pending" and row.get("ask_source") == "writer":
-            kept.append(f"{label}: {WRITER_ASK_REASON}")
+            keeping.append(f"{label}: {WRITER_ASK_REASON}")
         elif status in ("failed", "uncertain", "read failed", "pending"):
             not_saved.append(f"{label}: {status}: {reason}")
         elif status == "filed":
@@ -1003,10 +1021,10 @@ def saved_state(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
             if configured is not None:
                 not_saved.append(f"{label}: pending with no {binding} receipt")
             else:
-                kept.append(f"{label}: missing {binding} binding")
+                keeping.append(f"{label}: missing {binding} binding")
         elif binding in NATIVE:
             # Native capture outcomes retain their incomplete-report contract.
-            kept.append(f"{label}: native {binding} item kept in handoff ({reason})")
+            keeping.append(f"{label}: native {binding} item kept in handoff ({reason})")
         else:
             not_saved.append(f"{label}: {status or 'pending'}: {reason}")
     unmarked = _load_handoff_module().without_carry_marks
@@ -1715,7 +1733,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             if marker is not None and marker.exists() and not args.unattended:
                 failures.append("this session's slate completed unattended; "
                                 "run the checklist with --unattended on plan, report, and wrap-check")
-            data = json.loads(args.written_handoff.read_text()) if args.written_handoff.exists() and not failures else {}
+            # Warnings come from any handoff that passed the validity check, whether or not the wrap failed.
+            invalid = any(failure.startswith("handoff invalid") for failure in failures)
+            data = {} if invalid else json.loads(args.written_handoff.read_text())
             _, warnings = filing_check(plan, data, ask, wrap=True)
             for warning in warnings:
                 print(f"checklist: warning: {warning}", file=sys.stderr)

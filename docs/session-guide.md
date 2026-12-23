@@ -411,7 +411,11 @@ by a colon and detail, such as `applied: committed abc123`. A `status` may also 
 `completed` or `closed`, whose receipt records `done`. Detail with a negation or open-work
 word (`not`, `pending`, `blocked` and the others listed in `INTERFACE.md`) keeps the value
 from being terminal, and an open copy of the same item keeps it carried. A finished item
-takes a terminal word or no `status`. A settling
+takes a terminal word or no `status`. A supplied item's
+own terminal value settles it at the write that receives it, whether or not that write's
+filing report kept it; a kept row overrides only an earlier receipt, and not when the
+write supplies a terminal copy and no open one. The wrap check and the report name such an
+item as settled with the receipt's word. A settling
 copy that only the ledger holds closes with a receipt at the next checkpoint or pickup.
 Each settlement
 also writes a settlement receipt, keyed by `session_id`, `produced_at`, `type` and
