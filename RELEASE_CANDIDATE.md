@@ -16,6 +16,8 @@ Durable checkpoint callers must supply a nonempty reason and `due` calendar date
 
 Handle exit 1 when any carried item is overdue, the carry size including spilled items exceeds the configured limit, or the limit or mode cannot be read. An item first kept more than seven days ago remains overdue until filed or dropped, unless it has a delivered ask or qualifies as a wait on a person. A due date equal to the pass's UTC date is on time. The handoff is still written and filing receipts are preserved. Check the report's `overdue`, `carry_size` and `errors` rather than assuming a written handoff means a successful pass. `carry_limit: false` disables the size limit.
 
+For waits on a person, read the exact ask or thread sources through the configured `record_read` command and pass its `waiting_status` response to checkpoint. Preserve each item's identity and anchor; an answer settles the wait, not any resulting work. See [waiting-source reads](INTERFACE.md#waiting-source-reads). Scheduled act-sweep callers must also run `sweep.py verify-complete` on the journal to verify completion; a report path alone does not establish it.
+
 ## Compatibility and operational boundaries
 
 Claude Code and Codex share these checkpoint rules. Ordinary checkpoint preservation remains separate from durable filing. This change prepares metadata and documentation only; signing, tagging, publication, installation and approval messages are outside its scope. The release owner verifies full CI and freezes the unsigned candidate from the clean merged commit.
@@ -26,6 +28,6 @@ Not published. No release tag, signed assets or publication verification is clai
 
 ## Release notes
 
-Hippocampus 0.21.0 adds dated keep judgments and carry-limit enforcement to durable checkpoints for Claude Code and Codex. Callers must supply a reason and due date for each keep, within seven days of the first keep except for waits on a person. Durable passes return failure for overdue items, an exceeded carry limit or unreadable limit settings while preserving the handoff and filing receipts. Acknowledged delivered asks and qualifying waits on a person are not overdue.
+Hippocampus 0.21.0 adds dated keep judgments and carry-limit enforcement to durable checkpoints for Claude Code and Codex. Callers must supply a reason and due date for each no-rule pending keep, within seven days of the first keep except for waits on a person. Durable passes return failure for overdue items, an exceeded carry limit or unreadable limit settings while preserving the handoff and filing receipts. Acknowledged delivered asks and qualifying waits on a person are not overdue.
 
 Answered asks settle waiting items; terminal values close carried items with receipts, including hidden spilled copies. Incomplete act sweeps are reported. A profile browser route supports signed-in page reads. This release also repairs record and wrap receipts, rules guard, absorb closure, installation checks and test isolation. This preparation does not announce the Public launch.
