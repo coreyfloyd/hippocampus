@@ -3,10 +3,13 @@ from __future__ import annotations
 
 import copy
 import json
+from datetime import timedelta
 from pathlib import Path
 
 import checklist
 import filing_catchup
+
+KEEP_WINDOW = timedelta(days=7)
 
 
 def row_succeeded(row, ask):
@@ -73,6 +76,74 @@ def subset(data, rows):
     return data, [dict(row, index=position[row['index']]) for row in rows], left
 
 
+def item_identity(loop):
+    return ({'session_id': loop.get('session_id'), 'produced_at': loop.get('produced_at'),
+             'type': loop.get('type'), 'text': loop.get('context')} if isinstance(loop, dict) else loop)
+
+
+def keep_records(module, loops, rows, started_at):
+    """The loops with the keep record each keep row gives its item, and the identities judged.
+
+    A keep row needs a due date inside seven days of the item's first keep; a wait on
+    another person is exempt from the window. One bad row refuses the set.
+    """
+    records = {}
+    for row in rows if isinstance(rows, list) else []:
+        index = row.get('index') if isinstance(row, dict) else None
+        if (type(index) is not int or not 0 <= index < len(loops) or not isinstance(loops[index], dict)
+                or not checklist.explicit_retention(row)):
+            continue  # Filing validation judges every other row.
+        item, due = loops[index], module.calendar_date(row.get('due'))
+        if due is None:
+            raise ValueError(f'keep row {index} needs a due date (YYYY-MM-DD)')
+        previous = module.keep_record(item)
+        first_kept = min([started_at, *([previous['first_kept']] if previous else [])], key=module.keep_time)
+        last = module.keep_time(first_kept).date() + KEEP_WINDOW
+        if due > last and not module.wait_reference(item):
+            raise ValueError(f'keep row {index} due {due} is later than {last}, '
+                             f'{KEEP_WINDOW.days} days after the item was first kept')
+        # Copies of one identity share one record; the earliest due holds.
+        key = module.session_item_identity(item) or index
+        records[key] = {'first_kept': first_kept, 'due': min(row['due'], records.get(key, row)['due']),
+                        'reason': row.get('reason')}
+    result = []
+    for index, loop in enumerate(loops):
+        record = records.get(module.session_item_identity(loop) or index)
+        result.append(dict(loop, **{module.KEEP_RECORD: record}) if record else loop)
+    return result, set(records)
+
+
+def judge_carry(module, report, loops):
+    """Fail a pass that leaves the carry over its limit, or leaves a kept item past its due date."""
+    report['carry_size'] = len(loops)  # Written and spilled items alike.
+    try:
+        module.carry_limit_mode()
+        limit = module.carry_limit()
+    except ValueError as error:
+        report['errors'].append(f'carry limit not checked: {error}')
+    else:
+        report['carry_limit'] = False if limit is None else limit
+        if limit is not None and len(loops) > limit:
+            report['errors'].append(f'carry size {len(loops)} is over the carry limit {limit}')
+    today = module.keep_time(report['started_at']).date()
+    overdue = []
+    for loop in loops:
+        record = module.keep_record(loop)
+        if not record or module.wait_reference(loop):
+            continue
+        # A date recorded while the item was a wait may reach past its window.
+        window_end = module.keep_time(record['first_kept']).date() + KEEP_WINDOW
+        if min(module.calendar_date(record['due']), window_end) < today:
+            overdue.append(dict(item_identity(loop), due=record['due'], first_kept=record['first_kept']))
+    if not overdue:
+        return
+    report['overdue'] = overdue
+    late = [{key: value for key, value in row.items() if key not in ('due', 'first_kept')} for row in overdue]
+    without_row = [row for row in report.pop('carried_without_row', []) if row not in late]
+    if without_row:
+        report['carried_without_row'] = without_row
+
+
 def decision_capture(supplied):
     """The pass's decision-capture result: the decision items it found, or none with a reason.
 
@@ -104,6 +175,7 @@ def run(module, supplied, args):
     continuation = resume.get('next_action') if isinstance(resume, dict) else None
     report['next_action'] = continuation
     output = ''
+    carried = None  # Every item the pass leaves, written or spilled, once a handoff exists.
     reporting = None
     reporting_configured = args.scheduled_report is not None
     if args.scheduled_report is not None:
@@ -134,6 +206,7 @@ def run(module, supplied, args):
         loops = data.get('resume', {}).get('open_loops')
         if not isinstance(loops, list):
             raise ValueError('checkpoint has no open_loops array; filing skipped')
+        carried = loops
         continuation = data['resume'].get('next_action', continuation)
         report.update(unfiled=copy.deepcopy(loops), next_action=continuation)
         # An empty set while items are carried is an unjudged pass, not success (hippocampus#529).
@@ -144,11 +217,14 @@ def run(module, supplied, args):
         if skipped:
             report['skipped_rows'] = skipped
             report['errors'].append('filing rows could not be mapped to written loops; skipped without filing')
+        try:
+            recorded, judged = keep_records(module, loops, rows, report['started_at'])
+        except ValueError as error:
+            raise ValueError(f'filing set refused, nothing filed: {error}') from error
+        data = dict(data, resume=dict(data['resume'], open_loops=recorded))
         data, rows, without_row = subset(data, rows)
-        identity = lambda loop: ({'session_id': loop.get('session_id'), 'produced_at': loop.get('produced_at'),
-                                  'type': loop.get('type'), 'text': loop.get('context')} if isinstance(loop, dict) else loop)
         if without_row:
-            report['carried_without_row'] = [identity(loop) for _, loop in without_row]
+            report['carried_without_row'] = [item_identity(loop) for _, loop in without_row]
         without_row = [loop for _, loop in without_row]
         # Validate the entire set before dispatching asks. Their writer shares
         # the record lookup protocol; file_items validates the returned owner.
@@ -190,11 +266,17 @@ def run(module, supplied, args):
             if entry.get('ask_source') and entry.get('ask_status') != 'filed':
                 report['errors'].append(f"{entry['item'].get('context')}: {entry.get('error')}")
         filed['resume']['open_loops'] = [*filed['resume'].get('open_loops', []), *without_row]
+        carried = filed['resume']['open_loops']
+        # Before spilling, which re-reads the ledger: the new due dates must be there.
+        module.retain_session_items(
+            [loop for loop in carried if module.session_item_identity(loop) in judged],
+            args.session_id, foreign=True, judged=True)
         module.atomic_write(path, module.spill_handoff(filed, args.session_id))
         code, lint = module.lint_output(path)
         if code:
             report['errors'].append(lint)
-        report['kept'] = [dict(identity(r['item']), reason=r['reason'])
+        report['kept'] = [dict(item_identity(r['item']), reason=r['reason'],
+                               **{key: r['item'][module.KEEP_RECORD][key] for key in ('due', 'first_kept')})
                           for r in filed['filing']['items'] if checklist.explicit_retention(r)]
         report['filed'] = [r for r in filed['filing']['items'] if r['status'] == 'filed']
         report['unfiled'] = filed['resume']['open_loops']
@@ -202,6 +284,8 @@ def run(module, supplied, args):
         report['errors'].extend(filed['filing']['failures'])
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
         report['errors'].append(str(error))
+    if carried is not None:
+        judge_carry(module, report, carried)
     report['publication_status'] = ('pending' if reporting is not None else
                                     'failed' if reporting_configured else 'not_configured')
     report['ended_at'] = module.utc_now()
@@ -221,7 +305,8 @@ def run(module, supplied, args):
             report['publication_status'] = 'failed'
             report['errors'].append('Scheduled report: ' + str(error))
         module.atomic_write(args.report, report)
-    code = int(bool(report['errors']) or any(not row_succeeded(row, ask) for row in report.get('items', [])))
+    code = int(bool(report['errors'] or report.get('overdue'))
+               or any(not row_succeeded(row, ask) for row in report.get('items', [])))
     return module.CheckpointResult(path, code, output + f'Durable filing report: {args.report}\nPublication: {report["publication_status"]}\n', report['errors'])
 
 

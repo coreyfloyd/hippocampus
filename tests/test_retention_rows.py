@@ -1,6 +1,7 @@
 """Explicit retention has the same contract at every filing entry point."""
 import json
 import os
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -27,11 +28,22 @@ def entrypoint(request):
     return request.param
 
 
+def bare(items):
+    """The items without the keep record a durable pass adds."""
+    return [{key: value for key, value in item.items() if key != 'keep_record'} for item in items]
+
+
 def submit(tmp_path, provider, entrypoint, sources, rows):
+    if entrypoint == 'durable':  # Only a durable pass requires a keep row's due date.
+        due = (datetime.now(timezone.utc) + timedelta(days=3)).date().isoformat()
+        rows = [dict(row, due=due) if checklist.explicit_retention(row) else row for row in rows]
     result = invoke(tmp_path, provider, durable=entrypoint == 'durable', items=[], loops=sources, rows=rows)
     if entrypoint == 'durable':
         data = json.loads((tmp_path / 'handoff.json').read_text())
+        data['resume']['open_loops'] = bare(data['resume']['open_loops'])
         report = json.loads((tmp_path / 'report.json').read_text())
+        report['unfiled'] = bare(report['unfiled'])
+        report['items'] = [dict(row, item=bare([row['item']])[0]) for row in report.get('items', [])]
     else:
         source = json.loads((tmp_path / 'handoff.json').read_text())
         result = run(tmp_path, entrypoint, json.loads((tmp_path / 'profile.json').read_text()), source, rows)
@@ -68,7 +80,17 @@ def test_retention_preserves_payload_and_reports_kept(tmp_path, provider, entryp
     assert 'All saved' not in line
     # Ordinary checkpoint must not discard or settle any retained item.
     assert invoke(tmp_path, provider, durable=False, items=[], loops=report['unfiled']).returncode == 0
-    assert json.loads((tmp_path / 'handoff.json').read_text())['resume']['open_loops'] == original
+    assert bare(json.loads((tmp_path / 'handoff.json').read_text())['resume']['open_loops']) == original
+
+
+@pytest.mark.parametrize('due', ['2000-01-01', '2999-01-01'])
+def test_record_echoes_a_keep_due_without_judging_it(tmp_path, provider, due):
+    original = [item('Kept at record', disposition='File later')]
+    rows = [dict(index=0, status='pending', reason='Wait', due=due)]
+    result, data, report = submit(tmp_path, provider, 'record', original, rows)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert report['items'][0]['due'] == due
+    assert data['resume']['open_loops'] == original
 
 
 def test_mixed_retention_files_only_selected_item_and_reuses_receipt(tmp_path, provider, entrypoint):

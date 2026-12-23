@@ -271,6 +271,19 @@ def test_duplicate_identities_in_one_handoff_are_retained_as_ambiguous(sandbox, 
     assert len(list((sandbox[0] / 'reports').iterdir())) == 1
 
 
+def test_a_keep_row_is_accepted_and_keeps_the_handoff(sandbox):
+    path = source(sandbox)
+    args = decisions(sandbox, [{'status': 'pending', 'reason': 'Judged: keep', 'due': '2000-01-01'}])
+
+    _, data = report(sandbox, *args)
+
+    section = data['directories'][str(sandbox[0])]
+    [row] = section['filing_outcomes']
+    assert (row['outcome'], row['reason'], row['due']) == ('pending judgment', 'Judged: keep', '2000-01-01')
+    assert 'keep_record' not in row['item']
+    assert section['handoffs_kept'][0]['path'] == str(path) and not section['handoffs_archived']
+
+
 @pytest.mark.parametrize('field', ['session_id', 'produced_at', 'context'])
 def test_each_identity_component_distinguishes_items_in_one_handoff(sandbox, field):
     captured = json.loads(FIXTURE.read_text())['resume']['open_loops']

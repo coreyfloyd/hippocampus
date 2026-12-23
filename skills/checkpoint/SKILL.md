@@ -44,7 +44,8 @@ Supply one indexed filing row
 for each item you judge, including those restored from earlier checkpoints. An item
 without a row stays carried unchanged; one invalid row refuses the whole set and
 files nothing.
-An empty set while items are carried is refused (exit 1, "no filing rows for N carried items"); to keep an item on purpose, give it `{"index": N, "status": "pending", "reason": "..."}` with no rule.
+An empty set while items are carried is refused (exit 1, "no filing rows for N carried items"); to keep an item on purpose, give it a keep row: `{"index": N, "status": "pending", "reason": "...", "due": "YYYY-MM-DD"}` with no rule.
+
 An R2 pending row can execute a ticket write even when its reason says to retain
 the item. Use the no-rule form for retention; it preserves the payload without
 requiring or fabricating producing identity or a receipt. The same no-rule row
@@ -53,6 +54,22 @@ step's supplied items. Use unique in-range integer indexes and nonempty string
 reasons. Shared validation runs before bindings; retained items keep their full
 content and decision provenance, never settle, and are reported as kept rather
 than externally saved.
+
+A keep is a dated judgment. `due` is required and at most seven days after the item was
+first kept (`keep_record.first_kept` on a carried item; today for one without it); a
+missing or later date refuses the whole set. The pass keeps that record with the item,
+so a new row never restarts the seven days. After filing, the pass exits 1, with the
+handoff written and nothing lost, when:
+
+- a carried item's due date is before today (UTC), with or without a row; the report
+  lists it under `overdue`, and only filing or dropping it clears one past its seven days;
+- the carry size (written plus spilled items) is over the carry limit;
+- the carry limit or its mode cannot be read.
+
+A wait on another person (`status: "waiting"` with one `anchor.ask` or
+`anchor.thread`) takes a `due` too but is outside the seven days and never overdue.
+Report these failures to the user; never drop an item just to make the pass succeed.
+
 For an ask awaiting the user's answer that must be delivered now, use
 `status: "pending"` with `ask_delivery: "requested"`. This explicitly requests
 lookup and delivery; it is not a receipt. Plain pending, dropped, failed,
@@ -100,7 +117,7 @@ remains and Scheduled visibility is unproven. See the
 Claude Code and Codex use this same command and skill; neither creates a timer.
 
 When the handoff carries more open loops than the carry limit (`carry_limit`,
-default 300), checkpoint prints one line with the carry size, own and inherited.
+default 300), checkpoint prints one line with the carry size, own, inherited and spilled.
 Tell the user, and offer a checkpoint with `durable` to file them.
 
 Supply the handoff's judgment-bearing fields: a one-line `resume.headline`, concrete

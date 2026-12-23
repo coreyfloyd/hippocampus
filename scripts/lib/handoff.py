@@ -27,7 +27,7 @@ import tempfile
 import time
 import urllib.parse
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
@@ -162,14 +162,18 @@ def spill_line(count: int, limit: int | None) -> str:
             "A durable checkpoint (checkpoint --durable) files them.\n") if count else ""
 
 
-def carry_line(loops: Any, session_id: str, limit: int | None) -> str:
-    """One line when a handoff carries more open loops than the limit; settled items are already gone."""
+def carry_line(loops: Any, session_id: str, limit: int | None, spilled: int = 0) -> str:
+    """One line when a handoff carries more open loops than the limit; settled items are already gone.
+
+    The size it states counts spilled items too, the same number a durable pass judges.
+    """
     if limit is None or not isinstance(loops, list) or len(loops) <= limit:
         return ""
     inherited = sum(1 for loop in loops if isinstance(loop, Mapping) and isinstance(loop.get("session_id"), str)
                     and loop["session_id"].strip() and loop["session_id"] != session_id)
-    return (f"Carry size {len(loops)} is over the carry limit {limit}: {len(loops) - inherited} own, "
-            f"{inherited} inherited. A durable checkpoint (checkpoint --durable) files them.\n")
+    return (f"Carry size {len(loops) + spilled} is over the carry limit {limit}: {len(loops) - inherited} own, "
+            f"{inherited} inherited{f', {spilled} spilled' if spilled else ''}. "
+            "A durable checkpoint (checkpoint --durable) files them.\n")
 
 
 def checkpoint_carry_line(path: str, session_id: str, *, spill_only: bool = False) -> str:
@@ -183,8 +187,10 @@ def checkpoint_carry_line(path: str, session_id: str, *, spill_only: bool = Fals
         limit = carry_limit()
         if spill_only and mode == "report":
             return ""
-        return (spill_line(data.get("spilled_count", 0), limit)
-                + carry_line(resume.get("open_loops") if isinstance(resume, dict) else None, session_id, limit))
+        spilled = data.get("spilled_count", 0)
+        return (spill_line(spilled, limit)
+                + carry_line(resume.get("open_loops") if isinstance(resume, dict) else None, session_id, limit,
+                             spilled))
     except (OSError, ValueError, AttributeError) as error:
         return f"Carry limit not checked: {error}\n"
 
@@ -932,7 +938,7 @@ def lint_output(path: str, limit: int | None = None, notes: Sequence[str] = ()) 
         loops = data.get("resume", {}).get("open_loops") if isinstance(data, dict) and isinstance(data.get("resume"), dict) else None
         # Lint counts the loops as written; a write already left out settled items.
         if limit is not None and isinstance(loops, list) and len(loops) > limit:
-            warnings.append(f"open_loops carries {len(loops)} items, over the carry limit {limit}; "
+            warnings.append(f"carry size {len(loops) + data.get('spilled_count', 0)} is over the carry limit {limit}; "
                             "a durable checkpoint (checkpoint --durable) files them")
     except FileNotFoundError:
         return 2, f"lint-handoff: no file at {path}\n"
@@ -981,6 +987,7 @@ def record_pickup(path: str, data: Mapping[str, Any], session_id: str) -> int:
             raise ValueError(f"pickup: session already recorded resumed handoff {previous['handoff']}; got {selected}")
         return 0
     predecessor = data["subject"]["session_id"]
+    ledger_copies, settled = _session_item_rows(predecessor)
     # The resumed session's unsettled items: its handoff's typed loops and its ledger.
     loops = data["resume"].get("open_loops", [])
     written = {session_item_identity(loop) for loop in loops}
@@ -989,6 +996,7 @@ def record_pickup(path: str, data: Mapping[str, Any], session_id: str) -> int:
                          if session_item_identity(item) not in written)]
     if data.get("spilled_count"):
         carried = [row["item"] for row in carried_items(data, predecessor, store=store)]
+    carried = [with_keep_record(item, ledger_copies) for item in carried]
     _, count_line = decision_diagnostics([item for item in carried if may_carry(item, store)])
     sys.stdout.write(count_line)
     # The filters above drop terminal copies, written or retained; each still needs its receipt.
@@ -1014,7 +1022,6 @@ def record_pickup(path: str, data: Mapping[str, Any], session_id: str) -> int:
              for ticket in resume.get("touched_tickets", [])]
     rows += [{"kind": "touched_project", "project": project}
              for project in resume.get("touched_projects", [])]
-    _, settled = _session_item_rows(predecessor)
     items: dict[tuple[str, ...], list[dict[str, Any]]] = {}
     for item in carried:
         identity = session_item_identity(item)
@@ -1086,6 +1093,68 @@ def session_item_identity(item: Any) -> tuple[str, ...] | None:
     return tuple(item[field] for field in SESSION_ITEM_IDENTITY)
 
 
+# A keep record is a kept item's dated judgment: when a durable pass first kept it, its
+# current due date and the reason. It travels on the item as this field.
+KEEP_RECORD = "keep_record"
+
+
+def calendar_date(value: Any) -> date | None:
+    """A ``YYYY-MM-DD`` calendar date, else None."""
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def keep_time(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc)
+
+
+def keep_record(item: Any) -> dict[str, Any] | None:
+    """The item's well-formed keep record, else None."""
+    record = item.get(KEEP_RECORD) if isinstance(item, Mapping) else None
+    if (not isinstance(record, Mapping) or not _valid_history_time(record.get("first_kept"))
+            or calendar_date(record.get("due")) is None):
+        return None
+    return dict(record)
+
+
+def _merged_keep_record(newer: dict[str, Any], older: dict[str, Any] | None) -> dict[str, Any]:
+    """``newer``'s due and reason with the earlier first-kept time: no later copy resets the clock."""
+    if older is None:
+        return newer
+    return dict(newer, first_kept=min(newer["first_kept"], older["first_kept"], key=keep_time))
+
+
+def with_keep_record(item: Any, retained: Mapping[tuple[str, ...], list[dict[str, Any]]]) -> Any:
+    """The item carrying its identity's retained keep record, whatever this copy says."""
+    copies = retained.get(session_item_identity(item))
+    record = keep_record(copies[0]) if copies else None
+    if record is None:
+        return item
+    return dict(item, **{KEEP_RECORD: _merged_keep_record(record, keep_record(item))})
+
+
+def without_keep_record(item: Any) -> Any:
+    """The item as filing judged it, for comparisons that must not see the keep record."""
+    if isinstance(item, Mapping) and KEEP_RECORD in item:
+        return {key: value for key, value in item.items() if key != KEEP_RECORD}
+    return item
+
+
+def wait_reference(item: Any) -> str | None:
+    """The one ask or thread a wait on another person is anchored to, else None."""
+    if not isinstance(item, Mapping) or item.get("status") != "waiting":
+        return None
+    anchor = item.get("anchor")
+    if not isinstance(anchor, Mapping):
+        return None
+    refs = [anchor[key] for key in ("ask", "thread") if anchor.get(key)]
+    return refs[0] if len(refs) == 1 and isinstance(refs[0], str) else None
+
+
 def _session_item_rows(session_id: str) -> tuple[dict[tuple[str, ...], list[dict[str, Any]]], set[tuple[str, ...]]]:
     """Latest retained copies per identity, in first-retained order, and settled identities.
 
@@ -1093,15 +1162,22 @@ def _session_item_rows(session_id: str) -> tuple[dict[tuple[str, ...], list[dict
     with different choices; the latest write that supplied the identity holds them all.
     """
     items: dict[tuple[str, ...], list[dict[str, Any]]] = {}
+    records: dict[tuple[str, ...], dict[str, Any]] = {}
     settled: set[tuple[str, ...]] = set()
     for row in _ledger_records(ledger_path(session_id)) if session_id else []:
         if row.get("kind") == "session_item" and isinstance(row.get("items"), list):
             copies = [dict(item) for item in row["items"] if session_item_identity(item)]
             identities = {session_item_identity(item) for item in copies}
             if len(identities) == 1:
-                items[identities.pop()] = copies
+                identity = identities.pop()
+                items[identity] = copies
+                for record in filter(None, map(keep_record, copies)):
+                    records[identity] = _merged_keep_record(record, records.get(identity))
         elif row.get("kind") == "session_item_settled" and isinstance(row.get("identity"), list):
             settled.add(tuple(row["identity"]))
+    # A keep record survives a later row that lacks it.
+    for identity, record in records.items():
+        items[identity] = [dict(item, **{KEEP_RECORD: record}) for item in items[identity]]
     return items, settled
 
 
@@ -1409,11 +1485,12 @@ def _distinct(items: Sequence[Any]) -> list[Any]:
 
 
 def retain_session_items(items: Sequence[Any], session_id: str, *, foreign: bool = False,
-                         store: set[tuple[str, ...]] | None = None) -> None:
+                         store: set[tuple[str, ...]] | None = None, judged: bool = False) -> None:
     """Retain unrecorded items; a recorded or terminal item settles its retained copies.
 
     Another session's item enters only through pickup (``foreign``) or when this
     session's ledger already retains it. An item with a settlement receipt is never retained.
+    Only a durable pass sets ``judged``: its items' keep records replace the retained ones.
     """
     if not session_id.strip():
         return
@@ -1436,7 +1513,7 @@ def retain_session_items(items: Sequence[Any], session_id: str, *, foreign: bool
             continue
         if identity[0] != session_id and identity not in retained and not foreign:
             continue
-        supplied.setdefault(identity, []).append(dict(item))
+        supplied.setdefault(identity, []).append(dict(item if judged else with_keep_record(item, retained)))
     for identity, copies in supplied.items():
         copies = _distinct(copies)
         if identity in settled or retained.get(identity) == copies:
@@ -1480,7 +1557,9 @@ def merge_session_items(loops: list[Any], session_id: str, recorded: Sequence[An
     store = settled_identities() if store is None else store
     result: list[Any] = []
     supplied: set[tuple[str, ...]] = set()
+    ledger_copies, _ = _session_item_rows(session_id)
     for loop in loops:
+        loop = with_keep_record(loop, ledger_copies)
         identity = session_item_identity(loop)
         if identity and loop in result:
             continue
@@ -1544,7 +1623,8 @@ def spill_handoff(data: Mapping[str, Any], session_id: str, *, store=None,
 
 def carried_items(data: Mapping[str, Any], session_id: str, *, store=None) -> list[dict[str, Any]]:
     """List written and spilled copies with their stable identities, without settling anything."""
-    written = data.get("resume", {}).get("open_loops", [])
+    ledger_copies, _ = _session_item_rows(session_id)
+    written = [with_keep_record(loop, ledger_copies) for loop in data.get("resume", {}).get("open_loops", [])]
     store = settled_identities() if store is None else store
     loops = [loop for loop in written if may_carry(loop, store)]
     loops += [item for item in retained_session_items(session_id, store) if item not in loops]
@@ -1834,17 +1914,12 @@ def waiting_receipts(items: Sequence[Any], response: Any, session_id: str, *, ha
                 if row['state'] in ('answered', 'resolved')}
     receipts = []
     for item in items:
-        if not isinstance(item, Mapping) or item.get('status') != 'waiting':
+        reference = wait_reference(item)
+        if reference is None or reference not in answered:
             continue
-        anchor = item.get('anchor')
-        if not isinstance(anchor, Mapping):
-            continue
-        refs = [anchor[key] for key in ('ask', 'thread') if anchor.get(key)]
-        if len(refs) != 1 or not isinstance(refs[0], str) or refs[0] not in answered:
-            continue
-        row = answered[refs[0]]
+        anchor, row = item['anchor'], answered[reference]
         receipt = settlement_receipt(item, session_id, 'dropped',
-                                     f"Wait {row['state']}: {refs[0]}; resulting work is not finished",
+                                     f"Wait {row['state']}: {reference}; resulting work is not finished",
                                      row['link'], handoff=handoff)
         if receipt and all(
                 other.get('status') == 'waiting' and other.get('anchor') == anchor
@@ -2184,7 +2259,9 @@ def carry_artifacts(loops: list[Any], session_id: str) -> list[Any]:
             if row:
                 if row.get("status") in ("recorded", "removed") or key in seen:
                     continue
-                loop = {field: row[field] for field in ("type", "context", "location", "disposition", "session_id", "produced_at")}
+                # An artifact's keep record lives only on the written copy.
+                loop = {**{field: row[field] for field in ("type", "context", "location", "disposition", "session_id", "produced_at")},
+                        **{field: loop[field] for field in (KEEP_RECORD,) if field in loop}}
             seen.add(key)
         result.append(loop)
     for key, row in artifacts.items():

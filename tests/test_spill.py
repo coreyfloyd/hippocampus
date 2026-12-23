@@ -69,7 +69,8 @@ def test_wrap_validation_accepts_ledger_retained_spilled_items(tmp_path, monkeyp
         result = invoke(tmp_path, provider, items=source, rows=rows,
                         profile=lambda _: {'name': 'fixture'})
         assert result.returncode == 1, result.stderr  # Durable filing still reports the unfiled items.
-        assert json.loads((tmp_path / 'report.json').read_text())['errors'] == []
+        [error] = json.loads((tmp_path / 'report.json').read_text())['errors']
+        assert 'carry size 7' in error  # Spilled items count toward the carry.
         path = tmp_path / 'handoff.json'
     else:
         configure(tmp_path, 'report')
@@ -272,7 +273,7 @@ def test_unretained_loops_are_never_spilled(tmp_path):
     loops = [{'context': f'Untyped {i}', 'disposition': 'Keep for review'} for i in range(5)]
     output = checkpoint_output(tmp_path, 'A', 'codex', items(), loops)
     assert handoff(tmp_path, 'A')['resume']['open_loops'] == loops
-    assert 'Carry size 5' in output
+    assert 'Carry size 12' in output  # Five written and seven spilled.
     assert handoff(tmp_path, 'A')['spilled_count'] == 7
 
 
@@ -465,20 +466,20 @@ def test_carried_items_numbers_match_the_listing_after_filtering(tmp_path):
 
 @pytest.mark.parametrize('provider', ['claude', 'codex'])
 def test_durable_final_write_keeps_every_copy_of_a_spilled_identity(tmp_path, monkeypatch, provider):
-    from test_durable_checkpoint import invoke
+    from test_durable_checkpoint import DUE, bare, invoke
     limit(tmp_path, 1)
     monkeypatch.setenv('HIPPOCAMPUS_CONFIG', str(tmp_path / 'config.json'))
     twins = [dict(twin, session_id='fixture') for twin in TWINS]
     assert invoke(tmp_path, provider, durable=False, items=twins).returncode == 0
     data = json.loads((tmp_path / 'handoff.json').read_text())
     assert data['resume']['open_loops'] == [] and data['spilled_count'] == 2
-    rows = [{'index': i, 'status': 'pending', 'reason': 'Discuss with the user first'} for i in (0, 1)]
+    rows = [{'index': i, 'status': 'pending', 'reason': 'Discuss with the user first', 'due': DUE} for i in (0, 1)]
     result = invoke(tmp_path, provider, items=[], loops=twins, rows=rows)
-    assert result.returncode == 0, result.stderr
+    assert result.returncode == 1 and 'carry size 2' in result.stderr, result.stderr  # Over the limit of 1.
     final = json.loads((tmp_path / 'handoff.json').read_text())
     assert len(final['resume']['open_loops']) <= 1
     listed = command(tmp_path, 'fixture', 'scripts/lib/handoff.py', 'carried-items',
                      '--path', tmp_path / 'handoff.json', '--session-id', 'fixture')
     assert listed.returncode == 0, listed.stderr
-    assert [row['item'] for row in json.loads(listed.stdout)] == twins
-    assert latest_ledger_copies(tmp_path, 'fixture') == twins
+    assert bare([row['item'] for row in json.loads(listed.stdout)]) == twins
+    assert bare(latest_ledger_copies(tmp_path, 'fixture')) == twins

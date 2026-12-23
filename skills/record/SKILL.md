@@ -28,8 +28,13 @@ Read-dependent rules require a successful record read before any write.
 Do not invent a successful read when the binding is unavailable.
 An R2 pending row remains eligible for a ticket write; a retention reason does
 not suppress lookup or writing. In record, checklist file, or durable checkpoint,
-retain an item with `{"index": N, "status": "pending", "reason": "..."}`
-and no rule instead.
+retain an item with a keep row, `{"index": N, "status": "pending", "reason": "..."}`
+and no rule, instead. In a durable checkpoint the keep row also needs
+`"due": "YYYY-MM-DD"`, at most seven days after the item was first kept; the
+pass records it, fails while an item is past its due date or the carry size is over
+the carry limit, and exempts a wait on another person from the seven days and from
+overdue (see the checkpoint skill). Record and checklist file accept and echo `due`
+without requiring it, and write no keep record.
 Use a unique in-range integer index and a nonempty string reason. Retention rows
 are validated before any binding call and preserve the complete item, producing
 identity and decision provenance. They call no binding and create no receipt or
