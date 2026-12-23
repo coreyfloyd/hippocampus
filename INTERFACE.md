@@ -84,7 +84,16 @@ named it:
 
 A wait on another person (`status: "waiting"` with exactly one `anchor.ask` or
 `anchor.thread`) still needs a `due`, but is outside the seven-day window and never
-overdue; it counts toward the carry size. These failures change nothing about what is
+overdue; it counts toward the carry size. So is an item with a **delivered ask**: one
+whose ask a durable pass delivered, or whose `filed` row's receipt it validated, with
+the writer's acknowledgement naming the item and its owner. The pass records the ask's
+destination on the item as `delivered_ask`, retained with the item's identity and
+restored like the keep record, and shown by `carried-items`; record writes never
+receive it. A request, a `filed` status without a valid receipt, or a failed delivery
+records nothing and leaves an earlier record. The ask route is unchanged: the item stays
+carried until a capture receipt, the answer row, a filing or a drop settles it, and it
+stays exempt until then, answered or not. A writer's scope question records a delivered
+ask too, though its row stays unsuccessful. These failures change nothing about what is
 written or filed: the handoff is written, items keep their identities and filed rows
 keep their receipts.
 

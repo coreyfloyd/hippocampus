@@ -218,13 +218,16 @@ def execute(binding: Mapping[str, Any], kind: str, item: Mapping[str, Any], row:
             *, context: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """A failed lookup blocks writes. Missing write acknowledgement is uncertain."""
     output = copy.deepcopy(dict(row))
-    # The writer's earlier ask rides on the carried item; it is not part of the record.
-    item = {k: v for k, v in item.items() if k != 'writer_ask'}
+    # The writer's earlier ask and the delivered ask ride on the carried item; neither is part of the record.
+    item = {k: v for k, v in item.items() if k not in ('writer_ask', 'delivered_ask')}
+    filing = row
+    if isinstance(row.get('item'), Mapping):
+        filing = {**row, 'item': {k: v for k, v in row['item'].items() if k != 'delivered_ask'}}
     phase = 'lookup'
     try:
         key = identity(item)
         check_request(kind, item, row)
-        request = {'operation': 'lookup', 'kind': kind, 'identity': key, 'item': item, 'filing': row}
+        request = {'operation': 'lookup', 'kind': kind, 'identity': key, 'item': item, 'filing': filing}
         if context is not None:
             request.update(context)
         found = invoke(binding, request)

@@ -68,6 +68,9 @@ handoff written and nothing lost, when:
 
 A wait on another person (`status: "waiting"` with one `anchor.ask` or
 `anchor.thread`) takes a `due` too but is outside the seven days and never overdue.
+So is an item whose ask a durable pass delivered and the writer acknowledged: the pass
+records it on the item as `delivered_ask`, so you need not deliver it again. It still
+counts toward the carry size and keeps its ask route until it is settled.
 Report these failures to the user; never drop an item just to make the pass succeed.
 
 For an ask awaiting the user's answer that must be delivered now, use

@@ -1,6 +1,7 @@
 """A durable pass fails over the carry limit or past a kept item's due date, and loses nothing."""
 import json
 import os
+import shlex
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
@@ -8,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from test_record_writes import item  # Puts scripts/lib on the import path.
-from test_durable_checkpoint import invoke
+from test_record_writes import item, requests, store  # Puts scripts/lib on the import path.
+from test_durable_checkpoint import invoke, owned_ask_profile
 import checklist
 import filing_catchup
 import handoff
@@ -86,7 +87,8 @@ def loops(tmp_path):
 
 
 def bare(items):
-    return [{key: value for key, value in loop.items() if key != 'keep_record'} for loop in items]
+    return [{key: value for key, value in loop.items() if key not in ('keep_record', 'delivered_ask')}
+            for loop in items]
 
 
 def settled(tmp_path):
@@ -300,6 +302,28 @@ def carried_record(tmp_path, session):
     return loop['keep_record']
 
 
+def session_command(tmp_path, provider, env, *args, payload=None, session='fixture'):
+    """One shipped script run as the named session."""
+    result = subprocess.run([sys.executable, str(ROOT / args[0]), *map(str, args[1:])], text=True,
+                            input=json.dumps(payload), capture_output=True, cwd=tmp_path,
+                            env={**env, 'CLAUDE_SESSION_ID': session,
+                                 'CODEX_THREAD_ID': session if provider == 'codex' else ''})
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result.stdout
+
+
+def session_env(tmp_path, provider):
+    return {**os.environ, 'HIPPOCAMPUS_HARNESS': provider, 'CLAUDE_CODE_ENTRYPOINT': 'cli',
+            'HANDOFF_PATH': str(tmp_path / 'handoff.json'), 'HANDOFF_LEDGER_DIR': str(tmp_path / 'ledger')}
+
+
+def codex_transcript(tmp_path):
+    path = tmp_path / 'codex-home/sessions/fixture.jsonl'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({'type': 'session_meta', 'payload': {'id': 'fixture', 'source': 'cli'}}) + '\n')
+    return path
+
+
 @PROVIDERS
 def test_the_keep_record_survives_every_later_write_and_pickup(tmp_path, provider):
     [loop] = sources(1)
@@ -316,19 +340,11 @@ def test_the_keep_record_survives_every_later_write_and_pickup(tmp_path, provide
     assert invoke(tmp_path, provider, durable=False, items=[]).returncode == 0
     carried()
 
-    transcript = tmp_path / 'codex-home/sessions/fixture.jsonl'
-    transcript.parent.mkdir(parents=True)
-    transcript.write_text(json.dumps({'type': 'session_meta', 'payload': {'id': 'fixture', 'source': 'cli'}}) + '\n')
-    env = {**os.environ, 'HIPPOCAMPUS_HARNESS': provider, 'CLAUDE_CODE_ENTRYPOINT': 'cli',
-           'HANDOFF_PATH': str(tmp_path / 'handoff.json'), 'HANDOFF_LEDGER_DIR': str(tmp_path / 'ledger')}
+    transcript = codex_transcript(tmp_path)
+    env = session_env(tmp_path, provider)
 
     def command(*args, payload=None, session='fixture'):
-        result = subprocess.run([sys.executable, str(ROOT / args[0]), *map(str, args[1:])], text=True,
-                                input=json.dumps(payload), capture_output=True, cwd=tmp_path,
-                                env={**env, 'CLAUDE_SESSION_ID': session, 'CODEX_THREAD_ID':
-                                     session if provider == 'codex' else ''})
-        assert result.returncode == 0, result.stdout + result.stderr
-        return result.stdout
+        return session_command(tmp_path, provider, env, *args, payload=payload, session=session)
 
     command('scripts/lib/handoff.py', 'pre-compact',
             payload={'session_id': 'fixture', 'cwd': str(tmp_path), 'transcript_path': str(transcript)})
@@ -401,3 +417,279 @@ def test_a_keep_record_does_not_make_a_kept_item_look_missing_or_changed():
             'filing': {'items': [{'index': 0, 'status': 'pending', 'reason': 'Keep', 'item': loop, 'binding': None}]}}
     failures, warnings = checklist.filing_check(plan, data)
     assert failures == [] and any('explicitly kept' in warning for warning in warnings)
+
+
+# A kept item whose ask has been delivered is waiting on the user (hippocampus#625).
+
+# Each delivery route that leaves an item carried.
+ROUTES = pytest.mark.parametrize('route', ['knowledge-R3', 'knowledge-R4', 'lesson-R3', 'lesson-R4', 'unattended'])
+
+
+def handoff_route(tmp_path, monkeypatch, route):
+    """The item and ask row for one delivery route; an unattended pass raises its own ask."""
+    if route == 'unattended':
+        state = tmp_path / 'checklist-state'
+        state.mkdir()
+        (state / 'fixture.unattended-wrap').write_text('')
+        monkeypatch.setenv('CHECKLIST_STATE_DIR', str(state))
+        loop = source('Approved fixture proposal', type='decision', entry='record', author='Fixture user',
+                      author_role='user', location='fixture conversation',
+                      decision_record={'title': 'Fixture decision', 'scope': {'area': 'fixture'},
+                                       'text': 'Full proposal', 'options': [], 'why': 'Fixture reason'})
+        return loop, {'index': 0, 'rule': 'R7', 'status': 'pending', 'answer': 'approve',
+                      'approval_source': 'Fixture user response'}
+    kind, rule = route.split('-')
+    loop = source('Pending native capture', type=kind, choices=['approve', 'defer'])
+    row = {'index': 0, 'rule': rule, 'status': 'pending', 'ask_delivery': 'requested'}
+    return loop, {**row, **({'destination': 'ask'} if rule == 'R4' else {})}
+
+
+def asking(binding):
+    return {**owned_ask_profile(binding), 'record_writes': {'decisions': binding, 'tickets': binding}}
+
+
+def asked(tmp_path):
+    path = tmp_path / 'store.json'
+    return [row for row in json.loads(path.read_text()) if row['destination'].startswith('asks:')] \
+        if path.exists() else []
+
+
+def pass_with(tmp_path, provider, loop, rows, others=(), **kwargs):
+    return invoke(tmp_path, provider, items=[loop, *others], rows=rows,
+                  profile=kwargs.pop('profile', asking), **kwargs)
+
+
+def handed_loop(tmp_path):
+    return next(loop for loop in loops(tmp_path) if 'delivered_ask' in loop)
+
+
+def passes(result, tmp_path, code=0):
+    assert result.returncode == code, result.stdout + result.stderr
+    assert 'overdue' not in report(tmp_path)
+    assert 'retained item missing from handoff' not in str(report(tmp_path))
+
+
+@PROVIDERS
+@ROUTES
+def test_an_item_handed_to_the_user_is_never_overdue(tmp_path, monkeypatch, provider, route):
+    loop, row = handoff_route(tmp_path, monkeypatch, route)
+    seed(tmp_path, loop, record(10, -3))
+
+    passes(pass_with(tmp_path, provider, loop, [row]), tmp_path)
+    [entry] = report(tmp_path)['items']
+    assert entry['ask_status'] == 'filed'
+    receipt = entry['ask_receipt' if route == 'unattended' else 'receipt']
+    assert receipt['owner_agent'] == 'fixture-owner'
+    [written] = loops(tmp_path)
+    assert bare([written]) == [loop]
+    assert written['delivered_ask'] == receipt['destination']
+    assert len(asked(tmp_path)) == 1
+
+    # Any keep date, or no row at all, is accepted on the later passes.
+    for offset in (20, -1):
+        passes(pass_with(tmp_path, provider, loop, [keep(0, offset)]), tmp_path)
+    other = source('Other', type='progress')
+    passes(pass_with(tmp_path, provider, loop, [{**filed(1)}], others=[other]), tmp_path)
+    assert [item['text'] for item in report(tmp_path)['carried_without_row']] == [loop['context']]
+
+    # The same ask row again raises no second ask.
+    passes(pass_with(tmp_path, provider, loop, [row]), tmp_path)
+    assert handed_loop(tmp_path)['delivered_ask'] == receipt['destination']
+    assert len(asked(tmp_path)) == 1
+
+
+@PROVIDERS
+def test_an_item_handed_before_it_was_kept_is_outside_the_window(tmp_path, monkeypatch, provider):
+    loop, row = handoff_route(tmp_path, monkeypatch, 'knowledge-R3')
+    passes(pass_with(tmp_path, provider, loop, [row]), tmp_path)
+    assert 'keep_record' not in loops(tmp_path)[0]
+    for offset in (20, -1):
+        passes(pass_with(tmp_path, provider, loop, [keep(0, offset)]), tmp_path)
+        assert loops(tmp_path)[0]['keep_record']['due'] == day(offset)
+
+
+@PROVIDERS
+@pytest.mark.parametrize('kind', ['knowledge', 'lesson'])
+@pytest.mark.parametrize('problem', ['no-receipt', 'wrong-identity', 'wrong-owner', 'no-owner', 'failed',
+                                     'plain-pending'])
+def test_an_unacknowledged_delivery_records_nothing(tmp_path, provider, kind, problem):
+    loop = source('Unacknowledged native ask', type=kind, choices=['approve', 'defer'])
+    seed(tmp_path, loop, record(10, -3))
+    row = dict(index=0, rule='R3', status='pending', ask_delivery='requested')
+    if problem in ('no-receipt', 'wrong-identity'):
+        row.update(status='filed', destination='asks:claimed')
+        if problem == 'wrong-identity':
+            row['receipt'] = dict(destination='asks:claimed', owner_agent='fixture-owner',
+                                  identity=dict(session_id='other', produced_at=loop['produced_at'],
+                                                text=loop['context']))
+    if problem == 'plain-pending':
+        row.pop('ask_delivery')
+        row.update(ask_status='filed', reason='Waiting')
+
+    def profile(binding):
+        result = owned_ask_profile(binding)
+        if problem == 'no-owner':
+            result['ask'].pop('owner_agent')
+        if problem == 'wrong-owner':
+            script = tmp_path / 'store.py'
+            script.write_text(script.read_text().replace("r['item'].get('owner_agent')", "'unrelated'"))
+        return result
+
+    result = pass_with(tmp_path, provider, loop, [row], profile=profile,
+                       mode='failed' if problem == 'failed' else 'ok')
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert [item['text'] for item in report(tmp_path)['overdue']] == [loop['context']]
+    assert 'delivered_ask' not in loops(tmp_path)[0]
+
+
+@PROVIDERS
+def test_a_failed_redelivery_leaves_the_earlier_delivery(tmp_path, monkeypatch, provider):
+    loop, row = handoff_route(tmp_path, monkeypatch, 'knowledge-R3')
+    seed(tmp_path, loop, record(10, -3))
+    passes(pass_with(tmp_path, provider, loop, [row]), tmp_path)
+    earlier = loops(tmp_path)[0]['delivered_ask']
+    passes(pass_with(tmp_path, provider, loop, [row], mode='badlookup'), tmp_path, code=1)
+    assert report(tmp_path)['items'][0]['status'] == 'failed'
+    assert loops(tmp_path)[0]['delivered_ask'] == earlier
+
+
+@PROVIDERS
+def test_a_validated_filed_row_records_the_delivery(tmp_path, provider):
+    loop = source('Already asked', type='knowledge', choices=['approve', 'defer'])
+    seed(tmp_path, loop, record(10, -3))
+    receipt = {'owner_agent': 'fixture-owner', 'destination': 'asks:earlier',
+               'identity': {'session_id': loop['session_id'], 'produced_at': loop['produced_at'],
+                            'text': loop['context']}}
+    row = {'index': 0, 'rule': 'R3', 'status': 'filed', 'destination': 'asks:earlier', 'receipt': receipt}
+    passes(pass_with(tmp_path, provider, loop, [row]), tmp_path)
+    assert loops(tmp_path)[0]['delivered_ask'] == 'asks:earlier'
+
+
+@PROVIDERS
+def test_a_delivered_writer_question_is_not_overdue(tmp_path, provider):
+    loop = source('Approved fixture proposal', type='decision', entry='record', author='Fixture user',
+                  author_role='user', location='fixture conversation',
+                  decision_record={'title': 'Fixture decision', 'scope': {'area': 'unplaced'},
+                                   'text': 'Full proposal', 'options': [], 'why': 'Fixture reason'})
+    seed(tmp_path, loop, record(10, -3))
+
+    def profile(binding):
+        asks = store(tmp_path, 'ok', 'asks')
+        script = tmp_path / 'asks.py'
+        script.write_text(script.read_text().replace(
+            "data.append(receipt);", "receipt['owner_agent'] = r['item'].get('owner_agent'); data.append(receipt);"))
+        return {'name': 'fixture', 'record_writes': {'decisions': binding},
+                'ask': {'command': shlex.join(asks['command']), 'owner_agent': 'fixture-owner'}}
+
+    row = {'index': 0, 'rule': 'R7', 'status': 'pending', 'answer': 'approve',
+           'approval_source': 'Fixture user response'}
+    passes(pass_with(tmp_path, provider, loop, [row], profile=profile, mode='ask'), tmp_path, code=1)
+    [entry] = report(tmp_path)['items']
+    assert (entry['status'], entry['ask_status']) == ('pending', 'filed')
+    assert loops(tmp_path)[0]['delivered_ask'] == entry['ask_receipt']['destination']
+
+
+@PROVIDERS
+def test_a_handed_item_counts_toward_the_carry(tmp_path, config, monkeypatch, provider):
+    loop, row = handoff_route(tmp_path, monkeypatch, 'knowledge-R3')
+    seed(tmp_path, loop, record(10, -3))
+    config(carry_limit=1)
+    result = pass_with(tmp_path, provider, loop, [row, keep(1)], others=[source('Other', type='progress')])
+    passes(result, tmp_path, code=1)
+    assert 'carry size 2' in str(report(tmp_path)['errors'])
+
+
+@PROVIDERS
+@pytest.mark.parametrize('end', ['filed', 'dropped'])
+def test_a_settled_item_takes_its_delivered_ask_and_no_write_sees_it(tmp_path, monkeypatch, provider, end):
+    loop, row = handoff_route(tmp_path, monkeypatch, 'knowledge-R3')
+    passes(pass_with(tmp_path, provider, loop, [row]), tmp_path)
+    if end == 'filed':
+        settle = {'index': 0, 'rule': 'R2', 'status': 'pending', 'read_status': 'ok'}
+    else:
+        settle = {'index': 0, 'rule': 'R6', 'status': 'dropped', 'reason': 'No longer wanted'}
+
+    def profile(binding):
+        # The record write has its own store, so its lookup never finds the ask's receipt.
+        return {**owned_ask_profile(binding), 'record_writes': {'tickets': store(tmp_path, 'ok', 'tickets')}}
+
+    passes(pass_with(tmp_path, provider, loop, [settle], profile=profile), tmp_path)
+
+    assert loops(tmp_path) == [] and settled(tmp_path) == [loop['context']]
+    listed = session_command(tmp_path, provider, session_env(tmp_path, provider), 'scripts/lib/handoff.py',
+                             'carried-items', '--path', tmp_path / 'handoff.json', '--session-id', 'fixture')
+    assert json.loads(listed) == []
+    writes = requests(tmp_path, 'tickets')
+    assert [call['operation'] for call in writes] == (['lookup', 'write'] if end == 'filed' else [])
+    assert all(call['item'] == loop and 'delivered_ask' not in json.dumps(call) for call in writes)
+
+
+@PROVIDERS
+def test_the_delivered_ask_survives_every_later_write_and_pickup(tmp_path, monkeypatch, provider):
+    loop, row = handoff_route(tmp_path, monkeypatch, 'knowledge-R3')
+    passes(pass_with(tmp_path, provider, loop, [row]), tmp_path)
+    destination = loops(tmp_path)[0]['delivered_ask']
+    env = session_env(tmp_path, provider)
+
+    def command(*args, payload=None, session='fixture'):
+        return session_command(tmp_path, provider, env, *args, payload=payload, session=session)
+
+    def listed(path='handoff.json', session='fixture'):
+        [entry] = json.loads(command('scripts/lib/handoff.py', 'carried-items', '--path', tmp_path / path,
+                                     '--session-id', session, session=session))
+        assert entry['item']['delivered_ask'] == destination
+
+    assert invoke(tmp_path, provider, durable=False, items=[]).returncode == 0
+    listed()
+    transcript = codex_transcript(tmp_path)
+    command('scripts/lib/handoff.py', 'pre-compact',
+            payload={'session_id': 'fixture', 'cwd': str(tmp_path), 'transcript_path': str(transcript)})
+    listed()
+    (tmp_path / 'handoff.json').unlink()
+    command('scripts/lib/handoff.py', 'guard-decide', payload={'session_id': 'fixture', 'cwd': str(tmp_path)})
+    assert json.loads((tmp_path / 'handoff.json').read_text())['skeleton'] is True
+    listed()
+    assert invoke(tmp_path, provider, durable=False, items=[loop]).returncode == 0
+    listed()
+
+    env.pop('HANDOFF_PATH')
+    env['HANDOFF_STATE_DIR'] = str(tmp_path / 'state')
+    command('skills/pickup/scripts/pickup.py', '--handoff', tmp_path / 'handoff.json', session='next')
+    env['HANDOFF_PATH'] = str(tmp_path / 'next.json')
+    other = source('Filed by the successor', type='progress', session_id='next')
+    payload = {'resume': {'headline': 'Next', 'next_action': 'Continue', 'session_summary': 'Resumed the work.',
+                          'open_loops': []}, 'session_items': [other]}
+    command('scripts/lib/handoff.py', 'checkpoint', '--cwd', tmp_path, '--session-id', 'next',
+            payload=payload, session='next')
+    listed_items = json.loads(command('scripts/lib/handoff.py', 'carried-items', '--path', tmp_path / 'next.json',
+                                      '--session-id', 'next', session='next'))
+    assert [entry['item'].get('delivered_ask') for entry in listed_items
+            if entry['item']['context'] == loop['context']] == [destination]
+
+    ledger = tmp_path / 'ledger/session-touched-paths.next.jsonl'
+    with ledger.open('a') as handle:
+        handle.write(json.dumps({'kind': 'session_item', 'identity': [loop[field] for field in
+            ('session_id', 'produced_at', 'type', 'context')],
+            'items': [{**loop, 'keep_record': record(10, -3)}]}) + '\n')
+    carried = [entry['item']['context'] for entry in listed_items]
+    (tmp_path / 'rows.json').write_text(json.dumps([filed(carried.index(other['context']))]))
+    command('scripts/lib/handoff.py', 'checkpoint', '--cwd', tmp_path, '--session-id', 'next', '--durable',
+            '--user-profile', tmp_path / 'profile.json', '--filing', tmp_path / 'rows.json',
+            '--report', tmp_path / 'report.json',
+            payload={**payload, 'decision_capture': {'found': 0, 'reason': 'Fixture'}}, session='next')
+    assert 'overdue' not in report(tmp_path) and report(tmp_path)['filed'][0]['receipt']
+    assert [item['text'] for item in report(tmp_path)['carried_without_row']] == [loop['context']]
+    listed('next.json', 'next')
+
+
+def test_copies_differing_only_in_the_delivered_ask_are_one_catch_up_item(tmp_path):
+    [loop] = sources(1)
+    store_path = tmp_path / 'handoffs'
+    store_path.mkdir()
+    for name, copy in [('fixture', {**loop, 'delivered_ask': 'asks:0'}), ('next', loop)]:
+        (store_path / f'{name}.json').write_text(json.dumps({'written_at': stamp(1),
+            'subject': {'session_id': name}, 'resume': {'open_loops': [copy]}}))
+    items, _, _, errors, loop_errors, _ = filing_catchup.inventory(store_path, stamp(-1), {})
+    assert (errors, loop_errors) == ([], [])
+    [row] = items.values()
+    assert 'delivered_ask' not in row['item']
