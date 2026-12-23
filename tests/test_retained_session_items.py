@@ -715,3 +715,187 @@ def test_receipt_validation_and_artifact_rules_take_no_detail(tmp_path, tool):
     data = checkpoint(tmp_path, 'A', tool, resume={'open_loops': [artifact]})
     assert data['resume']['open_loops'] == [artifact]
     assert store(tmp_path) == []
+
+
+# An open status wins over a terminal disposition.
+
+WRITTEN_WORDS = [value for word in TERMINAL for value in (word, f'{word}: ask 42')]
+
+
+def checkpoint_text(tmp_path, session, tool, items=(), trigger='checkpoint', **extra):
+    result = command(tmp_path, session, 'scripts/lib/handoff.py', 'checkpoint', '--cwd', tmp_path,
+                     '--session-id', session, '--trigger', trigger, tool=tool,
+                     payload=continuation(session_items=list(items), **extra))
+    assert result.returncode == 0, result.stderr + result.stdout
+    return result.stdout
+
+
+def pickup_report(tmp_path, successor, source, tool):
+    result = command(tmp_path, successor, 'skills/pickup/scripts/pickup.py', '--handoff',
+                     tmp_path / f'{source}.json', tool=tool)
+    assert result.returncode == 0, result.stderr + result.stdout
+    report = json.loads(result.stdout)
+    assert 'error' not in report, report
+    return report
+
+
+def open_loops(tmp_path, session):
+    return handoff(tmp_path, session)['resume']['open_loops']
+
+
+def assert_stays_carried(tmp_path, tool, items, triggers=('checkpoint',)):
+    """Supplied once, then carried unchanged by later writes and a pickup, with nothing closed."""
+    assert 'Closed' not in checkpoint_text(tmp_path, 'A', tool, items)
+    assert open_loops(tmp_path, 'A') == items
+    for trigger in triggers:
+        assert 'Closed' not in checkpoint_text(tmp_path, 'A', tool, trigger=trigger)
+        assert open_loops(tmp_path, 'A') == items
+    assert not pickup_report(tmp_path, 'B', 'A', tool).get('terminal_closed')
+    assert 'Closed' not in checkpoint_text(tmp_path, 'B', tool)
+    assert open_loops(tmp_path, 'B') == items
+    assert store(tmp_path) == []
+
+
+def wait_item(anchor, disposition):
+    return lesson(type='open_loop', context='Waiting for approval.', status='waiting',
+                  disposition=disposition, anchor={anchor: f'{anchor}:42'})
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+@pytest.mark.parametrize('anchor', ['ask', 'thread'])
+@pytest.mark.parametrize('disposition', ['filed', 'filed: ask 42'])
+def test_a_wait_with_a_terminal_disposition_stays_until_it_is_answered(tmp_path, tool, anchor, disposition):
+    wait = wait_item(anchor, disposition)
+    assert_stays_carried(tmp_path, tool, [wait])
+    answer = {'kind': 'waiting_status', 'rows': [{'reference': f'{anchor}:42', 'title': 'Approval',
+              'state': 'answered', 'link': 'https://example.org/asks/42'}]}
+    assert 'Closed' not in checkpoint_text(tmp_path, 'A', tool, waiting_status=answer)
+    assert open_loops(tmp_path, 'A') == []
+    checkpoint_text(tmp_path, 'A', tool, waiting_status=answer)
+    row, = store(tmp_path)
+    assert (row['identity']['text'], row['disposition']) == (wait['context'], 'dropped')
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+@pytest.mark.parametrize('status', ['open', 'pending', 'in progress'])
+def test_an_open_status_keeps_an_item_with_a_terminal_disposition(tmp_path, tool, status):
+    items = [lesson(context=f'Lesson {n}.', status=status, disposition=value)
+             for n, value in enumerate(WRITTEN_WORDS)]
+    assert_stays_carried(tmp_path, tool, items, triggers=('checkpoint', 'wrap'))
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+@pytest.mark.parametrize('status', [{'status': 'done'}, {}], ids=['done', 'removed'])
+def test_a_carried_item_closes_once_its_status_is_terminal_or_removed(tmp_path, tool, status):
+    carried = lesson(disposition='filed: ask 42', status='open')
+    checkpoint_text(tmp_path, 'A', tool, [carried])
+    checkpoint_text(tmp_path, 'A', tool)
+    assert open_loops(tmp_path, 'A') == [carried]
+    assert 'Closed 1 carried item' in checkpoint_text(tmp_path, 'A', tool,
+                                                      [lesson(disposition='filed: ask 42', **status)])
+    assert 'Closed' not in checkpoint_text(tmp_path, 'A', tool)
+    assert open_loops(tmp_path, 'A') == []
+    pickup_report(tmp_path, 'B', 'A', tool)
+    checkpoint_text(tmp_path, 'B', tool)
+    assert open_loops(tmp_path, 'B') == []
+    row, = store(tmp_path)
+    assert row['disposition'] == 'filed'
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_a_ledger_only_copy_with_an_open_status_stays_carried(tmp_path, tool):
+    held = lesson(disposition='applied: committed abc123', status='open')
+    retain_row(tmp_path, 'A', held)
+    assert 'Closed' not in checkpoint_text(tmp_path, 'A', tool)
+    assert open_loops(tmp_path, 'A') == [held]
+    listed = command(tmp_path, 'A', 'scripts/lib/handoff.py', 'carried-items', '--path',
+                     tmp_path / 'A.json', '--session-id', 'A', tool=tool)
+    assert [row['item'] for row in json.loads(listed.stdout)] == [held]
+    assert not pickup_report(tmp_path, 'B', 'A', tool).get('terminal_closed')
+    checkpoint_text(tmp_path, 'B', tool)
+    assert open_loops(tmp_path, 'B') == [held]
+    assert store(tmp_path) == []
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_a_spilled_copy_with_an_open_status_stays_listed(tmp_path, tool):
+    (tmp_path / 'config.json').write_text(json.dumps({'carry_limit': 1, 'carry_limit_mode': 'spill'}))
+    items = [lesson(context=f'Lesson {n}.', produced_at=f'2026-11-05T12:00:0{n}Z',
+                    disposition='applied: committed abc123', status='open') for n in range(3)]
+    checkpoint_text(tmp_path, 'A', tool, items)
+    listed = command(tmp_path, 'A', 'scripts/lib/handoff.py', 'carried-items', '--path',
+                     tmp_path / 'A.json', '--session-id', 'A', tool=tool)
+    rows = json.loads(listed.stdout)
+    assert sorted(row['item']['context'] for row in rows) == [item['context'] for item in items]
+    assert sum(row['spilled'] for row in rows) == 2
+    assert store(tmp_path) == []
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+@pytest.mark.parametrize('status', [{}, {'status': None}, {'status': '  '}], ids=['missing', 'null', 'blank'])
+def test_an_absent_status_leaves_a_terminal_disposition_settling(tmp_path, tool, status):
+    assert 'Closed 1 carried item' in checkpoint_text(tmp_path, 'A', tool,
+                                                      [lesson(disposition='filed', **status)])
+    assert open_loops(tmp_path, 'A') == []
+    row, = store(tmp_path)
+    assert row['disposition'] == 'filed'
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_a_status_that_is_not_text_is_open(tmp_path, tool):
+    assert_stays_carried(tmp_path, tool, [lesson(disposition='filed', status=1)])
+
+
+def assert_settles(tmp_path, tool, where, item):
+    """The item closes with one receipt at a checkpoint or a pickup and never comes back."""
+    if where == 'checkpoint':
+        assert 'Closed 1 carried item' in checkpoint_text(tmp_path, 'A', tool, [item])
+        assert open_loops(tmp_path, 'A') == []
+        source = 'A'
+    else:
+        checkpoint_text(tmp_path, 'A', tool)
+        data = handoff(tmp_path, 'A')
+        data['resume']['open_loops'].append(item)
+        (tmp_path / 'A.json').write_text(json.dumps(data))
+        assert pickup_report(tmp_path, 'B', 'A', tool)['terminal_closed'] == 1
+        source = 'B'
+    checkpoint_text(tmp_path, source, tool)
+    assert open_loops(tmp_path, source) == []
+    pickup_report(tmp_path, 'C', source, tool)
+    checkpoint_text(tmp_path, 'C', tool)
+    assert open_loops(tmp_path, 'C') == []
+    row, = store(tmp_path)
+    return row
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+@pytest.mark.parametrize('where', ['checkpoint', 'pickup'])
+@pytest.mark.parametrize('disposition,status', [('filed', 'done'), ('filed: ask 42', 'done'),
+                                                ('applied', 'done: all nodes')])
+def test_two_terminal_fields_record_the_disposition(tmp_path, tool, where, disposition, status):
+    row = assert_settles(tmp_path, tool, where, lesson(disposition=disposition, status=status))
+    assert row['disposition'] == disposition.partition(':')[0]
+    assert row['reason'] == f"carried with disposition '{disposition}'; no filing step in this session settled it"
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+@pytest.mark.parametrize('where', ['checkpoint', 'pickup'])
+@pytest.mark.parametrize('disposition,status', [
+    ('route through improve-harness', 'completed'), ('route through improve-harness', 'completed: all nodes'),
+    ('route through improve-harness', 'closed'), ('route through improve-harness', 'closed: ask 42'),
+    ('applied: 2 of 3; third pending', 'done')])
+def test_a_terminal_status_settles_and_records_done(tmp_path, tool, where, disposition, status):
+    row = assert_settles(tmp_path, tool, where, lesson(disposition=disposition, status=status))
+    assert row['disposition'] == 'done'
+    assert row['reason'] == f"carried with status '{status}'; no filing step in this session settled it"
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+@pytest.mark.parametrize('word', ['completed', 'closed'])
+def test_completed_and_closed_are_status_words_only(tmp_path, tool, word):
+    items = [lesson(context='Disposition only.', disposition=word),
+             lesson(context='Open detail.', status=f'{word}: not yet on mini')]
+    assert_stays_carried(tmp_path, tool, items)
+    code, summary = settle_identity(tmp_path, [receipt(lesson(), disposition=word)], tool)
+    assert code == 1 and summary['written'] == 0
+    assert 'disposition must be one of' in summary['invalid'][0]['error']

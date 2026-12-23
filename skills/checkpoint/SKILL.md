@@ -62,7 +62,8 @@ so a new row never restarts the seven days. After filing, the pass exits 1, with
 handoff written and nothing lost, when:
 
 - a carried item's due date is before today (UTC), with or without a row; the report
-  lists it under `overdue`, and only filing or dropping it clears one past its seven days;
+  lists it under `overdue`, and `errors` and stderr name the count and each item (the same
+  in Claude Code and Codex); only filing, dropping or a delivered ask clears one past its seven days;
 - the carry size (written plus spilled items) is over the carry limit;
 - the carry limit or its mode cannot be read.
 

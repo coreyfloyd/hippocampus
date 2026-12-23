@@ -195,9 +195,23 @@ def test_due_stays_inside_seven_days_of_the_first_keep(tmp_path, provider, days_
     assert kept['first_kept'] == (earlier['first_kept'] if earlier else report(tmp_path)['started_at'])
 
 
+def overdue_entry(tmp_path, result, *named):
+    """The one overdue error, printed on stderr, with a line for each (text, date) and their count."""
+    [entry] = [error for error in report(tmp_path)['errors'] if 'overdue' in error]
+    assert result.returncode == 1 and entry in result.stderr, result.stderr
+    rest = entry
+    for text, date in named:
+        [line] = [line for line in entry.splitlines() if text in line]
+        assert date in line
+        rest = rest.replace(text, '').replace(date, '')
+    assert str(len(report(tmp_path)['overdue'])) in rest and len(report(tmp_path)['overdue']) == len(named)
+    return entry
+
+
 @PROVIDERS
 def test_an_overdue_keep_fails_and_stays_carried(tmp_path, provider):
-    assert invoke(tmp_path, provider, items=sources(1), rows=[keep(0, -1)]).returncode == 1
+    result = invoke(tmp_path, provider, items=sources(1), rows=[keep(0, -1)])
+    overdue_entry(tmp_path, result, ('Item 0', day(-1)))
     [overdue] = report(tmp_path)['overdue']
     assert overdue['due'] == day(-1) and overdue['text'] == 'Item 0'
     assert overdue['first_kept'] == report(tmp_path)['started_at']
@@ -206,10 +220,46 @@ def test_an_overdue_keep_fails_and_stays_carried(tmp_path, provider):
 
 
 @PROVIDERS
+def test_every_overdue_item_is_named(tmp_path, provider):
+    result = invoke(tmp_path, provider, items=sources(2), rows=[keep(0, -1), keep(1, -1)])
+    overdue_entry(tmp_path, result, ('Item 0', day(-1)), ('Item 1', day(-1)))
+
+
+@PROVIDERS
+def test_a_long_overdue_item_takes_one_shortened_line(tmp_path, provider):
+    long = source('first words ' + 'a' * 288 + '\nsecond line ' + 'b' * 288, choices=['approve', 'decline'])
+    result = invoke(tmp_path, provider, items=[long], rows=[keep(0, -1)])
+    entry = overdue_entry(tmp_path, result, ('first words', day(-1)))
+    assert 'second line' not in result.stderr and len(entry.splitlines()) == 2
+
+
+@PROVIDERS
+def test_an_overdue_item_is_named_beside_the_carry_size(tmp_path, config, provider):
+    config(carry_limit=1)
+    result = invoke(tmp_path, provider, items=sources(2), rows=[keep(0), keep(1, -1)])
+    overdue_entry(tmp_path, result, ('Item 1', day(-1)))
+    assert 'carry size 2' in result.stderr and 'carry size 2' in str(report(tmp_path)['errors'])
+
+
+@PROVIDERS
+def test_the_published_report_says_why_an_overdue_pass_failed(tmp_path, provider):
+    script = tmp_path / 'scheduled.py'
+    script.write_text("import json,sys; from pathlib import Path; "
+                      "Path(__file__).with_suffix('.json').write_text(sys.stdin.read()); "
+                      "print(json.dumps({'status':'saved','receipt':{'destination':'Scheduled:fixture'}}))")
+    result = invoke(tmp_path, provider, items=sources(1), rows=[keep(0, -1)],
+                    extra=['--scheduled-report', f'{sys.executable} {script}'])
+    assert result.returncode == 1, result.stdout + result.stderr
+    published = json.loads(script.with_suffix('.json').read_text())['report']
+    assert 'overdue' in str(published['errors']) and len(published['overdue']) == 1
+
+
+@PROVIDERS
 def test_a_record_past_due_fails_without_a_row(tmp_path, provider):
     carried = sources(2)
     seed(tmp_path, carried[1], record(2, -1))
-    assert invoke(tmp_path, provider, items=carried, rows=[filed(0)]).returncode == 1
+    result = invoke(tmp_path, provider, items=carried, rows=[filed(0)])
+    assert 'Item 0' not in overdue_entry(tmp_path, result, ('Item 1', day(-1))) + result.stderr
     assert [row['text'] for row in report(tmp_path)['overdue']] == ['Item 1']
     assert 'carried_without_row' not in report(tmp_path)
     assert report(tmp_path)['filed'][0]['receipt']
@@ -219,7 +269,7 @@ def test_a_record_past_due_fails_without_a_row(tmp_path, provider):
 @PROVIDERS
 def test_a_due_date_of_today_is_on_time(tmp_path, provider):
     result = invoke(tmp_path, provider, items=sources(1), rows=[keep(0, 0)])
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode == 0 and result.stderr == '', result.stdout + result.stderr
     assert 'overdue' not in report(tmp_path)
 
 
@@ -251,15 +301,38 @@ def test_a_wait_on_another_person_is_outside_the_window(tmp_path, config, provid
     result = invoke(tmp_path, provider, items=[wait], rows=[keep(0, 20)])
     assert result.returncode == 0, result.stdout + result.stderr
     config(carry_limit=1)
-    assert invoke(tmp_path, provider, items=[wait, source('Other')], rows=[keep(0, -1), keep(1)]).returncode == 1
+    result = invoke(tmp_path, provider, items=[wait, source('Other')], rows=[keep(0, -1), keep(1)])
+    assert result.returncode == 1
     assert 'overdue' not in report(tmp_path) and 'carry size 2' in str(report(tmp_path)['errors'])
+    assert 'overdue' not in result.stderr + str(report(tmp_path)['errors'])
+
+
+@PROVIDERS
+def test_a_wait_with_a_terminal_disposition_is_kept_like_any_wait(tmp_path, provider):
+    wait = source('Wait', status='waiting', disposition='filed: ask 42', anchor={'ask': 'ask:17'})
+    result = invoke(tmp_path, provider, items=[wait], rows=[keep(0, 20)])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 'overdue' not in report(tmp_path)
+    assert bare(loops(tmp_path)) == [wait] and settled(tmp_path) == []
+
+
+@PROVIDERS
+def test_a_wait_with_a_terminal_disposition_is_never_overdue(tmp_path, provider):
+    carried = [source('Wait', status='waiting', disposition='filed', anchor={'ask': 'ask:17'}), source('Other')]
+    seed(tmp_path, carried[0], record(2, -1))
+    invoke(tmp_path, provider, items=carried, rows=[filed(1)])
+    assert 'overdue' not in report(tmp_path)
+    assert bare(loops(tmp_path)) == carried[:1] and settled(tmp_path) == ['Other']
 
 
 @PROVIDERS
 def test_an_ended_wait_does_not_keep_its_later_due_date(tmp_path, provider):
     carried = sources(2)
-    seed(tmp_path, carried[1], record(30, 20))
-    assert invoke(tmp_path, provider, items=carried, rows=[filed(0)]).returncode == 1
+    kept = record(30, 20)
+    seed(tmp_path, carried[1], kept)
+    result = invoke(tmp_path, provider, items=carried, rows=[filed(0)])
+    overdue_entry(tmp_path, result, ('Item 1', kept['first_kept'][:10]))
+    assert day(20) not in result.stderr + str(report(tmp_path)['errors'])
     [overdue] = report(tmp_path)['overdue']
     assert (overdue['text'], overdue['due']) == ('Item 1', day(20))
 

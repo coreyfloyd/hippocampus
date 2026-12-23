@@ -1518,15 +1518,18 @@ def test_an_untyped_loop_without_a_valid_receipt_identity_is_never_skipped_as_se
 
 
 
+@pytest.mark.parametrize('provider', ['claude', 'codex'])
 @pytest.mark.parametrize('recorded', [False, True])
-def test_a_decision_the_handoff_claims_was_filed_needs_a_decisions_record_hit(sandbox, recorded):
+def test_a_decision_the_handoff_claims_was_filed_needs_a_decisions_record_hit(sandbox, recorded, provider):
+    sandbox[3]['HIPPOCAMPUS_HARNESS'] = provider
     sys.path.insert(0, str(ROOT / 'tests'))
     from test_record_writes import store
     loop = {'type': 'decision', 'context': 'Drop the search directory', 'session_id': 'source',
             'produced_at': '2026-12-12T16:42:00+00:00', 'disposition': 'Already filed as a decision record',
             'entry': 'record', 'author': 'Fixture user', 'author_role': 'user', 'location': 'fixture thread',
             'decision_record': {'title': 'Drop the search directory', 'scope': {'area': 'fixture'},
-                                'text': 'Drop it', 'options': [], 'why': 'Fixture reason'}}
+                                'text': 'Drop it', 'options': [], 'why': 'Fixture reason'},
+            'keep_record': {'first_kept': '2026-12-13T00:00:00Z', 'due': '2026-12-19', 'reason': 'private reason'}}
     source(sandbox, loops=[loop])
     records = store(sandbox[0], name='decision-store')
     key = {'session_id': 'source', 'produced_at': loop['produced_at'], 'text': loop['context']}
@@ -1553,3 +1556,4 @@ def test_a_decision_the_handoff_claims_was_filed_needs_a_decisions_record_hit(sa
         assert section['asks_raised'] == [row]
     requests = [json.loads(line) for line in (sandbox[0] / 'decision-store.requests.jsonl').read_text().splitlines()]
     assert [r['operation'] for r in requests] == ['lookup']
+    assert 'keep_record' not in json.dumps(requests)
