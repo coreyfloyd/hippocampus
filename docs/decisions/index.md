@@ -31,3 +31,4 @@ Generated from the decision records in this folder by the decisions record write
 | [0026](0026-review-the-signed-in-browser-route-once.md) | Review the signed-in browser route once | 2026-12-22 | active |
 | [0027](0027-recheck-the-revised-signed-in-browser-specification-once.md) | Recheck the revised signed-in browser specification once | 2026-12-22 | active |
 | [0030](0030-settle-linked-handoff-items-on-ask-answers.md) | Settle linked handoff items on ask answers | 2026-12-21 | active |
+| [0031](0031-advance-ready-work-using-claude-during-the-outage.md) | Advance ready work using Claude during the outage | 2026-12-22 | active |
