@@ -617,7 +617,7 @@ STILL_OPEN = [
         'no tests', 'never ran', 'none of it', 'nothing landed', 'neither node', 'cannot push', 'can\u2019t push',
         'waiting on CI', 'one remains', 'TODO docs', 'docs to do', 'held until Friday', 'unless CI fails',
         'partially', 'incomplete', 'unfinished', 'all except the docs', 'still open', 'yet to merge', 'needs review',
-        'blocked on access', 'push failed')),
+        'blocked on access', 'push failed', 'not_verified', 'pending_review', 'ci_failed', 'to_do')),
 ]
 
 

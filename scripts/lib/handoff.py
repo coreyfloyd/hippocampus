@@ -1214,11 +1214,12 @@ def settled_identities(path: str | None = None) -> set[tuple[str, ...]]:
 
 
 # Detail after a terminal word that denies completion or names open work keeps the item carried.
+# Only letters and digits join a word, so the parts of a snake_case name (pending_review) count.
 OPEN_WORK = re.compile(
-    r"\b(?:not|no|never|none|nothing|neither|nor|cannot|\w+n['’]t|pending|await(?:s|ed|ing)?"
-    r"|wait(?:s|ed|ing)?|remain(?:s|ed|ing|der)?|todos?|to[\s-]+do|until|unless|partial(?:ly)?"
+    r"(?<![^\W_])(?:not|no|never|none|nothing|neither|nor|cannot|\w+n['’]t|pending|await(?:s|ed|ing)?"
+    r"|wait(?:s|ed|ing)?|remain(?:s|ed|ing|der)?|todos?|to[\s_-]+do|until|unless|partial(?:ly)?"
     r"|incomplete|unfinished|except(?:s|ed|ing|ions?)?|still|yet|need(?:s|ed|ing)?"
-    r"|block(?:s|ed|ing|ers?)?|fail(?:s|ed|ing|ures?)?)\b", re.IGNORECASE)
+    r"|block(?:s|ed|ing|ers?)?|fail(?:s|ed|ing|ures?)?)(?![^\W_])", re.IGNORECASE)
 
 
 def terminal_disposition(item: Any) -> tuple[str, str, str] | None:

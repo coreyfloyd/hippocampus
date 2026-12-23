@@ -425,9 +425,9 @@ The item stays carried when the detail is empty or holds a negation or open-work
 `not`, `no`, `never`, `none`, `nothing`, `neither`, `nor`, `cannot`, a contraction ending
 in `n't`, `pending`, `await`, `wait`, `remain`, `todo`, `to do`, `until`, `unless`,
 `partial`, `incomplete`, `unfinished`, `except`, `still`, `yet`, `need`, `blocked` or
-`failed`, or an inflected form of one. The words alone do not catch all open work (`applied:
-2 of 3 nodes` closes), so the receipt's `reason` keeps the full original value while its
-`disposition` is the bare word. Any other separator leaves the item carried (`recorded on
+`failed`, or an inflected form of one; an underscore separates words (`pending_review`). The
+words alone do not catch all open work (`applied: 2 of 3 nodes` closes), so the receipt's
+`reason` keeps the full original value while its `disposition` is the bare word. Any other separator leaves the item carried (`recorded on
 ticket`, `done when CI passes`). A retained ledger copy, spilled or not, closes with its
 receipt even when the write does not supply it, unless a copy of the same identity is
 still open.
