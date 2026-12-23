@@ -1726,7 +1726,7 @@ def hidden_copies(data: Mapping[str, Any], session_id: str, listed: Sequence[Any
     A copy the session ledger itself marks settled is not one: the ledger is finished with it.
     """
     ledger_copies, settled = _session_item_rows(session_id)
-    written = [with_keep_record(loop, ledger_copies) for loop in data.get("resume", {}).get("open_loops", [])]
+    written = [with_carry_marks(loop, ledger_copies) for loop in data.get("resume", {}).get("open_loops", [])]
     ledger = [item for identity, copies in ledger_copies.items() if identity not in settled for item in copies]
     return _distinct([item for item in [*written, *ledger] if item not in listed])
 
