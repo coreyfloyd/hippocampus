@@ -542,7 +542,8 @@ not the payload's own wrap `filing` report kept it (a row neither filed nor drop
 values that count are those of the supplied open loops and session items, never the
 filing row's copy. A kept row overrides only an earlier receipt, since that filing is this
 write's judgment, and not when the write supplies a terminal copy of the identity and no
-open one. For a kept row whose identity has a receipt and no carried copy, `wrap-check`
+open one. A kept row likewise overrides a `settled_items` receipt when an open copy of the
+identity is supplied beside it. For a kept row whose identity has a receipt and no carried copy, `wrap-check`
 and `report` warn `<text>: settled as <word>; not carried` instead of reporting the item
 missing or kept; a failed, uncertain or read-failed row still fails the wrap.
 These past-tense values state a fact: on a carried item they mean it is settled and close

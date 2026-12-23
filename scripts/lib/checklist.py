@@ -1004,6 +1004,8 @@ def saved_state(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
         elif binding == "ask" and (status == "filed" or row.get("ask_status") == "filed"):
             if not isinstance(row.get("destination"), str) or not row["destination"].strip():
                 not_saved.append(f"{label}: pending with no ask receipt")
+        elif index in settled and status in ("pending", "unbound"):
+            pass  # A closed item is owed no write.
         elif status == "pending" and row.get("ask_source") == "writer":
             keeping.append(f"{label}: {WRITER_ASK_REASON}")
         elif status in ("failed", "uncertain", "read failed", "pending"):

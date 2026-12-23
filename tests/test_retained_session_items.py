@@ -911,7 +911,9 @@ SETTLING = [({'disposition': 'applied'}, 'applied'),
 KEPT_ROWS = {'pending': {'status': 'pending', 'reason': 'Keep it for now.'},
              'declined': {'status': 'declined', 'rule': 'R4', 'binding': 'lessons', 'reason': 'Not now.'},
              'failed': {'status': 'failed', 'rule': 'R4', 'binding': 'lessons', 'error': 'Not ready.'},
-             'uncertain': {'status': 'uncertain', 'rule': 'R4', 'binding': 'lessons', 'error': 'No answer.'}}
+             'uncertain': {'status': 'uncertain', 'rule': 'R4', 'binding': 'lessons', 'error': 'No answer.'},
+             'native-pending': {'status': 'pending', 'rule': 'R4', 'binding': 'lessons', 'reason': 'Unanswered.'},
+             'unbound': {'status': 'unbound', 'rule': 'R3', 'binding': 'ask'}}
 
 
 def kept_rows(*pairs):
@@ -994,9 +996,26 @@ def test_an_open_copy_in_the_same_wrap_keeps_a_kept_item_open(tmp_path, tool, se
     assert len(store(tmp_path)) == settled
 
 
+@pytest.mark.parametrize('tool', TOOLS)
+def test_settling_one_copy_never_drops_an_open_copy_the_filing_kept(tmp_path, tool):
+    first, second = lesson(choices=['approve']), lesson(choices=['approve', 'defer'])
+    checkpoint(tmp_path, 'A', tool, items=[first, second])
+    receipts = tmp_path / 'saved.json'
+    receipts.write_text(json.dumps({'lessons': [0]}))
+    result = command(tmp_path, 'A', 'scripts/lib/checklist.py', 'settle', '--handoff', tmp_path / 'A.json',
+                     '--receipts', receipts, tool=tool)
+    assert result.returncode == 0, result.stderr
+    settled = json.loads(result.stdout)
+    [open_copy] = settled['resume']['open_loops']
+    wrap_write(tmp_path, tool, [open_copy], [(open_copy, 'declined')], settled_items=settled['settled_items'])
+    assert lessons(handoff(tmp_path, 'A')) == [open_copy]
+
+
 def wrap_check(tmp_path, tool):
+    profile = tmp_path / 'profile.json'
+    profile.write_text(json.dumps({'name': 'fixture', 'ask': {'command': 'fixture'}}))
     return command(tmp_path, 'A', 'scripts/lib/checklist.py', 'wrap-check', '--written-handoff',
-                   tmp_path / 'A.json', tool=tool)
+                   tmp_path / 'A.json', '--user-profile', profile, tool=tool)
 
 
 @pytest.mark.parametrize('tool', TOOLS)
@@ -1015,7 +1034,7 @@ def test_the_wrap_check_names_a_settled_kept_item_and_still_fails_a_write_error(
 
 
 @pytest.mark.parametrize('tool', TOOLS)
-@pytest.mark.parametrize('status', ['pending', 'declined'])
+@pytest.mark.parametrize('status', ['pending', 'declined', 'native-pending'])
 def test_the_report_names_a_settled_kept_item_and_does_not_list_it_as_kept(tmp_path, tool, status):
     item, other = lesson(disposition=DETAILED), lesson(context='Another lesson.')
     wrap_write(tmp_path, tool, [item, other], [(item, status), (other, 'pending')])
