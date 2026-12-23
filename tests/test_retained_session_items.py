@@ -1,4 +1,5 @@
 """Session items saved at one checkpoint survive later writes until the wrap settles them."""
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -899,3 +900,182 @@ def test_completed_and_closed_are_status_words_only(tmp_path, tool, word):
     code, summary = settle_identity(tmp_path, [receipt(lesson(), disposition=word)], tool)
     assert code == 1 and summary['written'] == 0
     assert 'disposition must be one of' in summary['invalid'][0]['error']
+
+
+# A wrap whose filing report kept an item that the item's own values settle.
+
+PLAN_COPY = 'route through improve-harness'
+SETTLING = [({'disposition': 'applied'}, 'applied'),
+            ({'disposition': 'applied: edited rules.md'}, 'applied'),
+            ({'status': 'done'}, 'done')]
+KEPT_ROWS = {'pending': {'status': 'pending', 'reason': 'Keep it for now.'},
+             'declined': {'status': 'declined', 'rule': 'R4', 'binding': 'lessons', 'reason': 'Not now.'},
+             'failed': {'status': 'failed', 'rule': 'R4', 'binding': 'lessons', 'error': 'Not ready.'},
+             'uncertain': {'status': 'uncertain', 'rule': 'R4', 'binding': 'lessons', 'error': 'No answer.'}}
+
+
+def kept_rows(*pairs):
+    return {'items': [dict(KEPT_ROWS[status], index=index, item=item)
+                      for index, (item, status) in enumerate(pairs)]}
+
+
+def wrap_write(tmp_path, tool, loops, rows, next_action='Continue', **payload):
+    resume = {'headline': 'Work', 'next_action': next_action, 'open_loops': loops, 'session_summary': 'Worked in A.'}
+    result = command(tmp_path, 'A', 'scripts/lib/handoff.py', 'checkpoint', '--cwd', tmp_path, '--session-id', 'A',
+                     '--trigger', 'wrap', tool=tool,
+                     payload=continuation(resume=resume, filing=kept_rows(*rows), **payload))
+    assert result.returncode == 0, result.stderr + result.stdout
+    return result.stdout
+
+
+def listed(tmp_path, tool):
+    result = command(tmp_path, 'A', 'scripts/lib/handoff.py', 'carried-items', '--path', tmp_path / 'A.json',
+                     '--session-id', 'A', tool=tool)
+    assert result.returncode == 0, result.stderr
+    return [row['item'] for row in json.loads(result.stdout)]
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+@pytest.mark.parametrize('status', ['pending', 'declined', 'failed'])
+@pytest.mark.parametrize('values,word', SETTLING, ids=['applied', 'detailed', 'status-done'])
+@pytest.mark.parametrize('prior', [True, False], ids=['prior-copy', 'no-prior'])
+def test_a_kept_row_never_keeps_an_item_its_own_values_settle(tmp_path, tool, status, values, word, prior):
+    if prior:
+        checkpoint(tmp_path, 'A', tool, items=[lesson()])
+    item = lesson(**values)
+    assert 'Closed 1 carried item' in wrap_write(tmp_path, tool, [item], [(item, status)])
+    assert lessons(handoff(tmp_path, 'A')) == [] and listed(tmp_path, tool) == []
+    row, = store(tmp_path)
+    assert row['disposition'] == word
+    assert f"'{values.get('status') or values['disposition']}'" in row['reason']
+    # Later writes and a successor treat it as any settled identity.
+    assert lessons(checkpoint(tmp_path, 'A', tool)) == []
+    result = command(tmp_path, 'B', 'skills/pickup/scripts/pickup.py', '--handoff', tmp_path / 'A.json', tool=tool)
+    assert result.returncode == 0, result.stderr + result.stdout
+    report = json.loads(result.stdout)
+    assert 'error' not in report and not report.get('terminal_closed'), report
+    assert lessons(checkpoint(tmp_path, 'B', tool)) == []
+    assert len(store(tmp_path)) == 1
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+@pytest.mark.parametrize('prior', [True, False], ids=['prior-copy', 'no-prior'])
+@pytest.mark.parametrize('supplied,row,settles', [(DETAILED, PLAN_COPY, True), (PLAN_COPY, DETAILED, False)],
+                         ids=['terminal-loop', 'terminal-row'])
+def test_the_supplied_copy_decides_not_the_filing_rows_copy(tmp_path, tool, prior, supplied, row, settles):
+    if prior:
+        checkpoint(tmp_path, 'A', tool, items=[lesson()])
+    output = wrap_write(tmp_path, tool, [lesson(disposition=supplied)], [(lesson(disposition=row), 'declined')])
+    assert output.count('Closed 1 carried item') == settles
+    assert lessons(handoff(tmp_path, 'A')) == ([] if settles else [lesson()])
+    assert len(store(tmp_path)) == settles
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_a_terminal_copy_of_an_already_settled_item_writes_nothing_despite_a_kept_row(tmp_path, tool):
+    checkpoint(tmp_path, 'A', tool, items=[lesson()])
+    assert settle_identity(tmp_path, [receipt(lesson())], tool)[0] == 0
+    item = lesson(disposition=DETAILED)
+    assert 'Closed' not in wrap_write(tmp_path, tool, [item], [(item, 'declined')])
+    assert lessons(handoff(tmp_path, 'A')) == [] and listed(tmp_path, tool) == []
+    assert len(store(tmp_path)) == 1
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+@pytest.mark.parametrize('settled', [True, False], ids=['earlier-receipt', 'no-receipt'])
+def test_an_open_copy_in_the_same_wrap_keeps_a_kept_item_open(tmp_path, tool, settled):
+    checkpoint(tmp_path, 'A', tool, items=[lesson()])
+    if settled:
+        assert settle_identity(tmp_path, [receipt(lesson())], tool)[0] == 0
+    output = wrap_write(tmp_path, tool, [lesson()], [(lesson(), 'declined')],
+                        session_items=[lesson(disposition=DETAILED)])
+    assert 'Closed' not in output
+    assert lessons(handoff(tmp_path, 'A')) == [lesson()]
+    assert len(store(tmp_path)) == settled
+
+
+def wrap_check(tmp_path, tool):
+    return command(tmp_path, 'A', 'scripts/lib/checklist.py', 'wrap-check', '--written-handoff',
+                   tmp_path / 'A.json', tool=tool)
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+@pytest.mark.parametrize('status', list(KEPT_ROWS))
+def test_the_wrap_check_names_a_settled_kept_item_and_still_fails_a_write_error(tmp_path, tool, status):
+    item, other = lesson(disposition=DETAILED), lesson(context='Another lesson.')
+    wrap_write(tmp_path, tool, [item, other], [(item, status), (other, 'pending')],
+               next_action='Unfiled items: Another lesson.')
+    result = wrap_check(tmp_path, tool)
+    assert 'retained item missing' not in result.stderr
+    assert f"{item['context']}: settled as applied" in result.stderr
+    error = KEPT_ROWS[status].get('error')
+    assert result.returncode == bool(error), result.stderr
+    if error:
+        assert f'{status}: {error}' in result.stderr
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+@pytest.mark.parametrize('status', ['pending', 'declined'])
+def test_the_report_names_a_settled_kept_item_and_does_not_list_it_as_kept(tmp_path, tool, status):
+    item, other = lesson(disposition=DETAILED), lesson(context='Another lesson.')
+    wrap_write(tmp_path, tool, [item, other], [(item, status), (other, 'pending')])
+    results = tmp_path / 'results.json'
+    results.write_text('[]')
+    result = command(tmp_path, 'A', 'scripts/lib/checklist.py', 'report', '--handoff', tmp_path / 'A.json',
+                     '--results', results, tool=tool)
+    report = json.loads(result.stdout)
+    assert f"{item['context']}: settled as applied; not carried" in report['warnings']
+    kept = report['saved_line'].split('Kept: ')[1].split(' | ')[0]
+    assert other['context'] in kept and item['context'] not in kept
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_a_settled_only_item_still_needs_the_session_finished_next_action(tmp_path, tool):
+    item = lesson(disposition=DETAILED)
+    wrap_write(tmp_path, tool, [item], [(item, 'pending')], next_action=f"Unfiled items: {item['context']}")
+    result = wrap_check(tmp_path, tool)
+    assert result.returncode == 1 and 'retained item missing' not in result.stderr
+    failure, = [line for line in result.stderr.splitlines() if 'wrap failed' in line]
+    assert 'Session finished.' in failure
+    wrap_write(tmp_path, tool, [item], [(item, 'pending')], next_action='Session finished.')
+    result = wrap_check(tmp_path, tool)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_a_kept_item_missing_without_a_receipt_still_fails_the_wrap_check(tmp_path, tool):
+    wrap_write(tmp_path, tool, [], [(lesson(), 'declined')], next_action='Session finished.')
+    result = wrap_check(tmp_path, tool)
+    assert result.returncode == 1 and 'retained item missing from handoff' in result.stderr
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_a_durable_pass_settles_a_terminal_item_despite_its_keep_row(tmp_path, tool):
+    from test_durable_checkpoint import invoke
+    due = datetime.now(timezone.utc).date().isoformat()
+    result = invoke(tmp_path, tool, items=[lesson('fixture', disposition=DETAILED)],
+                    rows=[{'index': 0, 'status': 'pending', 'reason': 'Keep.', 'due': due}],
+                    profile=lambda _: {'name': 'fixture'})
+    assert result.returncode == 0, result.stderr
+    assert len(json.loads((tmp_path / 'report.json').read_text())['already_settled']) == 1
+    assert json.loads((tmp_path / 'handoff.json').read_text())['resume']['open_loops'] == []
+    assert len(store(tmp_path)) == 1
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_a_terminal_value_settles_an_item_that_carries_a_keep_record(tmp_path, tool):
+    from test_durable_checkpoint import invoke
+    due = datetime.now(timezone.utc).date().isoformat()
+    result = invoke(tmp_path, tool, items=[lesson('fixture')],
+                    rows=[{'index': 0, 'status': 'pending', 'reason': 'Keep.', 'due': due}],
+                    profile=lambda _: {'name': 'fixture'})
+    assert result.returncode == 0, result.stderr
+    [kept] = json.loads((tmp_path / 'handoff.json').read_text())['resume']['open_loops']
+    assert 'keep_record' in kept
+    result = command(tmp_path, 'fixture', 'scripts/lib/handoff.py', 'checkpoint', '--cwd', tmp_path,
+                     '--session-id', 'fixture', tool=tool,
+                     payload=continuation(session_items=[lesson('fixture', disposition=DETAILED)]))
+    assert result.returncode == 0, result.stderr
+    assert 'Closed 1 carried item' in result.stdout
+    assert lessons(handoff(tmp_path, 'fixture')) == []
+    assert len(store(tmp_path)) == 1

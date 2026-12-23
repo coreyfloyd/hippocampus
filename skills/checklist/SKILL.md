@@ -146,7 +146,11 @@ Only a matching receipt saves an item. In record and file, an explicit
 its complete item and provenance without lookup, writing, receipt or settlement.
 Its index must be a unique in-range integer and its reason a nonempty string;
 validation precedes binding calls. Wrap lists it as kept with its reason, never
-externally saved. An R2 pending row still executes normal lookup and writing.
+externally saved. A supplied item's
+own terminal value settles it at the write that receives it, kept row or not: a kept row
+overrides only an earlier receipt, and not when the write supplies a terminal copy and no
+open one. The wrap check and the report then name the item as settled with the receipt's
+word, not as kept. An R2 pending row still executes normal lookup and writing.
 In a durable checkpoint this keep row also needs `"due": "YYYY-MM-DD"`, at most seven
 days after the item was first kept: the pass records it, fails while an item is past
 its due date or the carry size is over the carry limit, and exempts a wait on another
