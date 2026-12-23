@@ -92,7 +92,7 @@ def merge_copies(first, second):
     distinct proposals/choices under one identity; those cannot share a receipt.
     A recorded flag in a handoff is never a substitute for writer lookup.
     """
-    ignored = {'status', 'recorded', 'anchor'}
+    ignored = {'status', 'recorded', 'anchor', 'keep_record'}
     left = {key: value for key, value in first.items() if key not in ignored}
     right = {key: value for key, value in second.items() if key not in ignored}
     if left != right:
@@ -119,7 +119,7 @@ SUPERSEDABLE = ('status', 'recorded', 'anchor', 'choices', 'ask_text')
 def differing_fields(newer, older):
     """The fields two copies disagree on, settlement hints aside; a missing field differs from any value."""
     return sorted(key for key in set(newer) | set(older)
-                  if key not in ('status', 'recorded') and newer.get(key, older) != older.get(key, newer))
+                  if key not in ('status', 'recorded', 'keep_record') and newer.get(key, older) != older.get(key, newer))
 
 
 def filing_difference(newer, older):

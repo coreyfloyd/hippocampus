@@ -147,6 +147,12 @@ its complete item and provenance without lookup, writing, receipt or settlement.
 Its index must be a unique in-range integer and its reason a nonempty string;
 validation precedes binding calls. Wrap lists it as kept with its reason, never
 externally saved. An R2 pending row still executes normal lookup and writing.
+In a durable checkpoint this keep row also needs `"due": "YYYY-MM-DD"`, at most seven
+days after the item was first kept: the pass records it, fails while an item is past
+its due date or the carry size is over the carry limit, and exempts a wait on another
+person from the seven days and from overdue (see the checkpoint skill). Record and file
+accept and echo `due` without requiring it, and write no keep record. An item's
+`keep_record` from an earlier durable pass travels with it unchanged.
 Missing bindings warn and keep items;
 failed writes fail wrap. Missing write receipts are uncertain; lookup must
 succeed before any retry. Preserve the returned payload even on failure.

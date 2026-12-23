@@ -664,6 +664,7 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
         item = loops[row["index"]]
         if explicit_retention(row):
             report["items"].append(dict(index=row["index"], status="pending", reason=row["reason"],
+                                        **({"due": row["due"]} if "due" in row else {}),
                                         item=copy.deepcopy(item), binding=None))
             kept.append(copy.deepcopy(item))
             continue
@@ -920,7 +921,8 @@ def filing_check(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
     bindings["ask"] = ask
     writes = next(step for step in plan if step["id"] == "record")["record_writes"]
     bindings.update(writes)
-    loops = carried_loops(data)
+    unkept = _load_handoff_module().without_keep_record
+    loops = [unkept(loop) for loop in carried_loops(data)]
     for row in report.get("items", []):
         item = row.get("item")
         if row.get("binding") == "ask" and (row.get("status") == "filed" or row.get("ask_status") == "filed"):
@@ -934,14 +936,14 @@ def filing_check(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
                 record_write.receipt(row, record_write.identity(item))
             except (ValueError, AttributeError) as error:
                 failures.append(f"record write receipt invalid: {error}")
-        if row.get("status") in ("unbound", "pending", "failed", "read failed", "uncertain", *NATIVE_STATUSES) and item not in loops:
+        if row.get("status") in ("unbound", "pending", "failed", "read failed", "uncertain", *NATIVE_STATUSES) and unkept(item) not in loops:
             failures.append(f"{item.get('context', str(item))}: retained item missing from handoff")
     if wrap and "filing" in data and not loops and data.get("resume", {}).get("next_action") != "Session finished.":
         failures.append("resume.next_action must say Session finished. when filing is complete")
     for item in loops:
         if not isinstance(item, Mapping):
             continue  # The handoff linter names this error.
-        entry = next((row for row in report.get("items", []) if row.get("item") == item), None)
+        entry = next((row for row in report.get("items", []) if unkept(row.get("item")) == item), None)
         label = item.get("context", str(item))
         binding = entry.get("binding") if entry else carried_binding(item, writes)
         if entry and explicit_retention(entry):
@@ -1006,8 +1008,9 @@ def saved_state(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
             kept.append(f"{label}: native {binding} item kept in handoff ({reason})")
         else:
             not_saved.append(f"{label}: {status or 'pending'}: {reason}")
+    unkept = _load_handoff_module().without_keep_record
     for item in carried_loops(data):
-        if not isinstance(item, Mapping) or any(row.get("item") == item for row in rows):
+        if not isinstance(item, Mapping) or any(unkept(row.get("item")) == unkept(item) for row in rows):
             continue
         label = item.get("context", str(item))
         binding = carried_binding(item, writes)

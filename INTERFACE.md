@@ -45,16 +45,49 @@ is left out of the pass and stays carried unchanged, and `carried_without_row` l
 such item's identity (`session_id`, `produced_at`, `type`, `text`).
 An empty set while the written handoff carries items is refused: `errors` names
 `no filing rows for N carried items`, nothing is filed, and the pass exits 1. A row
-`{"index": N, "status": "pending", "reason": "..."}` with no `rule` keeps its item
-carried as judged; `kept` lists each such item's identity with its reason, and the
-pass can exit 0. A keep row without a reason, out of range, or sharing an index with
-another row refuses the set. The same no-rule pending row is accepted by
-checklist `record` and `file` at the shared filing boundary. Indexes must be
+`{"index": N, "status": "pending", "reason": "...", "due": "YYYY-MM-DD"}` with no
+`rule` (a keep row) keeps its item carried as judged; `kept` lists each such item's
+identity with its reason, `due` and `first_kept`, and the pass can exit 0. A keep row
+without a reason, without a `due` calendar date, with a `due` later than seven days
+after the item was first kept, out of range, or sharing an index with another row
+refuses the set. The same no-rule pending row is accepted by checklist `record` and
+`file` (the wrap) at the shared filing boundary, and by the sweep, which offers the
+item again in a later run; these echo `due`, neither require nor check it, and write
+no keep record. Indexes must be
 unique in-range integers and reasons nonempty strings, validated before any
 binding call. Retention preserves the complete item and decision provenance;
 it creates no identity, receipt or settlement. Filing `items` retains each
 reason and wrap reports these items as kept, never externally saved. R2 pending
 rows continue to perform lookup and write.
+
+A durable pass records each kept item's **keep record** on the item as
+`keep_record`: `first_kept` (the `started_at` of the pass that first kept it), `due`
+and `reason`. The session ledger retains it with the item's identity, so ordinary
+checkpoints, the pre-compaction write, the stop skeleton and pickup restore it whether
+or not the item is supplied again, and a copy without it, or with a later
+`first_kept`, never resets it. A later keep row inside the window replaces `due` and
+`reason`. An item with no session-item identity (an artifact included) has the record
+on its written copy only.
+
+After filing, a durable pass judges every item it leaves carried, whether or not a row
+named it:
+
+- **Overdue:** a `due` before the pass's UTC date. `overdue` lists each such item's
+  identity, `due` and `first_kept` (absent when none), the item is left out of
+  `carried_without_row`, and the pass exits 1. A `due` of the pass's date is on time.
+  An item first kept more than seven days ago stays overdue until it is filed or
+  dropped.
+- **Carry size:** written open loops plus spilled items, reported as `carry_size`
+  beside `carry_limit`. Over the limit, `errors` names both and the pass exits 1; with
+  the limit `false`, nothing fails. An unreadable or invalid `carry_limit` or
+  `carry_limit_mode` adds `carry limit not checked: <reason>` and exits 1.
+
+A wait on another person (`status: "waiting"` with exactly one `anchor.ask` or
+`anchor.thread`) still needs a `due`, but is outside the seven-day window and never
+overdue; it counts toward the carry size. These failures change nothing about what is
+written or filed: the handoff is written, items keep their identities and filed rows
+keep their receipts.
+
 The rows present are validated as one set: one invalid row refuses the set
 (`filing set refused, nothing filed: <reason>` in `errors`), nothing is filed, and every
 item stays carried. Two passes that file the same identity (a pickup's durable checkpoint
@@ -425,14 +458,15 @@ checkpoint prints a `Closed N carried item(s) ...` line and pickup's report has
 `terminal_closed`.
 
 **Carry size.** When a written handoff carries more open loops than the carry limit
-(`carry_limit`, section 2), `checkpoint` prints one line with the carry size, split into
-own and inherited items, naming `checkpoint --durable`; `lint` adds one warning naming the
+(`carry_limit`, section 2), `checkpoint` prints one line with the carry size (spilled
+items included), split into own, inherited and spilled items, naming `checkpoint --durable`; `lint` adds one warning naming the
 count and the limit and still exits 0 (an unreadable limit adds the warning
 `Carry limit not checked: <reason>` instead, and lint exits as it would without it); pickup adds a briefing line (`source: "carry_limit"`)
 with the inherited count and how many earlier sessions produced it. Written loops already
 leave out settled items; lint counts the loops as written and reads no store. The report
 never blocks a write, a pickup or a stop: an unreadable limit is printed as
-`Carry limit not checked: <reason>`.
+`Carry limit not checked: <reason>`. A durable pass also fails on it; see
+[Durable checkpoint](#durable-checkpoint-and-file-4h).
 
 **Spilled items.** With `carry_limit_mode: "spill"`, checkpoint, pre-compaction,
 stop skeleton, wrap and durable checkpoint writes keep at most the carry limit's

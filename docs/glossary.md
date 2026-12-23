@@ -224,12 +224,24 @@ _Avoid_: tombstone, drop marker
 A retained session item that an earlier session in the resumed chain produced, copied into the successor's ledger at pickup. It keeps its original identity. An item the successor produced itself is its own item.
 _Avoid_: foreign item, legacy item
 
+**Keep row**:
+The pending filing row with no rule that keeps an item carried as judged, with a reason. In a durable pass it also needs `due`, a calendar date (`YYYY-MM-DD`) no later than seven days after the item was first kept; a wait on another person (`status: "waiting"` with one `anchor.ask` or `anchor.thread`) is outside the seven days. The record step, the wrap and the sweep accept and echo `due` without requiring or checking it.
+_Avoid_: retention row, hold, pending row
+
+**Keep record**:
+A kept item's first-kept time, due date and reason, carried on the item as `keep_record` and retained with its identity in the session ledger. Only a durable pass writes it. A later keep row in a durable pass replaces the due date and reason and keeps the first-kept time; a copy supplied without the record, or with a later first-kept time, never resets it. An item with no session-item identity, an artifact included, has the record on its written handoff copy only. A filed or dropped item takes its record with it.
+_Avoid_: hold, timer
+
+**Overdue**:
+A carried item whose recorded or supplied due date is before the durable pass's UTC date. It fails the pass and stays carried. A wait on another person is never overdue.
+_Avoid_: expired, stale
+
 **Carry size**:
-The number of open loops a handoff carries, split into the writing session's own items and inherited items. Settled items are already left out, so they never count. Pickup counts the inherited items it copied, before any filing.
+The number of open loops a session carries: those its handoff writes plus spilled items. Settled items are already left out, so they never count. The carry line splits it into the writing session's own items, inherited items and spilled items; a durable pass report gives the same number. Pickup counts the inherited items it copied, before any filing.
 _Avoid_: backlog, handoff size
 
 **Carry limit**:
-The carry size above which checkpoint, pickup and lint report it and name the durable checkpoint as the way to file the items. Configured as `carry_limit`: a positive integer, `false` for off, default 300. `carry_limit_mode` defaults to `report`; `spill` bounds written open loops by leaving excess retained items in the ledger. Items the ledger cannot retain are always written, even above the limit. The limit never settles, files or refuses anything.
+The carry size above which checkpoint, pickup and lint report it and name the durable checkpoint as the way to file the items. Configured as `carry_limit`: a positive integer, `false` for off, default 300. `carry_limit_mode` defaults to `report`; `spill` bounds written open loops by leaving excess retained items in the ledger. Items the ledger cannot retain are always written, even above the limit. A durable pass that leaves the carry size over the limit fails, as does one that cannot read the limit or its mode. The limit never settles, files or refuses anything.
 _Avoid_: cap, threshold
 
 **Spilled item**:

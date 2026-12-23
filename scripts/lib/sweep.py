@@ -679,7 +679,10 @@ def plan_item(candidate, item, decision, plan, ask):
     if row.get('rule') == 'R1' and checklist.record_write.user_decision(item['item']):
         row = claimed_decision(item['item'], row, plan)
     rule = row.get('rule')
-    row.update(index=0, status='dropped' if rule in ('R1', 'R6') else 'filed')
+    retained = checklist.explicit_retention(row)
+    row['index'] = 0
+    if not retained:
+        row['status'] = 'dropped' if rule in ('R1', 'R6') else 'filed'
     validation_item = item['item']
     if rule == 'R4' and 'type' not in validation_item and row.get('destination') in ('lessons', 'knowledge'):
         # The agent's chosen slot classifies a legacy item for the shared
@@ -690,6 +693,10 @@ def plan_item(candidate, item, decision, plan, ask):
     single = dict(candidate['handoff'], subject={'working_directory': candidate['directory'],
                   'session_id': candidate['session_id']}, resume={'open_loops': [validation_item]})
     checked = checklist.file_items(plan, single, [row], ask, execute_writes=False)['filing']['items'][0]
+    if retained:
+        # Kept, not judged away: a later run offers it again.
+        return dict(base, rule=None, outcome='pending judgment',
+                    **{key: checked[key] for key in ('reason', 'due') if key in checked})
     if checked.get('binding') in checklist.record_write.KINDS:
         writes = next(step for step in plan if step['id'] == 'record')['record_writes']
         binding = writes.get(checked['binding'])

@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 NONE_FOUND = {'found': 0, 'reason': 'No user decision in this fixture'}
+# A keep row's due date, inside the seven days.
+DUE = (datetime.now(timezone.utc) + timedelta(days=3)).date().isoformat()
+
+
+def bare(items):
+    """The items without the keep record a durable pass adds."""
+    return [{key: value for key, value in item.items() if key != 'keep_record'} for item in items]
 
 
 def invoke(tmp_path, provider, mode='ok', durable=True, items=None, rows=None, profile=None, extra=(), loops=(),
@@ -97,15 +105,15 @@ def test_keep_rows_retain_untyped_inherited_items_without_identity_or_valid_anch
     sources = [{'context': 'Inherited without identity', 'disposition': 'File later'},
                {'context': 'Inherited with string anchor', 'anchor': 'example/project#7',
                 'disposition': 'File later'}]
-    rows = [dict(index=n, status='pending', reason='Retain unchanged') for n in range(len(sources))]
+    rows = [dict(index=n, status='pending', reason='Retain unchanged', due=DUE) for n in range(len(sources))]
     result = invoke(tmp_path, provider, items=[], loops=sources, rows=rows)
     assert result.returncode == 0, result.stdout + result.stderr
     report = json.loads((tmp_path / 'report.json').read_text())
     assert requests(tmp_path) == []
     assert report['filed'] == []
     assert all('receipt' not in row for row in report['items'])
-    assert report['unfiled'] == sources
-    assert json.loads((tmp_path / 'handoff.json').read_text())['resume']['open_loops'] == sources
+    assert bare(report['unfiled']) == sources
+    assert bare(json.loads((tmp_path / 'handoff.json').read_text())['resume']['open_loops']) == sources
 
 
 def test_an_unknown_producer_is_reported_as_the_caller(tmp_path):
@@ -488,21 +496,21 @@ def test_an_empty_filing_set_with_nothing_carried_succeeds(tmp_path, provider):
 @pytest.mark.parametrize('provider', ['claude', 'codex'])
 def test_keep_rows_for_every_item_succeed_and_stay_carried(tmp_path, provider):
     sources = [{**item(f'Kept item {n}'), 'session_id': 'fixture', 'disposition': 'File later'} for n in range(3)]
-    rows = [{'index': n, 'status': 'pending', 'reason': 'Waiting on the user'} for n in range(3)]
+    rows = [{'index': n, 'status': 'pending', 'reason': 'Waiting on the user', 'due': DUE} for n in range(3)]
     result = invoke(tmp_path, provider, items=sources, rows=rows)
     assert result.returncode == 0, result.stdout + result.stderr
     assert not (tmp_path / 'store.json').exists()
     report = json.loads((tmp_path / 'report.json').read_text())
-    assert report['errors'] == [] and report['unfiled'] == sources
+    assert report['errors'] == [] and bare(report['unfiled']) == sources
     assert [k['text'] for k in report['kept']] == [s['context'] for s in sources]
     assert 'carried_without_row' not in report
-    assert json.loads((tmp_path / 'handoff.json').read_text())['resume']['open_loops'] == sources
+    assert bare(json.loads((tmp_path / 'handoff.json').read_text())['resume']['open_loops']) == sources
 
 
 @pytest.mark.parametrize('rows', [
-    pytest.param([{'index': 0, 'status': 'pending'}], id='no-reason'),
-    pytest.param([{'index': 5, 'status': 'pending', 'reason': 'Later'}], id='out-of-range'),
-    pytest.param([{'index': 0, 'status': 'pending', 'reason': 'Later'},
+    pytest.param([{'index': 0, 'status': 'pending', 'due': DUE}], id='no-reason'),
+    pytest.param([{'index': 5, 'status': 'pending', 'reason': 'Later', 'due': DUE}], id='out-of-range'),
+    pytest.param([{'index': 0, 'status': 'pending', 'reason': 'Later', 'due': DUE},
                   {'index': 0, 'rule': 'R2', 'status': 'pending', 'read_status': 'ok'}], id='shares-an-index')])
 def test_an_invalid_keep_row_refuses_the_set(tmp_path, rows):
     source = {**item('Kept item'), 'session_id': 'fixture', 'disposition': 'File later'}
