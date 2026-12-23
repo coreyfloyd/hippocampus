@@ -339,6 +339,12 @@ def run(module, supplied, args):
         report['errors'].append(str(error))
     if carried is not None:
         judge_carry(module, report, carried)
+    unsuccessful = [row for row in report.get('items', []) if not row_succeeded(row, ask)]
+    if unsuccessful:
+        lines = [f"- {row['item'].get('context')}: {row.get('status')}"
+                 + (f" (ask: {row['ask_status']})" if row.get('ask_status') else '')
+                 for row in unsuccessful]
+        report['errors'].append('\n'.join([f'unsuccessful filing rows: {len(unsuccessful)}', *lines]))
     report['publication_status'] = ('pending' if reporting is not None else
                                     'failed' if reporting_configured else 'not_configured')
     report['ended_at'] = module.utc_now()

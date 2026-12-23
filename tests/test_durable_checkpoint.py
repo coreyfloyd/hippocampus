@@ -192,6 +192,25 @@ def test_scheduled_adapter_records_report_and_failure_is_explicit(tmp_path):
     assert 'Scheduled report' in str(json.loads((tmp_path / 'report.json').read_text())['errors'])
 
 
+@pytest.mark.parametrize('provider', ['claude', 'codex'])
+def test_unsuccessful_row_is_reported_to_stderr_and_published(tmp_path, provider):
+    script = tmp_path / 'scheduled.py'
+    script.write_text("import json,sys; from pathlib import Path; r=json.load(sys.stdin); "
+                      "Path(__file__).with_suffix('.json').write_text(json.dumps(r)); "
+                      "print(json.dumps({'status':'saved','receipt':{'destination':'Scheduled:fixture'}}))")
+    source = {**item('Deferred fixture item'), 'session_id': 'fixture', 'disposition': 'Wait'}
+    row = dict(index=0, rule='R5', status='failed', read_status='ok', reason='Deferred',
+               priority='p2', priority_reason='Fixture priority')
+    result = invoke(tmp_path, provider, items=[source], rows=[row],
+                    extra=['--scheduled-report', f'{sys.executable} {script}'])
+    assert result.returncode == 1
+    report = json.loads((tmp_path / 'report.json').read_text())
+    published = json.loads(script.with_suffix('.json').read_text())['report']
+    error = next(e for e in report['errors'] if e.startswith('unsuccessful filing rows:'))
+    assert error == 'unsuccessful filing rows: 1\n- Deferred fixture item: failed'
+    assert error in result.stderr and error in published['errors']
+
+
 def test_invalid_checkpoint_still_has_a_failed_pass_report(tmp_path):
     invalid = {**item(), 'type': 'decision', 'disposition': 'Await approval'}
     result = invoke(tmp_path, 'codex', items=[invalid])
@@ -242,7 +261,7 @@ def test_unplaceable_scope_asks_the_user_through_the_ask_writer(tmp_path):
     [entry] = report['items']
     assert entry['status'] == 'pending' and entry['ask_status'] == 'filed'
     assert entry['ask_receipt']['owner_agent'] == 'fixture-owner'
-    assert report['errors'] == []
+    assert 'unsuccessful filing rows: 1' in report['errors'][0]
     assert [r['operation'] for r in requests(tmp_path, 'asks')] == ['lookup', 'write']
 
 
