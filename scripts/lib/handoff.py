@@ -1272,23 +1272,28 @@ def settlement_key(row: Any) -> tuple[str, ...] | None:
     return key
 
 
-_STORE_CACHE: dict[str, tuple[tuple[int, int, int], frozenset]] = {}
+_STORE_CACHE: dict[str, tuple[tuple[int, int, int], dict]] = {}
 
 
-def settled_identities(path: str | None = None) -> set[tuple[str, ...]]:
-    """The settled identities, parsed once per process while the append-only store is unchanged."""
+def settled_dispositions(path: str | None = None) -> dict[tuple[str, ...], str]:
+    """Each settled identity's receipt word, parsed once per process while the append-only store is unchanged."""
     path = path or settled_store_path()
     try:
         stat = os.stat(path)
         version = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
     except OSError:
-        return set()
+        return {}
     cached = _STORE_CACHE.get(path)
     if not cached or cached[0] != version:
-        cached = (version, frozenset(key for row in _ledger_records(path)
-                                     for key in [settlement_key(row)] if key))
+        cached = (version, {key: row.get("disposition") for row in _ledger_records(path)
+                            for key in [settlement_key(row)] if key})
         _STORE_CACHE[path] = cached
-    return set(cached[1])
+    return cached[1]
+
+
+def settled_identities(path: str | None = None) -> set[tuple[str, ...]]:
+    """The settled identities, as a set the caller may extend."""
+    return set(settled_dispositions(path))
 
 
 # Detail after a terminal word that denies completion or names open work keeps the item carried.
@@ -1500,6 +1505,12 @@ def _distinct(items: Sequence[Any]) -> list[Any]:
     return result
 
 
+def open_identities(items: Sequence[Any]) -> set[tuple[str, ...]]:
+    """Identities with a copy that is neither recorded nor settled by its own values."""
+    return {identity for item in items for identity in [session_item_identity(item)]
+            if identity and item.get("recorded") is not True and not terminal_disposition(item)}
+
+
 def retain_session_items(items: Sequence[Any], session_id: str, *, foreign: bool = False,
                          store: set[tuple[str, ...]] | None = None, judged: bool = False) -> None:
     """Retain unrecorded items; a recorded or terminal item settles its retained copies.
@@ -1512,12 +1523,10 @@ def retain_session_items(items: Sequence[Any], session_id: str, *, foreign: bool
         return
     retained, settled = _session_item_rows(session_id)
     store = settled_identities() if store is None else store
-    identified = [(item, session_item_identity(item)) for item in items]
-    # Like closing_receipts: an unsettled copy supplied in the same call keeps the identity open.
-    unsettled = {identity for item, identity in identified if identity
-                 and item.get("recorded") is not True and not terminal_disposition(item)}
+    unsettled = open_identities(items)
     supplied: dict[tuple[str, ...], list[dict[str, Any]]] = {}
-    for item, identity in identified:
+    for item in items:
+        identity = session_item_identity(item)
         if not identity:
             continue
         if item.get("recorded") is True or terminal_disposition(item):
@@ -1963,10 +1972,14 @@ def checkpoint(supplied: Mapping[str, Any], cwd: str, session_id: str, trigger: 
     receipts, closed = closing_receipts([*items, *unsupplied_retained(session_id, items)], session_id,
                                         stored | {receipt_key(receipt["identity"]) for receipt in filed})
     receipts += filed
-    # This write's own settlements already apply to the handoff it writes, and an item
-    # its own filing report kept stays carried whatever an earlier receipt says.
+    # This write's own settlements already apply to the handoff it writes. Its filing report's
+    # keep overrides only an earlier receipt, and not for an identity the supplied values settle.
     settled = stored | {receipt_key(receipt["identity"]) for receipt in receipts}
-    kept = filing_kept(supplied) & settled
+    closing, _ = closing_receipts(items, session_id, set())
+    acknowledged = {receipt_key(receipt["identity"]) for receipt in filed}
+    # A settle step's receipt covers the copy it acknowledged, not an open copy supplied beside it.
+    kept = filing_kept(supplied) & (stored | acknowledged)
+    kept -= {receipt_key(receipt["identity"]) for receipt in closing} | (acknowledged - open_identities(items))
     store = settled - kept
     handoff = overlay_checkpoint(supplied, cwd, session_id, trigger, store=store)
     resume = handoff.get('resume')
