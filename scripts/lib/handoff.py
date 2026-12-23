@@ -1159,16 +1159,22 @@ def with_carry_marks(item: Any, retained: Mapping[tuple[str, ...], list[dict[str
     return dict(item, **marks) if marks else item
 
 
-def with_written_asks(supplied: Any, path: str) -> Any:
-    """Drop a supplied delivered ask the written handoff lacks, on an item with no session-item identity.
-
-    The ledger cannot hold that item, so its written copy is the only record of a delivery.
-    """
+def with_written_asks(supplied: Any, path: str, session_id: str) -> Any:
+    """Keep untyped items' supplied asks only when a saved handoff matches."""
     try:
-        written = [(delivered_ask(loop), without_carry_marks(loop))
-                   for loop in read_json(path)["resume"]["open_loops"]]
+        handoffs = [read_json(path)]
     except (OSError, ValueError, TypeError, KeyError):
-        written = []
+        handoffs = []
+    resumed = resumed_handoff(session_id)
+    if resumed:
+        handoffs.append(resumed.get("data", {}))
+    written = []
+    for handoff in handoffs:
+        try:
+            written.extend((delivered_ask(loop), without_carry_marks(loop))
+                           for loop in handoff["resume"]["open_loops"])
+        except (TypeError, KeyError):
+            continue
 
     def judge(item: Any) -> Any:
         if (not isinstance(item, Mapping) or DELIVERED_ASK not in item or session_item_identity(item)
@@ -2034,7 +2040,7 @@ def checkpoint(supplied: Mapping[str, Any], cwd: str, session_id: str, trigger: 
     if not path:
         raise ValueError("checkpoint: a session id is required (--session-id or CLAUDE_SESSION_ID)")
     supplied, corrections = fill_producers(supplied, session_id)
-    supplied = with_written_asks(supplied, path)
+    supplied = with_written_asks(supplied, path, session_id)
     corrected = "".join(line + "\n" for line in corrections)
     items = supplied_session_items(supplied)
     stored = settled_identities()
