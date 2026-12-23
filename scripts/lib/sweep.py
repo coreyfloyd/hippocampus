@@ -280,11 +280,15 @@ def discover(scope, config, now):
     # The settled-identity store beside this handoff store, as catch-up reads it.
     settled = handoff.settled_identities(handoff.settled_store_path(str(store)))
     unread_open = set()
+    unreadable = []
     for path in sorted(store.glob('*.json')):
         data = None
+        outside_scope = False
+        parsed = False
         try:
             source_bytes, source_snapshot = read_handoff_source(path)
             data = json.loads(source_bytes)
+            parsed = True
             # Scope identifiable sources before lint so unrelated repositories'
             # contract failures do not leak into a directory-scoped report.
             if scoped and isinstance(data, dict):
@@ -300,6 +304,8 @@ def discover(scope, config, now):
                     source_repo = actual_repo or (handoff.canonical_subject(stored_repo)
                         if isinstance(stored_repo, str) and stored_repo else None)
                     if not ((repo and source_repo == repo) or (not repo and directory == scoped)):
+                        outside_scope = True
+                        unread_open |= unread_open_identities(data)
                         continue
             data, null_loops = null_loops_as_empty(data)
             errors, warnings = handoff.lint_data(data)
@@ -345,13 +351,22 @@ def discover(scope, config, now):
                 'handoff': data, 'source_snapshot': source_snapshot, 'warnings': warnings})
         except (OSError, ValueError, TypeError, AttributeError) as exc:
             result['errors'].append({'path': str(path), 'reason': str(exc)})
-            unread_open |= unread_open_identities(data)
-    # An open copy in any handoff of the scope, abandoned or not, keeps its identity open.
+            if not parsed or outside_scope:
+                unreadable.append(str(path))
+            else:
+                try:
+                    unread_open |= unread_open_identities(data)
+                except (OSError, ValueError, TypeError, AttributeError):
+                    unreadable.append(str(path))
+    # Open copies anywhere in the store keep their identities open.
     still_open = unread_open | open_identities(
         [row for candidate in result['candidates'] for row in candidate['items']])
     for candidate in result['candidates']:
         candidate['terminal_closed'] = [row for row in candidate['terminal_closed'] if candidate['abandoned']
                                         and handoff.session_item_identity(row['item']) not in still_open]
+        if unreadable:
+            for row in candidate['terminal_closed']:
+                row['reason'] = 'unreadable handoff: ' + ', '.join(unreadable)
     return result
 
 
@@ -967,7 +982,8 @@ def build_report(discovery, decisions, plan, ask, checks, interactive, started, 
                     ['keep work', 'review files'], 'handoff lists uncommitted files', ask)
         clean_check = archive_worktree_check(candidate)
         candidate['archive_worktree_check'] = clean_check
-        archive = (not dirty and (clean_check is None or clean_check['clean']) and
+        archive = (not dirty and not any(row.get('reason') for row in candidate.get('terminal_closed', []))
+                   and (clean_check is None or clean_check['clean']) and
                    not any(row.get('native_step') in checklist.NATIVE for row in outcomes) and
                    all(row['outcome'] == 'dry run' or
                        (row.get('already_settled') and row['outcome'] in ('already_written', 'dropped'))
@@ -1043,7 +1059,8 @@ def handled_counts(candidate):
 
 def close_terminal(report):
     """Act mode's receipts for the listed hidden copies; a failed write leaves each row ``dry run``."""
-    rows = [row for section in report['directories'].values() for row in section.get('terminal_closed', [])]
+    rows = [row for section in report['directories'].values() for row in section.get('terminal_closed', [])
+            if not row.get('reason')]
     if not rows:
         return
     path = handoff.settled_store_path(str(Path(handoff.state_dir()).resolve()))

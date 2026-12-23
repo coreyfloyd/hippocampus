@@ -254,14 +254,17 @@ def inventory(store, cutoff, receipts, paths=None, closable=None, listing_store=
     identities a spilled handoff's listing applies.
     """
     items, sources, errors, loop_errors, warnings = {}, {}, [], [], []
-    hidden, still_open = [], set()
+    hidden, still_open, unreadable = [], set(), []
     if store.is_symlink() or not store.is_dir():
         return items, [], sources, ['handoff store must be an existing regular directory'], [], warnings
     for path in sorted(store.glob('*.json') if paths is None else map(Path, paths)):
         data = None
+        parsed = False
         try:
             raw, snapshot = sweep.read_handoff_source(path)
-            data, null_loops = sweep.null_loops_as_empty(json.loads(raw))
+            data = json.loads(raw)
+            parsed = True
+            data, null_loops = sweep.null_loops_as_empty(data)
             carried_items = sweep.carried_items(data, path, listing_store)
             sources[str(path)] = snapshot
             hidden += [(str(path), copy) for copy in sweep.hidden_items(data, path, carried_items)]
@@ -296,7 +299,10 @@ def inventory(store, cutoff, receipts, paths=None, closable=None, listing_store=
                                           written_at_text=data.get('written_at')))
         except (OSError, ValueError, TypeError, AttributeError) as error:
             errors.append(str(path) + ': ' + str(error))
-            still_open |= sweep.unread_open_identities(data)
+            if not parsed:
+                unreadable.append(str(path))
+            else:
+                still_open |= sweep.unread_open_identities(data)
     settled = []
     for key, row in list(items.items()):
         resolve_copies(row)
@@ -322,7 +328,9 @@ def inventory(store, cutoff, receipts, paths=None, closable=None, listing_store=
         elif (closable is not None and (values := sweep.closing_values(item))
               and handoff.session_item_identity(item) not in still_open):
             closable.append(dict(source_handoff=source, identity=identity, type=item['type'], item=item,
-                                 **values, outcome='dry run'))
+                                 **values, outcome='dry run',
+                                 **({'reason': 'unreadable handoff: ' + ', '.join(unreadable)}
+                                    if unreadable else {})))
     return items, settled, sources, errors, loop_errors, warnings
 
 
@@ -547,14 +555,15 @@ def run(args):
     add_settled(report, settled)
     save(report_path, report)
     store_failed, attempted = bool(read['errors']), set()
-    if args.command == 'run' and closable and not store_failed:
+    closing = [row for row in closable if not row.get('reason')]
+    if args.command == 'run' and closing and not store_failed:
         try:
-            receipts = sweep.close_copies(closable, 'filing-catchup:' + args.node,
+            receipts = sweep.close_copies(closing, 'filing-catchup:' + args.node,
                                           handoff.settled_store_path(str(store)))
         except OSError as error:
             report['errors'].append('settled store ' + read['path'] + ' write failed: ' + str(error))
         else:
-            for row in closable:
+            for row in closing:
                 receipt = receipts.get(handoff.session_item_identity(row['item']))
                 if receipt:
                     row.update(outcome='closed', settled_at=receipt['settled_at'], receipt=receipt)

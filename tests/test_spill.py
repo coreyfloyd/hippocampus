@@ -792,3 +792,43 @@ def test_an_unspilled_handoff_offers_its_terminal_copies_as_before(sandbox, tool
     assert 'terminal_closed' not in result['directories'][str(base)]
     requests = (base / 'decided.requests.jsonl').read_text().splitlines()
     assert [json.loads(line)['operation'] for line in requests] == ['lookup']
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+@pytest.mark.parametrize('broken', ['json', 'symlink'])
+def test_unreadable_handoff_holds_terminal_copy(sandbox, tool, broken):
+    base, state, _, _ = sandbox
+    path = spilled(sandbox, tool)
+    ledger_row(base, 'A', hidden_lesson(disposition='applied'))
+    bad = state / 'B.json'
+    if broken == 'json':
+        bad.write_text('{')
+    else:
+        bad.symlink_to(path)
+    [row] = inspect(sandbox)['A']['terminal_closed']
+    assert str(bad) in row['reason']
+    _, result = report(sandbox, '--user-profile', str(act_profile(sandbox)))
+    section = result['directories'][str(base)]
+    assert section['terminal_closed'][0]['outcome'] == 'dry run'
+    assert str(bad) in section['terminal_closed'][0]['reason']
+    assert section['handoffs_kept'] and path.exists() and store(base) == []
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+@pytest.mark.parametrize('where', ['open_loops', 'ledger'])
+def test_scoped_sweep_checks_open_copy_in_other_directory(sandbox, tool, where):
+    base, state, _, _ = sandbox
+    spilled(sandbox, tool)
+    ledger_row(base, 'A', hidden_lesson(disposition='applied'))
+    other = json.loads((state / 'A.json').read_text())
+    other.pop('spilled_count')
+    other['subject']['session_id'] = 'B'
+    other['subject']['working_directory'] = str(base / 'other')
+    other['resume']['open_loops'] = [hidden_lesson()] if where == 'open_loops' else []
+    if where == 'ledger':
+        ledger_row(base, 'B', hidden_lesson())
+    age(state / 'B.json', other)
+    output = json.loads(sweep_command(sandbox, 'inspect', '--scope', str(base)).stdout)
+    assert [row['session_id'] for row in output['candidates']] == ['A']
+    assert output['candidates'][0]['terminal_closed'] == []
+    assert str(state / 'B.json') not in json.dumps(output)

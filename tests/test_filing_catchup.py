@@ -1651,3 +1651,25 @@ def test_a_spilled_drop_changed_before_its_receipt_is_reported(tmp_path, monkeyp
     row = next(row for row in out['items'] if row['identity']['text'] == spilled['context'])
     assert row['status'] == 'dropped' and 'content changed' in row['recount_error']
     assert not out['ready_for_durable_filing']
+
+
+@pytest.mark.parametrize('tool', carry.TOOLS)
+@pytest.mark.parametrize('broken', ['json', 'symlink'])
+def test_unreadable_handoff_holds_closings_until_repaired(tmp_path, tool, broken):
+    spilled_sources(tmp_path, tool)
+    bad = tmp_path / 'sources/C.json'
+    if broken == 'json':
+        bad.write_text('{')
+    else:
+        bad.symlink_to(tmp_path / 'sources/A.json')
+    for action in ('inspect', 'run'):
+        run(tmp_path, action)
+        out = report(tmp_path)
+        assert len(out['terminal_closed']) == 2
+        assert all(row['outcome'] == 'dry run' and str(bad) in row['reason']
+                   for row in out['terminal_closed'])
+        assert any(str(bad) in error for error in out['errors'])
+    assert not store_path(tmp_path).exists() or not store_path(tmp_path).read_text()
+    bad.unlink()
+    run(tmp_path)
+    assert all(row['outcome'] == 'closed' for row in report(tmp_path)['terminal_closed'])
