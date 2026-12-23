@@ -802,3 +802,54 @@ def test_copies_differing_only_in_the_delivered_ask_are_one_catch_up_item(tmp_pa
     assert (errors, loop_errors) == ([], [])
     [row] = items.values()
     assert 'delivered_ask' not in row['item']
+
+@PROVIDERS
+@pytest.mark.parametrize('kind', ['lesson', 'knowledge', 'progress', None])
+@pytest.mark.parametrize('delivery', ['requested', 'filed', 'failed'])
+def test_delivery_survives_a_later_filing_error(tmp_path, provider, kind, delivery):
+    loop = source('Asked before failure', choices=['approve', 'defer'])
+    if kind:
+        loop['type'] = kind
+    else:
+        loop.pop('type', None)
+    if kind:
+        seed(tmp_path, loop, record(10, -3))
+    else:
+        # Untyped items have no session-item identity; their record lives on the handoff.
+        loop['keep_record'] = record(10, -3)
+    other = source('Bad priority', type='progress')
+    row = {'index': 0, 'rule': 'R3', 'status': 'pending', 'ask_delivery': 'requested'}
+    if delivery == 'filed':
+        receipt = {'owner_agent': 'fixture-owner', 'destination': 'asks:earlier',
+                   'identity': {'session_id': loop['session_id'], 'produced_at': loop['produced_at'],
+                                'text': loop['context']}}
+        row = {'index': 0, 'rule': 'R3', 'status': 'filed', 'destination': 'asks:earlier', 'receipt': receipt}
+    bad = {'index': 1, 'rule': 'R5', 'status': 'pending', 'read_status': 'ok'}
+    def run(rows, mode='ok'):
+        if kind is None:
+            return invoke(tmp_path, provider, items=[other], loops=[loops(tmp_path)[0] if (tmp_path / 'handoff.json').exists() else loop], rows=rows, profile=asking, mode=mode)
+        return pass_with(tmp_path, provider, loop, rows, others=[other], mode=mode)
+    result = run([row, bad], mode='failed' if delivery == 'failed' else 'ok')
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert 'priority' in str(report(tmp_path)['errors'])
+    assert bare(loops(tmp_path)) == bare([loop, other])
+    assert not settled(tmp_path)
+    if delivery == 'failed':
+        assert 'overdue' in report(tmp_path)
+        assert 'delivered_ask' not in loops(tmp_path)[0]
+        return
+    assert 'overdue' not in report(tmp_path)
+    destination = loops(tmp_path)[0]['delivered_ask']
+    assert report(tmp_path)['unfiled'][0]['delivered_ask'] == destination
+    listed = session_command(tmp_path, provider, session_env(tmp_path, provider), 'scripts/lib/handoff.py',
+                             'carried-items', '--path', tmp_path / 'handoff.json', '--session-id', 'fixture')
+    assert json.loads(listed)[0]['item']['delivered_ask'] == destination
+    assert len(asked(tmp_path)) == (delivery == 'requested')
+    passes(run([filed(1)]), tmp_path)
+    assert report(tmp_path)['carried_without_row'][0]['text'] == loop['context']
+    passes(run([row]), tmp_path)
+    assert len(asked(tmp_path)) == (delivery == 'requested')
+    if kind in ('lesson', 'knowledge'):
+        assert loops(tmp_path)[0]['delivered_ask'] == destination
+    else:
+        assert not loops(tmp_path)
