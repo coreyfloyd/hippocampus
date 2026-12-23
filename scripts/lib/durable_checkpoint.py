@@ -10,6 +10,7 @@ import checklist
 import filing_catchup
 
 KEEP_WINDOW = timedelta(days=7)
+OVERDUE_TEXT = 100  # Characters of an item's text on its overdue line.
 
 
 def row_succeeded(row, ask):
@@ -126,18 +127,25 @@ def judge_carry(module, report, loops):
         if limit is not None and len(loops) > limit:
             report['errors'].append(f'carry size {len(loops)} is over the carry limit {limit}')
     today = module.keep_time(report['started_at']).date()
-    overdue = []
+    overdue, lines = [], []
     for loop in loops:
         record = module.keep_record(loop)
         if not record or module.wait_reference(loop):
             continue
         # A date recorded while the item was a wait may reach past its window.
         window_end = module.keep_time(record['first_kept']).date() + KEEP_WINDOW
-        if min(module.calendar_date(record['due']), window_end) < today:
+        due = module.calendar_date(record['due'])
+        if min(due, window_end) < today:
             overdue.append(dict(item_identity(loop), due=record['due'], first_kept=record['first_kept']))
+            text = ' '.join(loop['context'].split())
+            if len(text) > OVERDUE_TEXT:
+                text = text[:OVERDUE_TEXT] + '...'
+            why = f'due {due}' if due < today else f"first kept {module.keep_time(record['first_kept']).date()}"
+            lines.append(f'- {text} ({why})')
     if not overdue:
         return
     report['overdue'] = overdue
+    report['errors'].append('\n'.join([f'overdue items: {len(overdue)}', *lines]))
     late = [{key: value for key, value in row.items() if key not in ('due', 'first_kept')} for row in overdue]
     without_row = [row for row in report.pop('carried_without_row', []) if row not in late]
     if without_row:
@@ -305,7 +313,7 @@ def run(module, supplied, args):
             report['publication_status'] = 'failed'
             report['errors'].append('Scheduled report: ' + str(error))
         module.atomic_write(args.report, report)
-    code = int(bool(report['errors'] or report.get('overdue'))
+    code = int(bool(report['errors'])
                or any(not row_succeeded(row, ask) for row in report.get('items', [])))
     return module.CheckpointResult(path, code, output + f'Durable filing report: {args.report}\nPublication: {report["publication_status"]}\n', report['errors'])
 
