@@ -794,3 +794,29 @@ def test_r1_evidence_persists_source_identity(sandbox, kind, disposition, produc
     assert receipt['destination'] == 'record:existing'
     stored = Path(sandbox[3]['HANDOFF_LEDGER_DIR']) / 'settled-identities.jsonl'
     assert [json.loads(line) for line in stored.read_text().splitlines()] == [receipt]
+
+@pytest.mark.parametrize('provider', ['claude', 'codex'])
+@pytest.mark.parametrize('rule', ['R5', 'R2', 'R7', 'R3', 'R4', 'fallback'])
+def test_work_entries_exclude_carry_bookkeeping(sandbox, provider, rule):
+    sandbox[3].update(HIPPOCAMPUS_HARNESS=provider, CLAUDE_CONFIG_DIR=str(sandbox[0] / 'claude'),
+                      CODEX_THREAD_ID='driver' if provider == 'codex' else '')
+    item = {'context': 'A work item', 'disposition': 'consider',
+            'keep_record': {'first_kept': '2026-01-01T00:00:00Z', 'due': '2026-01-02', 'reason': 'private reason'},
+            'delivered_ask': {'text': 'previous delivery'}, 'writer_ask': {'text': 'previous writer ask'}}
+    if rule == 'fallback':
+        del item['context']
+        item['text'] = 'A work item'
+    path = source(sandbox, loops=[item])
+    original = path.read_bytes()
+    decision = new_work() if rule == 'R5' else dict(rule='R3' if rule == 'fallback' else rule,
+        destination='knowledge' if rule == 'R4' else 'record:existing', read_status='ok', choices=['save', 'leave'])
+    run = act(sandbox, [decision])
+    work, = run['work']
+    assert work['item'] == {k: v for k, v in item.items() if k not in ('keep_record', 'delivered_ask', 'writer_ask')}
+    if 'ask' in work:
+        assert all(secret not in json.dumps(work['ask']) for secret in
+                   ('keep_record', 'delivered_ask', 'writer_ask', 'private reason'))
+    complete(sandbox, run, ['carried' if rule == 'R4' else 'failed'])
+    assert path.read_bytes() == original
+    inspected = json.loads(command(sandbox, 'inspect', '--scope', 'all').stdout)
+    assert inspected['candidates'][0]['items'][0]['item'] == item

@@ -67,7 +67,7 @@ cannot bind record writes. The retired `bindings.record` shape is refused.
 
 Every invocation reads one JSON request on stdin and writes one JSON response
 on stdout. A regular filing request contains `operation` (`lookup` or `write`), `kind`, the
-complete `item`, the chosen `filing` row, and `identity`:
+`item` as filing judged it (send it unchanged), the chosen `filing` row, and `identity`:
 `{"session_id": "producer", "produced_at": "original time", "text": "original context"}`.
 Lookup returns exactly `{"status": "not_found"}` or
 `{"status": "found", "receipt": {"identity": <same identity>, "destination": "durable location"}}`.

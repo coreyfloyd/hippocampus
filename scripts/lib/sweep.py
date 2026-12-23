@@ -1077,6 +1077,9 @@ def save_act(path, report):
 
 
 def add_intent(report, row, directory, operation):
+    for key in ('item', 'ask'):
+        if isinstance(row.get(key), dict):
+            row[key] = checklist.record_write._as_judged(row[key])
     if operation == 'ask' and 'ask_binding' not in report:
         raise ValueError('act report missing ask_binding; replan delivery with the user profile; pending work retained')
     row.update(directory=directory, operation=operation, outcome='intent',

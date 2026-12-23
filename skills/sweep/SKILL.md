@@ -186,6 +186,7 @@ apply under `would_apply`, each row with the outcome `would apply`.
 Use only the returned work entries with outcome `intent`. Each intent was
 journaled before return, with a stable `write_id`, operation, unchanged identity,
 producer, directory, source handoff, rule, destination and operation fields.
+Each entry carries the item as filing judged it; send that item unchanged.
 Keep this run id and the work list through all results rounds.
 
 Before **each** write, including a retry, slot work, ask or successor carrying

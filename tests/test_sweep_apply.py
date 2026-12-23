@@ -1238,3 +1238,16 @@ def test_an_undelivered_protected_proposal_raises_its_recorded_ask_without_an_as
     assert applying == [NEWER] and rows[OLDER]['reason'].startswith(PROTECTED_WAITING)
     ask, = [work for work in planned['work'] if work['operation'] == 'ask']
     assert ask['choices'] == [] and 'not applied' in ask['ask']['text'] and 'Run the suite first.' in ask['ask']['text']
+
+
+def test_completion_fact_ask_excludes_carry_bookkeeping(sandbox, tool):
+    _, extra = knowledge_root(sandbox)
+    item = knowledge(keep_record={'first_kept': '2026-01-01T00:00:00Z', 'due': '2026-01-02', 'reason': 'private reason'},
+                     delivered_ask={'text': 'previous delivery'}, writer_ask={'text': 'previous writer ask'})
+    source(sandbox, PRODUCER, loops=[item])
+    configure(sandbox)
+    _, rounds = finish(sandbox, start(sandbox, 'knowledge'), agent(knowledge_row=FACT), *extra)
+    ask, = rounds[1]
+    assert ask['item'] == {k: v for k, v in item.items() if k not in ('keep_record', 'delivered_ask', 'writer_ask')}
+    assert all(secret not in json.dumps(ask['ask']) for secret in
+               ('keep_record', 'delivered_ask', 'writer_ask', 'private reason'))
