@@ -71,8 +71,9 @@ def test_wrap_validation_accepts_ledger_retained_spilled_items(tmp_path, monkeyp
         result = invoke(tmp_path, provider, items=source, rows=rows,
                         profile=lambda _: {'name': 'fixture'})
         assert result.returncode == 1, result.stderr  # Durable filing still reports the unfiled items.
-        [error] = json.loads((tmp_path / 'report.json').read_text())['errors']
-        assert 'carry size 7' in error  # Spilled items count toward the carry.
+        carry, unsuccessful = json.loads((tmp_path / 'report.json').read_text())['errors']
+        assert 'carry size 7' in carry  # Spilled items count toward the carry.
+        assert unsuccessful.startswith('unsuccessful filing rows: 7')
         path = tmp_path / 'handoff.json'
     else:
         configure(tmp_path, 'report')
