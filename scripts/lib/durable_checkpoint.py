@@ -129,7 +129,11 @@ def judge_carry(module, report, loops):
     overdue = []
     for loop in loops:
         record = module.keep_record(loop)
-        if record and module.calendar_date(record['due']) < today and not module.wait_reference(loop):
+        if not record or module.wait_reference(loop):
+            continue
+        # A date recorded while the item was a wait may reach past its window.
+        window_end = module.keep_time(record['first_kept']).date() + KEEP_WINDOW
+        if min(module.calendar_date(record['due']), window_end) < today:
             overdue.append(dict(item_identity(loop), due=record['due'], first_kept=record['first_kept']))
     if not overdue:
         return

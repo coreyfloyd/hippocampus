@@ -253,6 +253,47 @@ def test_a_wait_on_another_person_is_outside_the_window(tmp_path, config, provid
     assert 'overdue' not in report(tmp_path) and 'carry size 2' in str(report(tmp_path)['errors'])
 
 
+@PROVIDERS
+def test_an_ended_wait_does_not_keep_its_later_due_date(tmp_path, provider):
+    carried = sources(2)
+    seed(tmp_path, carried[1], record(30, 20))
+    assert invoke(tmp_path, provider, items=carried, rows=[filed(0)]).returncode == 1
+    [overdue] = report(tmp_path)['overdue']
+    assert (overdue['text'], overdue['due']) == ('Item 1', day(20))
+
+
+def test_a_keep_record_does_not_make_the_same_ask_new():
+    [loop] = sources(1)
+    loop = {**loop, 'choices': ['approve', 'decline']}
+    writer_ask = {'text': 'Where does this go?', 'choices': ['here', 'there']}
+
+    def settle(item):
+        return checklist.settle_writer_ask({'writer_ask': writer_ask}, item, {'session_id': 'fixture'})
+
+    asked = settle(loop)['ask']
+    kept = {**loop, 'writer_ask': asked, 'keep_record': record(1, 2)}
+    assert settle(kept)['ask_raised'] is False
+    data = {'filing': {'items': [{'item': loop, 'binding': 'ask'}]},
+            'resume': {'open_loops': [{**loop, 'keep_record': record(1, 2)}]}}
+    assert len(checklist.report_asks(data, [])) == 1
+
+
+def test_a_keep_date_written_during_catch_up_is_not_a_content_change(tmp_path):
+    [loop] = sources(1)
+    path = tmp_path / 'handoffs/fixture.json'
+    path.parent.mkdir()
+
+    def listed(kept):
+        path.write_text(json.dumps({'written_at': stamp(1), 'subject': {'session_id': 'fixture'},
+                                    'resume': {'open_loops': [{**loop, 'keep_record': kept}]}}))
+        items, _, _, errors, loop_errors, _ = filing_catchup.inventory(path.parent, stamp(-1), {})
+        assert (errors, loop_errors) == ([], [])
+        [row] = items.values()
+        return row['item']
+
+    assert listed(record(1, 2)) == listed(record(1, 3))
+
+
 def carried_record(tmp_path, session):
     data = json.loads((tmp_path / f'{session}.json').read_text())
     [loop] = data['resume']['open_loops']
@@ -360,5 +401,3 @@ def test_a_keep_record_does_not_make_a_kept_item_look_missing_or_changed():
             'filing': {'items': [{'index': 0, 'status': 'pending', 'reason': 'Keep', 'item': loop, 'binding': None}]}}
     failures, warnings = checklist.filing_check(plan, data)
     assert failures == [] and any('explicitly kept' in warning for warning in warnings)
-    assert filing_catchup.filing_difference(written, loop) is None
-    assert 'keep_record' not in filing_catchup.merge_copies(written, loop)

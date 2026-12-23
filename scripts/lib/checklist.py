@@ -453,7 +453,8 @@ def ask_payload(item: Mapping[str, Any], subject: Mapping[str, Any],
     """Keep the complete proposal and provenance alongside the ask's text and choices."""
     text = (item["ask_text"] if item.get("applied") or item.get("user_fact") or item.get("proposed")
             else item.get("context", str(item)))
-    ask = {**copy.deepcopy(dict(item)), "text": text,
+    # A keep changes the record; with it in the payload one ask would read as a new one.
+    ask = {**copy.deepcopy(dict(_load_handoff_module().without_keep_record(item))), "text": text,
            "session_id": item.get("session_id") or subject.get("session_id"),
            "directory": subject.get("working_directory"),
            "ticket": (item.get("anchor") or {}).get("ticket"),

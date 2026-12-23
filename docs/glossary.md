@@ -233,7 +233,7 @@ A kept item's first-kept time, due date and reason, carried on the item as `keep
 _Avoid_: hold, timer
 
 **Overdue**:
-A carried item whose recorded or supplied due date is before the durable pass's UTC date. It fails the pass and stays carried. A wait on another person is never overdue.
+A carried item whose recorded or supplied due date is before the durable pass's UTC date, or that was first kept more than seven days before it. It fails the pass and stays carried. A wait on another person is never overdue.
 _Avoid_: expired, stale
 
 **Carry size**:
