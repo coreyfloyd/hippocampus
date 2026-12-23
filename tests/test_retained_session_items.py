@@ -305,9 +305,11 @@ def test_a_predecessor_never_restores_an_item_its_successor_settled(tmp_path, to
 
 @pytest.mark.parametrize('tool', TOOLS)
 @pytest.mark.parametrize('field', ['disposition', 'status'])
-@pytest.mark.parametrize('value', TERMINAL)
-def test_an_item_with_a_terminal_disposition_is_never_carried_and_says_so(tmp_path, tool, field, value):
-    settled = lesson(**{field: value})
+@pytest.mark.parametrize('value,written', [(word, word) for word in TERMINAL]
+                         + [(word, f'{word}: committed abc123') for word in TERMINAL]
+                         + [('applied', '  Applied: Committed ABC123  ')])
+def test_an_item_with_a_terminal_disposition_is_never_carried_and_says_so(tmp_path, tool, field, value, written):
+    settled = lesson(**{field: written})
     result = command(tmp_path, 'A', 'scripts/lib/handoff.py', 'checkpoint', '--cwd', tmp_path,
                      '--session-id', 'A', tool=tool, payload={
                          'resume': {'headline': 'Work', 'next_action': 'Continue', 'open_loops': [],
@@ -318,8 +320,9 @@ def test_an_item_with_a_terminal_disposition_is_never_carried_and_says_so(tmp_pa
     assert lessons(handoff(tmp_path, 'A')) == []
     row, = store(tmp_path)
     assert (row['disposition'], row['settled_by']) == (value, 'A')
-    assert row['reason'] == f"carried with {field} '{value}'; no filing step in this session settled it"
+    assert row['reason'] == f"carried with {field} '{written.strip()}'; no filing step in this session settled it"
     assert lessons(checkpoint(tmp_path, 'A', tool, resume={'open_loops': [settled]})) == []
+    assert len(store(tmp_path)) == 1
 
 
 @pytest.mark.parametrize('tool', TOOLS)
@@ -604,3 +607,111 @@ def test_an_item_the_wrap_keeps_is_written_even_after_an_earlier_receipt(tmp_pat
                      '--session-id', 'A', '--trigger', 'wrap', tool=tool, payload=kept)
     assert result.returncode == 0, result.stderr
     assert lessons(handoff(tmp_path, 'A')) == [lesson()]
+
+
+STILL_OPEN = [
+    'applied: 2 of 3 nodes; third pending', 'filed: not yet confirmed', 'done: awaiting review',
+    "applied: doesn't work on Linux", 'not applied', 'applied-ish: abc', 'undone: abc', 'completed: abc',
+    'recorded on ticket', 'done when CI passes', 'applied:', 'applied : abc',
+    *(f'applied: {detail}' for detail in (
+        'no tests', 'never ran', 'none of it', 'nothing landed', 'neither node', 'cannot push', 'can\u2019t push',
+        'waiting on CI', 'one remains', 'TODO docs', 'docs to do', 'held until Friday', 'unless CI fails',
+        'partially', 'incomplete', 'unfinished', 'all except the docs', 'still open', 'yet to merge', 'needs review',
+        'blocked on access', 'push failed', 'not_verified', 'pending_review', 'ci_failed', 'to_do')),
+]
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_unfinished_negated_and_partial_word_values_stay_carried(tmp_path, tool):
+    items = [lesson(context=f'Lesson {n}.', disposition=value) for n, value in enumerate(STILL_OPEN)]
+    for data in (checkpoint(tmp_path, 'A', tool, items=items), checkpoint(tmp_path, 'A', tool)):
+        assert [loop['disposition'] for loop in lessons(data)] == STILL_OPEN
+    assert store(tmp_path) == []
+
+
+def retain_row(tmp_path, session, *copies):
+    """A ledger row an earlier write left: these copies of one identity, with no receipt."""
+    ledger = tmp_path / 'ledger'
+    ledger.mkdir(exist_ok=True)
+    identity = [copies[0][field] for field in ('session_id', 'produced_at', 'type', 'context')]
+    with (ledger / f'session-touched-paths.{session}.jsonl').open('a') as handle:
+        handle.write(json.dumps({'kind': 'session_item', 'identity': identity, 'items': list(copies)}) + '\n')
+
+
+def checkpoint_report(tmp_path, session, tool, **payload):
+    result = command(tmp_path, session, 'scripts/lib/handoff.py', 'checkpoint', '--cwd', tmp_path,
+                     '--session-id', session, tool=tool, payload=continuation(**payload))
+    assert result.returncode == 0, result.stderr
+    return result.stdout
+
+
+DETAILED = 'applied: committed abc123'
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_a_terminal_copy_already_in_the_ledger_closes_with_one_receipt(tmp_path, tool):
+    retain_row(tmp_path, 'A', lesson(disposition=DETAILED))
+    assert 'Closed 1 carried item' in checkpoint_report(tmp_path, 'A', tool)
+    assert lessons(handoff(tmp_path, 'A')) == []
+    assert 'Closed' not in checkpoint_report(tmp_path, 'A', tool)
+    row, = store(tmp_path)
+    assert (row['disposition'], row['settled_by']) == ('applied', 'A')
+    assert row['reason'] == f"carried with disposition '{DETAILED}'; no filing step in this session settled it"
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_a_settle_step_receipt_wins_over_a_terminal_ledger_copy(tmp_path, tool):
+    retain_row(tmp_path, 'A', lesson(disposition=DETAILED))
+    settled = [{'item': lesson(), 'disposition': 'filed', 'reason': 'The lessons step filed it.'}]
+    assert 'Closed' not in checkpoint_report(tmp_path, 'A', tool, settled_items=settled)
+    row, = store(tmp_path)
+    assert (row['disposition'], row['reason']) == ('filed', 'The lessons step filed it.')
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+@pytest.mark.parametrize('written,spilled', [(True, 0), (False, 1), (True, 1)],
+                         ids=['written', 'spilled', 'written-beside-spilled'])
+def test_pickup_closes_written_and_spilled_copies_with_a_receipt(tmp_path, tool, written, spilled):
+    checkpoint(tmp_path, 'A', tool)
+    settled = lesson(disposition=DETAILED)
+    retain_row(tmp_path, 'A', settled)
+    data = handoff(tmp_path, 'A')
+    if written:
+        data['resume']['open_loops'].append(settled)
+    if spilled:
+        data['spilled_count'] = spilled
+    (tmp_path / 'A.json').write_text(json.dumps(data))
+    result = command(tmp_path, 'B', 'skills/pickup/scripts/pickup.py', '--handoff', tmp_path / 'A.json', tool=tool)
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert json.loads(result.stdout)['terminal_closed'] == 1
+    assert lessons(checkpoint(tmp_path, 'B', tool)) == []
+    row, = store(tmp_path)
+    assert (row['disposition'], row['settled_by']) == ('applied', 'B')
+    assert DETAILED in row['reason']
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+@pytest.mark.parametrize('where', ['supplied', 'ledger'])
+def test_an_open_copy_keeps_a_detailed_terminal_identity_open(tmp_path, tool, where):
+    open_copy = lesson(disposition='route through improve-harness')
+    copies = [lesson(disposition=DETAILED), open_copy]
+    if where == 'supplied':
+        data = checkpoint(tmp_path, 'A', tool, items=copies)
+    else:
+        retain_row(tmp_path, 'A', *copies)
+        data = checkpoint(tmp_path, 'A', tool)
+    assert lessons(data) == [open_copy]
+    assert store(tmp_path) == []
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_receipt_validation_and_artifact_rules_take_no_detail(tmp_path, tool):
+    code, summary = settle_identity(tmp_path, [dict(receipt(lesson()), disposition=DETAILED)], tool)
+    assert code == 1 and summary['written'] == 0
+    assert 'disposition must be one of' in summary['invalid'][0]['error']
+    artifact = {'type': 'artifact', 'context': 'Published page.', 'location': 'https://example.com/page',
+                'disposition': 'keep', 'status': 'done: published', 'session_id': 'A',
+                'produced_at': '2026-11-01T00:00:00Z'}
+    data = checkpoint(tmp_path, 'A', tool, resume={'open_loops': [artifact]})
+    assert data['resume']['open_loops'] == [artifact]
+    assert store(tmp_path) == []

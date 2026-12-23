@@ -991,7 +991,9 @@ def record_pickup(path: str, data: Mapping[str, Any], session_id: str) -> int:
         carried = [row["item"] for row in carried_items(data, predecessor, store=store)]
     _, count_line = decision_diagnostics([item for item in carried if may_carry(item, store)])
     sys.stdout.write(count_line)
-    receipts, closed = closing_receipts(carried, session_id, store)
+    # The filters above drop terminal copies, written or retained; each still needs its receipt.
+    receipts, closed = closing_receipts([*loops, *carried, *unsupplied_retained(predecessor, loops)],
+                                        session_id, store)
     store |= {receipt_key(receipt["identity"]) for receipt in receipts}
     if predecessor == session_id:
         retain_session_facts(data["resume"], session_id)
@@ -1211,12 +1213,29 @@ def settled_identities(path: str | None = None) -> set[tuple[str, ...]]:
     return set(cached[1])
 
 
-def terminal_disposition(item: Any) -> tuple[str, str] | None:
-    """The field and value of the item's own terminal disposition or status, if any."""
+# Detail after a terminal word that denies completion or names open work keeps the item carried.
+# Only letters and digits join a word, so the parts of a snake_case name (pending_review) count.
+OPEN_WORK = re.compile(
+    r"(?<![^\W_])(?:not|no|never|none|nothing|neither|nor|cannot|\w+n['’]t|pending|await(?:s|ed|ing)?"
+    r"|wait(?:s|ed|ing)?|remain(?:s|ed|ing|der)?|todos?|to[\s_-]+do|until|unless|partial(?:ly)?"
+    r"|incomplete|unfinished|except(?:s|ed|ing|ions?)?|still|yet|need(?:s|ed|ing)?"
+    r"|block(?:s|ed|ing|ers?)?|fail(?:s|ed|ing|ures?)?)(?![^\W_])", re.IGNORECASE)
+
+
+def terminal_disposition(item: Any) -> tuple[str, str, str] | None:
+    """The field, terminal word and full value of the item's own disposition or status, if any.
+
+    A value is terminal when it is a terminal word, alone or followed by a colon and detail
+    with no open-work word.
+    """
     for field in ("disposition", "status"):
         value = item.get(field) if isinstance(item, Mapping) else None
-        if isinstance(value, str) and value.strip().lower() in TERMINAL_DISPOSITIONS:
-            return field, value.strip().lower()
+        if not isinstance(value, str):
+            continue
+        word, colon, detail = value.strip().partition(":")
+        if word.lower() in TERMINAL_DISPOSITIONS and (
+                not colon or detail.strip() and not OPEN_WORK.search(detail)):
+            return field, word.lower(), value.strip()
     return None
 
 
@@ -1269,8 +1288,8 @@ def closing_receipts(items: Sequence[Any], session_id: str,
             found.setdefault(identity, dict(settlement_receipt(item, session_id, "recorded",
                                                                 "reported recorded at a checkpoint") or {}))
         elif terminal:
-            field, value = terminal
-            receipt = settlement_receipt(item, session_id, value, f"carried with {field} '{value}'; "
+            field, word, value = terminal
+            receipt = settlement_receipt(item, session_id, word, f"carried with {field} '{value}'; "
                                          "no filing step in this session settled it")
             found.setdefault(identity, dict(receipt or {}, terminal=True))
         else:
@@ -1368,6 +1387,17 @@ def retained_session_items(session_id: str, store: set[tuple[str, ...]] | None =
     store = settled_identities() if store is None else store
     return [item for identity, copies in items.items() if identity not in settled
             for item in copies if may_carry(item, store, identity)]
+
+
+def unsupplied_retained(session_id: str, supplied: Sequence[Any]) -> list[Any]:
+    """Every copy of the retained identities a write was not supplied, terminal copies included.
+
+    ``retained_session_items`` filters terminal copies out; ``closing_receipts`` needs them
+    to close them with a receipt, and keeps an identity open while any copy is open.
+    """
+    items, settled = _session_item_rows(session_id)
+    excluded = settled | {session_item_identity(item) for item in supplied}
+    return [item for identity, copies in items.items() if identity not in excluded for item in copies]
 
 
 def _distinct(items: Sequence[Any]) -> list[Any]:
@@ -1837,8 +1867,11 @@ def checkpoint(supplied: Mapping[str, Any], cwd: str, session_id: str, trigger: 
     corrected = "".join(line + "\n" for line in corrections)
     items = supplied_session_items(supplied)
     stored = settled_identities()
-    receipts, closed = closing_receipts(items, session_id, stored)
-    receipts += settled_item_receipts(supplied, session_id)
+    filed = settled_item_receipts(supplied, session_id)
+    # An identity a settle step filed already has its receipt, whatever an older copy says.
+    receipts, closed = closing_receipts([*items, *unsupplied_retained(session_id, items)], session_id,
+                                        stored | {receipt_key(receipt["identity"]) for receipt in filed})
+    receipts += filed
     # This write's own settlements already apply to the handoff it writes, and an item
     # its own filing report kept stays carried whatever an earlier receipt says.
     settled = stored | {receipt_key(receipt["identity"]) for receipt in receipts}
