@@ -791,6 +791,75 @@ def test_an_item_without_an_identity_keeps_the_delivered_ask_of_its_written_copy
     assert loops(tmp_path)[0]['delivered_ask'] == 'asks:earlier'
 
 
+@PROVIDERS
+@pytest.mark.parametrize('case', ['durable', 'ordinary', 'omitted', 'destination', 'content', 'undelivered'])
+def test_untyped_delivered_ask_through_pickup(tmp_path, provider, case):
+    loop = source('Untyped waiting item', choices=['approve', 'defer'], keep_record=record(10, -3))
+    loop.pop('type', None)
+    other = source('Another item', type='progress')
+    row = {'index': 0, 'rule': 'R3', 'status': 'pending', 'ask_delivery': 'requested'}
+    bad = {'index': 1, 'rule': 'R5', 'status': 'pending', 'read_status': 'ok'}
+    result = invoke(tmp_path, provider, items=[other], loops=[loop], rows=[row, bad], profile=asking)
+    assert result.returncode == 1
+    original = loops(tmp_path)[0]
+    destination = original['delivered_ask']
+    if case == 'undelivered':
+        data = json.loads((tmp_path / 'handoff.json').read_text())
+        del data['resume']['open_loops'][0]['delivered_ask']
+        (tmp_path / 'handoff.json').write_text(json.dumps(data))
+    env = session_env(tmp_path, provider)
+    env.pop('HANDOFF_PATH')
+    env['HANDOFF_STATE_DIR'] = str(tmp_path / 'state')
+    session_command(tmp_path, provider, env, 'skills/pickup/scripts/pickup.py', '--handoff',
+                    tmp_path / 'handoff.json', session='next')
+    env['HANDOFF_PATH'] = str(tmp_path / 'next.json')
+    supplied = dict(original)
+    if case == 'destination':
+        supplied['delivered_ask'] = 'asks:changed'
+    if case == 'content':
+        supplied['disposition'] = 'Changed disposition'
+    next_other = source('Successor filing', type='progress', session_id='next')
+    def checkpoint(session, items, durable=False):
+        payload = {'resume': {'headline': 'Next', 'next_action': 'Continue', 'session_summary': 'Resumed work.',
+                              'open_loops': items}, 'session_items': [next_other],
+                   'decision_capture': {'found': 0, 'reason': 'Fixture'}}
+        args = [sys.executable, str(ROOT / 'scripts/lib/handoff.py'), 'checkpoint', '--cwd', str(tmp_path),
+                '--session-id', session]
+        if durable:
+            (tmp_path / 'rows.json').write_text(json.dumps([filed(1)]))
+            args += ['--durable', '--user-profile', str(tmp_path / 'profile.json'), '--filing',
+                     str(tmp_path / 'rows.json'), '--report', str(tmp_path / 'report.json')]
+        return subprocess.run(args, input=json.dumps(payload), text=True, capture_output=True,
+                              env={**env, 'CLAUDE_SESSION_ID': session,
+                                   'CODEX_THREAD_ID': session if provider == 'codex' else ''})
+    if case in ('ordinary', 'omitted'):
+        assert checkpoint('next', [supplied] if case == 'ordinary' else []).returncode == 0
+    result = checkpoint('next', [supplied], durable=True)
+    written = json.loads((tmp_path / 'next.json').read_text())['resume']['open_loops'][0]
+    if case in ('destination', 'content', 'undelivered'):
+        assert result.returncode == 1, result.stdout + result.stderr + json.dumps(report(tmp_path))
+        assert report(tmp_path)['overdue'][0]['text'] == loop['context']
+        assert 'delivered_ask' not in written
+        return
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 'overdue' not in report(tmp_path)
+    assert report(tmp_path)['carried_without_row'][0]['text'] == loop['context']
+    assert written['delivered_ask'] == destination
+    def listed(session):
+        entries = json.loads(session_command(tmp_path, provider, env, 'scripts/lib/handoff.py', 'carried-items',
+                                             '--path', env['HANDOFF_PATH'], '--session-id', session, session=session))
+        assert next(e['item'] for e in entries if e['item']['context'] == loop['context'])['delivered_ask'] == destination
+    listed('next')
+    if case == 'ordinary':
+        env.pop('HANDOFF_PATH')
+        session_command(tmp_path, provider, env, 'skills/pickup/scripts/pickup.py', '--handoff',
+                        tmp_path / 'next.json', session='third')
+        env['HANDOFF_PATH'] = str(tmp_path / 'third.json')
+        assert checkpoint('third', [written]).returncode == 0
+        assert json.loads((tmp_path / 'third.json').read_text())['resume']['open_loops'][0]['delivered_ask'] == destination
+        listed('third')
+
+
 def test_copies_differing_only_in_the_delivered_ask_are_one_catch_up_item(tmp_path):
     [loop] = sources(1)
     store_path = tmp_path / 'handoffs'
