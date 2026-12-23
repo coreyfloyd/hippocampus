@@ -216,7 +216,7 @@ def receipt(response: Mapping[str, Any], expected: Mapping[str, Any]) -> dict[st
 
 def _as_judged(item: Mapping[str, Any]) -> dict[str, Any]:
     """The item without the session's carry bookkeeping, which is not part of the record."""
-    return {k: v for k, v in item.items() if k not in ('keep_record', 'writer_ask')}
+    return {k: v for k, v in item.items() if k not in ('keep_record', 'writer_ask', 'delivered_ask')}
 
 
 def lookup_request(kind: str, key: Mapping[str, str], item: Mapping[str, Any],

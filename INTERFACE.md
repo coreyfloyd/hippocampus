@@ -78,7 +78,7 @@ named it:
   stderr, names the count and then each item on its own line: its text (shortened when
   long) and its past `due`, or its first-kept date when only the seven days ran out.
   A `due` of the pass's date is on time. An item first kept more than seven days ago
-  stays overdue until it is filed or dropped.
+  stays overdue until it is filed or dropped, or has a delivered ask (below).
 - **Carry size:** written open loops plus spilled items, reported as `carry_size`
   beside `carry_limit`. Over the limit, `errors` names both and the pass exits 1; with
   the limit `false`, nothing fails. An unreadable or invalid `carry_limit` or
@@ -86,7 +86,18 @@ named it:
 
 A wait on another person (`status: "waiting"` with exactly one `anchor.ask` or
 `anchor.thread`) still needs a `due`, but is outside the seven-day window and never
-overdue; it counts toward the carry size. These failures change nothing about what is
+overdue; it counts toward the carry size. So is an item with a **delivered ask**: one
+whose ask a durable pass delivered, or whose `filed` row's receipt it validated, with
+the writer's acknowledgement naming the item and its owner. The pass records the ask's
+destination on the item as `delivered_ask`, retained with the item's identity and
+restored like the keep record, and shown by `carried-items`; record writes never
+receive it. A request, a `filed` status without a valid receipt, or a failed delivery
+records nothing and leaves an earlier record. A supplied `delivered_ask` is dropped
+unless the ledger retains it for that identity or, for an item with no session-item
+identity, the previously written handoff has it on that item. The ask route is unchanged: the item stays
+carried until a capture receipt, the answer row, a filing or a drop settles it, and it
+stays exempt until then, answered or not. A writer's scope question records a delivered
+ask too, though its row stays unsuccessful. These failures change nothing about what is
 written or filed: the handoff is written, items keep their identities and filed rows
 keep their receipts.
 
@@ -881,7 +892,7 @@ A per-kind record-write command receives one JSON
 request on stdin and returns one JSON response on stdout. `lookup` and `write`
 carry the item as filing judged it and the filing row with the unchanged identity:
 neither the `item` nor an item copy inside the filing row holds the item's
-`keep_record` or the writer's earlier ask (`writer_ask`). Claude Code and Codex send
+`keep_record`, `delivered_ask` or the writer's earlier ask (`writer_ask`). Claude Code and Codex send
 the same requests, asks included. Before any
 write, lookup returns either `{"status":"not_found"}` or
 `{"status":"found","receipt":{"identity":<same identity>,"destination":"durable location"}}`.

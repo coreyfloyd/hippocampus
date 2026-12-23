@@ -225,15 +225,19 @@ A retained session item that an earlier session in the resumed chain produced, c
 _Avoid_: foreign item, legacy item
 
 **Keep row**:
-The pending filing row with no rule that keeps an item carried as judged, with a reason. In a durable pass it also needs `due`, a calendar date (`YYYY-MM-DD`) no later than seven days after the item was first kept; a wait on another person (`status: "waiting"` with one `anchor.ask` or `anchor.thread`) is outside the seven days. The record step, the wrap and the sweep accept and echo `due` without requiring or checking it.
+The pending filing row with no rule that keeps an item carried as judged, with a reason. In a durable pass it also needs `due`, a calendar date (`YYYY-MM-DD`) no later than seven days after the item was first kept; a wait on another person (`status: "waiting"` with one `anchor.ask` or `anchor.thread`) and an item with a delivered ask are outside the seven days. The record step, the wrap and the sweep accept and echo `due` without requiring or checking it.
 _Avoid_: retention row, hold, pending row
 
 **Keep record**:
-A kept item's first-kept time, due date and reason, carried on the item as `keep_record` and retained with its identity in the session ledger. Only a durable pass writes it. A later keep row in a durable pass replaces the due date and reason and keeps the first-kept time; a copy supplied without the record, or with a later first-kept time, never resets it. An item with no session-item identity, an artifact included, has the record on its written handoff copy only. A filed or dropped item takes its record with it. A record write or ask delivery request never carries it, in any part.
+A kept item's first-kept time, due date and reason, carried on the item as `keep_record` and retained with its identity in the session ledger. Only a durable pass writes it. A later keep row in a durable pass replaces the due date and reason and keeps the first-kept time; a copy supplied without the record, or with a later first-kept time, never resets it. An item with no session-item identity, an artifact included, has the record on its written handoff copy only. A filed or dropped item takes its record with it. A record write or ask delivery request never carries it, in any part. A delivered ask leaves the record unchanged and exempts the item from its dates.
 _Avoid_: hold, timer
 
+**Delivered ask**:
+A carried item's ask that a durable pass delivered, or whose `filed` row's receipt it validated, with the ask writer's acknowledgement. It is recorded on the item as `delivered_ask`, the ask's destination, and retained with the item's identity; a supplied copy never adds it. The item is waiting on the user: outside the seven-day window, never overdue, still counted in the carry size, still settled only by its ask route. Distinct from the lesson outcome's `ask_delivered`, which records that a new-skill lesson's ask was raised so it is not raised again.
+_Avoid_: handed item, suspended keep, paused clock
+
 **Overdue**:
-A carried item whose recorded or supplied due date is before the durable pass's UTC date, or that was first kept more than seven days before it. It fails the pass and stays carried. A wait on another person is never overdue.
+A carried item whose recorded or supplied due date is before the durable pass's UTC date, or that was first kept more than seven days before it. It fails the pass and stays carried. A wait on another person and an item with a delivered ask are never overdue.
 _Avoid_: expired, stale
 
 **Carry size**:
