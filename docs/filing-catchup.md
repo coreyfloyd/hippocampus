@@ -166,11 +166,16 @@ receipt per identity (`settled_by: "filing-catchup:<node>"`), marks the row
 `closed` with `settled_at`, and counts it as settled for readiness; a later
 report lists it under `already_settled`, as it does a hidden copy the store
 already settles. An open copy of the identity in any handoff read, or in that
-session's ledger, keeps it open, a handoff that could not be read included.
+session's ledger, keeps it open, including in a handoff that parses but fails validation.
 An identity also offered with a judgment in the same `run` is left to that
 judgment: not closed by its own value and not listed. A store that cannot be read or written leaves
 the copies unclosed and reports the error. A handoff that spilled nothing is read
 as before. This applies to Claude Code and Codex.
+
+The sweep and catch-up check open copies across the entire handoff store, even
+when the sweep is scoped to one directory. An unreadable or unparseable handoff
+holds back closing hidden copies by their own values; their rows name that handoff
+and remain dry run until it can be read. The sweep keeps their handoffs.
 
 Untyped and empty loops are never filed: each is dropped with a recorded reason.
 Such a row's `identity`, repeated as its `receipt_identity`, adds a reserved

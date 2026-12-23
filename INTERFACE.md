@@ -493,7 +493,10 @@ it keeps its own ledger status. Only a catch-up drop settles an artifact by rece
 then no checkpoint restores it, even from a pending ledger row. Pickup and checkpoint record a receipt for such a terminal
 item whose reason says no filing step settled it, and report how many they closed:
 checkpoint prints a `Closed N carried item(s) ...` line and pickup's report has
-`terminal_closed`. The sweep and the catch-up pass record the same receipt for a
+`terminal_closed`. Both passes check open copies throughout the handoff store,
+including outside a sweep scope. An unreadable or unparseable handoff holds
+back closing by value; the dry-run row names it and the sweep keeps the source
+handoff until the store can be read. The sweep and the catch-up pass record the same receipt for a
 spilled handoff's hidden copy (see **Spilled items**).
 
 **Carry size.** When a written handoff carries more open loops than the carry limit

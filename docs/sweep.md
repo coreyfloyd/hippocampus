@@ -300,12 +300,17 @@ locally observed remote trunk; plain removal is explicitly unattempted.
 The main checkout is never proposed for removal. Failed checks raise proposed
 asks. Git remote refs are not fetched or changed by watch-only.
 
+The sweep and catch-up check open copies across the entire handoff store, even
+when the sweep is scoped to one directory. An unreadable or unparseable handoff
+holds back closing hidden copies by their own values; their rows name that handoff
+and remain dry run until it can be read. The sweep keeps their handoffs.
+
 A spilled handoff can hold copies the carry step hides because their own values
 settle them (`applied`, `applied: committed abc123`, a `done` status). For an
 abandoned session, `inspect` and the report list each under `terminal_closed`,
 and the handoff row counts them. Watch-only only lists them (`dry run`). Act mode
 writes one settlement receipt per identity (`settled_by` `sweep`) and reports
-`closed`. An open copy of the identity in any handoff in scope, or in that
+`closed`. An open copy of the identity in any handoff in the store, or in that
 session's ledger, keeps it open, a handoff that could not be read included when
 its JSON parses. An identity also offered with a judgment in the same run is left
 to that judgment: not closed by its own value and not listed. A handoff that

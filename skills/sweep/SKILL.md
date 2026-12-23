@@ -64,6 +64,11 @@ copy of the identity keeps it open, a judgment given for the same identity in
 another handoff takes its place, and a handoff that spilled nothing is read as
 before, its written copies offered for judgment. Report the count.
 
+The sweep and catch-up check open copies across the entire handoff store, even
+when the sweep is scoped to one directory. An unreadable or unparseable handoff
+holds back closing hidden copies by their own values; their rows name that handoff
+and remain dry run until it can be read. The sweep keeps their handoffs.
+
 Before choosing filing rules for an abandoned session, check each item's
 `identity_occurrences`, the number of copies of its identity in that handoff.
 A value greater than one is ambiguous: skip filing judgments
