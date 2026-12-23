@@ -37,6 +37,35 @@ def new_work():
     return dict(rule='R5', destination='new ticket', read_status='ok', priority='p2', priority_reason='Stated outcome')
 
 
+def test_terminal_check_and_pending_report(sandbox):
+    source(sandbox)
+    run = act(sandbox)
+    report = sandbox[0] / 'reports' / (run['run_id'] + '.md')
+    journal = report.with_suffix('.journal.json')
+    assert 'ended_at' not in run
+    assert 'binding work remains pending' in report.read_text()
+    result = command(sandbox, 'verify-complete', '--journal', str(journal), code=1)
+    assert run['run_id'] in result.stdout and 'phase planned' in result.stdout
+    assert 'pending work: 1' in result.stdout and 'complete' in result.stderr
+    finished = complete(sandbox, run)
+    assert finished['ended_at']
+    command(sandbox, 'verify-complete', '--journal', str(journal))
+
+
+def test_invalid_source_does_not_stop_valid_work(sandbox):
+    source(sandbox, 'valid')
+    invalid = source(sandbox, 'invalid')
+    data = json.loads(invalid.read_text())
+    data['resume']['session_history'] = []
+    invalid.write_text(json.dumps(data))
+    run = act(sandbox)
+    assert any(str(invalid) in str(error) for error in run['errors'])
+    finished = complete(sandbox, run)
+    assert finished['phase'] == 'completed'
+    assert invalid.exists()
+    assert not (sandbox[1] / 'valid.json').exists()
+
+
 def complete(sandbox, run, statuses=None, verb='complete'):
     statuses = statuses if statuses is not None else ['written'] * len(run['work'])
     rows = []
@@ -212,8 +241,14 @@ def test_removal_rechecks_and_protects_shared_worktrees(sandbox, kind, subdirect
     if kind in ('dirty', 'unmerged', 'locked'):
         assert done['phase'] == 'planned'
         assert any(w['operation'] == 'ask' for w in done['work'])
+        assert 'ended_at' not in done
+        report = sandbox[0] / 'reports' / (run['run_id'] + '.md')
+        assert 'receipt' in report.read_text().lower()
+        command(sandbox, 'verify-complete', '--journal', str(report.with_suffix('.journal.json')), code=1)
         done = complete(sandbox, done)
         assert done['phase'] == 'completed'
+        assert done['ended_at']
+        command(sandbox, 'verify-complete', '--journal', str(report.with_suffix('.journal.json')))
     if kind == 'clean':
         assert not path.exists()
 

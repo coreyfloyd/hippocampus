@@ -971,7 +971,10 @@ def require_idle():
 
 
 def save_act(path, report):
-    report['ended_at'] = datetime.now(timezone.utc).isoformat()
+    if report['phase'] == 'completed':
+        report.setdefault('ended_at', datetime.now(timezone.utc).isoformat())
+    else:
+        report.pop('ended_at', None)
     save_operation(path, report)
 
 
@@ -2069,7 +2072,11 @@ def render_report(report, journal=None, revision=None):
     lines = report_header(report, journal, revision)
     lines.extend(['', ('Watch-only: every action below is proposed; no action executed.'
                       if report['mode'] == 'watch-only' else
-                      'Act: outcomes and receipts describe executed actions. New this run lists created tickets.')])
+                      'Act incomplete: binding work remains pending; intent rows are not executed. Confirmed outcomes and receipts are shown.'
+                      if report.get('phase') == 'planned' else
+                      'Act: confirmed outcomes and receipts are shown. New this run lists created tickets.')])
+    if report.get('phase') == 'planned':
+        lines.append(f"Pending work: {sum(row.get('outcome') == 'intent' for row in report.get('work', []))}")
     judged = sum(row.get('outcome') not in ('not offered', 'ambiguous identity') for section in report['directories'].values()
                  for row in section['filing_outcomes'])
     sources = {row['path'] for section in report['directories'].values()
@@ -2409,7 +2416,7 @@ def execute_retention(config, now, save=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=('inspect', 'resolve-destination', 'run', 'complete', 'undo', 'complete-undo', 'retention'))
+    parser.add_argument('command', choices=('inspect', 'resolve-destination', 'run', 'complete', 'verify-complete', 'undo', 'complete-undo', 'retention'))
     parser.add_argument('--scope', help='all or a directory')
     parser.add_argument('--decisions', type=Path)
     parser.add_argument('--user-profile', type=Path)
@@ -2417,11 +2424,24 @@ def main(argv=None):
     parser.add_argument('--interactive', action='store_true')
     parser.add_argument('--run-id')
     parser.add_argument('--results', type=Path)
+    parser.add_argument('--journal', type=Path)
     parser.add_argument('--user-started', action='store_true')
     parser.add_argument('--knowledge-profile', type=Path,
                         help='complete: the knowledge profile (default ~/.config/hippocampus/profile.md)')
     args = parser.parse_args(argv)
     try:
+        if args.command == 'verify-complete':
+            if args.journal is None:
+                raise ValueError('verify-complete requires --journal')
+            report = read_journal(args.journal)['payload']
+            if report['mode'] != 'act':
+                raise ValueError('verify-complete requires an act journal')
+            pending = sum(row.get('outcome') == 'intent' for row in report['work'])
+            print(f"Run {report['run_id']}: phase {report['phase']}; pending work: {pending}.")
+            if report['phase'] != 'completed':
+                print('Resume the same run: perform pending intents and submit results with complete until completed.', file=sys.stderr)
+                return 1
+            return 0
         config = settings()
         if args.command in ('complete', 'undo', 'complete-undo', 'retention'):
             with store_lock():
