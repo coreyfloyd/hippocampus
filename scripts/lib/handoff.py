@@ -1652,6 +1652,17 @@ def carried_items(data: Mapping[str, Any], session_id: str, *, store=None) -> li
     return result
 
 
+def hidden_copies(data: Mapping[str, Any], session_id: str, listed: Sequence[Any]) -> list[Any]:
+    """The written and ledger copies ``carried_items`` left out of ``listed``, settling nothing.
+
+    A copy the session ledger itself marks settled is not one: the ledger is finished with it.
+    """
+    ledger_copies, settled = _session_item_rows(session_id)
+    written = [with_keep_record(loop, ledger_copies) for loop in data.get("resume", {}).get("open_loops", [])]
+    ledger = [item for identity, copies in ledger_copies.items() if identity not in settled for item in copies]
+    return _distinct([item for item in [*written, *ledger] if item not in listed])
+
+
 def missing_chain_facts(data: Mapping[str, Any]) -> list[str]:
     """Validate final coverage against the successor's own ledger, never a source file."""
     session_id = data.get("subject", {}).get("session_id", "")

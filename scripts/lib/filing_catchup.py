@@ -238,7 +238,7 @@ def written_before(data, cutoff):
     return written is None or written < sweep.timestamp(cutoff)
 
 
-def inventory(store, cutoff, receipts, paths=None):
+def inventory(store, cutoff, receipts, paths=None, closable=None):
     """Read both providers' handoffs without consulting sessions or knowledge.
 
     Returns the open items, the identities ``receipts`` already settle, source snapshots,
@@ -247,8 +247,13 @@ def inventory(store, cutoff, receipts, paths=None):
     error, never an item; it blocks readiness but not the other items of its handoff. A null
     ``open_loops`` in a handoff not written after the cutoff is a warning naming it. Copies of
     one identity resolve through ``resolve_copies``.
+
+    A copy the carry step hides from a spilled handoff (``sweep.hidden_items``) joins the
+    settled identities when a receipt settles it; one its own values settle, with no open
+    copy anywhere read, is added to ``closable``.
     """
     items, sources, errors, loop_errors, warnings = {}, {}, [], [], []
+    hidden, still_open = [], set()
     if store.is_symlink() or not store.is_dir():
         return items, [], sources, ['handoff store must be an existing regular directory'], [], warnings
     for path in sorted(store.glob('*.json') if paths is None else map(Path, paths)):
@@ -257,6 +262,8 @@ def inventory(store, cutoff, receipts, paths=None):
             data, null_loops = sweep.null_loops_as_empty(json.loads(raw))
             carried_items = sweep.carried_items(data, path)
             sources[str(path)] = snapshot
+            hidden += [(str(path), copy) for copy in sweep.hidden_items(data, path, carried_items)]
+            still_open |= sweep.open_identities(carried_items)
             if null_loops and written_before(data, cutoff):
                 warnings.append(str(path) + ': ' + sweep.NULL_LOOPS)
             subject = data.get('subject')
@@ -299,6 +306,20 @@ def inventory(store, cutoff, receipts, paths=None):
         else:
             errors += ['conflicting carried copies of identity ' + key + ': ' + conflict
                        for conflict in row.get('conflicts', [])]
+    for source, copy in hidden:
+        item = copy['item']
+        identity = handoff.loop_receipt_identity(item) or copy['identity']
+        if (not handoff._valid_history_time(identity['produced_at'])
+                or sweep.timestamp(identity['produced_at']) >= sweep.timestamp(cutoff)):
+            continue
+        key = handoff.carry_identity(item) or handoff.receipt_key(handoff.loop_receipt_identity(item))
+        if key in receipts:
+            settled += [entry for entry in settled_row({'identity': identity}, [key], receipts)
+                        if entry not in settled]
+        elif (closable is not None and (values := sweep.closing_values(item))
+              and handoff.session_item_identity(item) not in still_open):
+            closable.append(dict(source_handoff=source, identity=identity, type=item['type'], item=item,
+                                 **values, outcome='dry run'))
     return items, settled, sources, errors, loop_errors, warnings
 
 
@@ -503,17 +524,34 @@ def run(args):
     report = dict(node=args.node, cutoff=args.cutoff, started_at=datetime.now(timezone.utc).isoformat(),
                   mode=args.command, items=[], errors=[], warnings=[], ready_for_durable_filing=False)
     read = settlement_receipts(store)
-    items, settled, sources, problems, unfileable, notes = inventory(store, args.cutoff, read['receipts'])
+    closable = []
+    items, settled, sources, problems, unfileable, notes = inventory(store, args.cutoff, read['receipts'],
+                                                                    closable=closable)
     settled_ids = {sweep.identity_key(row['identity']): row['identity'] for row in settled}
+    closable_ids = {sweep.identity_key(row['identity']): row['identity'] for row in closable}
     report.update(errors=read['errors'] + problems + unfileable, warnings=store_warnings(read, settled) + notes,
                   sources=sources,
-                  unique_items=len(items) + len(settled_ids), unfiled_before_cutoff=len(items),
-                  already_settled=[], ignored_decisions=[
+                  unique_items=len(set(items) | set(settled_ids) | set(closable_ids)),
+                  unfiled_before_cutoff=len(items), already_settled=[], terminal_closed=closable,
+                  ignored_decisions=[
                       dict(identity=identity, reason='identity already settled; judgment not used')
-                      for key, identity in settled_ids.items() if key in by_identity])
+                      for key, identity in {**closable_ids, **settled_ids}.items()
+                      if key in by_identity and key not in items])
     add_settled(report, settled)
     save(report_path, report)
     store_failed, attempted = bool(read['errors']), set()
+    if args.command == 'run' and closable and not store_failed:
+        try:
+            receipts = sweep.close_copies(closable, 'filing-catchup:' + args.node,
+                                          handoff.settled_store_path(str(store)))
+        except OSError as error:
+            report['errors'].append('settled store ' + read['path'] + ' write failed: ' + str(error))
+        else:
+            for row in closable:
+                receipt = receipts.get(handoff.session_item_identity(row['item']))
+                if receipt:
+                    row.update(outcome='closed', settled_at=receipt['settled_at'], receipt=receipt)
+        save(report_path, report)
     for key, source in items.items():
         outcome = dict(source, status='pending', error='no filing judgment supplied')
         report['items'].append(outcome)
@@ -534,7 +572,7 @@ def run(args):
                 refreshed, now_settled, _, problems, _, _ = inventory(store, args.cutoff, fresh['receipts'],
                                                                 source['sources'])
                 mine = [row for row in now_settled if sweep.identity_key(row['identity']) == key]
-                if mine:
+                if mine and key not in refreshed:
                     add_settled(report, mine)
                     add_unique(report, 'warnings', store_warnings(dict(fresh, skipped=[]), mine))
                     outcome.pop('error')
@@ -571,8 +609,11 @@ def run(args):
     add_unique(report, 'warnings', store_warnings(read, settled) + notes)
     report['recount_sources'] = snapshots
     # A receipt the carry step wrote during the run settles the identity for both.
-    confirmed = {sweep.identity_key(row['identity']) for row in settled}
-    add_settled(report, settled)
+    confirmed = {sweep.identity_key(row['identity']) for row in settled} - set(current)
+    # What this run closed is reported as closed, not as already settled, unless it was also offered.
+    closed = {(sweep.identity_key(row['identity']), row['type']) for row in closable if row['outcome'] == 'closed'}
+    add_settled(report, [row for row in settled if (sweep.identity_key(row['identity']), row['type']) not in closed
+                         or sweep.identity_key(row['identity']) in items])
     # A drop's receipt settles its identity, so compare dropped rows with the copies as read without receipts.
     unsettled = (inventory(store, args.cutoff, {})[0]
                  if any(row['status'] == 'dropped' for row in report['items']) else {})

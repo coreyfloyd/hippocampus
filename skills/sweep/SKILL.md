@@ -57,6 +57,12 @@ take the offered copy's decision, so give them none. Items with
 recorded decision, so give them no decision. Items left out stay for a later run
 and the report counts them as `items_left`.
 
+A candidate's `terminal_closed` lists a spilled handoff's hidden copies that
+their own values settle. Give them no decision: act mode closes each with one
+receipt per identity and reports it `closed`; watch-only only lists it. An open
+copy of the identity keeps it open, and a handoff that spilled nothing is read as
+before, its written copies offered for judgment. Report the count.
+
 Before choosing filing rules for an abandoned session, check each item's
 `identity_occurrences`, the number of copies of its identity in that handoff.
 A value greater than one is ambiguous: skip filing judgments
@@ -168,7 +174,9 @@ are still processed into the same report. Command-level errors are reported
 explicitly; do not treat them as an empty store. Watch-only prints a report
 path; act mode prints JSON with `run_id`, `report`, `phase`, and `work`. Read the
 report. With no decisions the command gives a watch-only inventory even when
-act is configured. No archive or removal happens before completion. With the
+act is configured. So an act run with nothing to judge still passes
+`--decisions` with an empty array; that closes the `terminal_closed` copies and
+archives handled handoffs. No archive or removal happens before completion. With the
 auto-apply setting on, watch-only applies nothing and lists what act mode would
 apply under `would_apply`, each row with the outcome `would apply`.
 

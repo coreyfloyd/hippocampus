@@ -150,6 +150,41 @@ def identity_key(identity):
     return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
 
 
+def hidden_items(data, path, carried):
+    """The copies the carry step hides from a spilled handoff, apart from the ``carried`` listing.
+
+    Each is settled by the store or by its own values; an unspilled handoff hides none here.
+    """
+    if not data.get('spilled_count'):
+        return []
+    session = data.get('subject', {}).get('session_id', '')
+    return [{'item': item, 'identity': item_identity(item, data, path)}
+            for item in handoff.hidden_copies(data, session, [row['item'] for row in carried])]
+
+
+def closing_values(item):
+    """The field, bare word and full value that close a hidden copy on its own, else None.
+
+    Only a session item with a receipt identity closes so: never an artifact or untyped loop.
+    """
+    terminal = handoff.terminal_disposition(item) if handoff.session_item_identity(item) else None
+    return dict(zip(('field', 'word', 'value'), terminal)) if terminal else None
+
+
+def open_identities(rows):
+    """The identities a listing carries an open copy of; no other copy of one is closed."""
+    return {handoff.session_item_identity(row['item']) for row in rows
+            if not handoff.terminal_disposition(row['item'])}
+
+
+def close_copies(rows, settled_by, path):
+    """Write the checkpoint's receipt once per identity of ``rows``; the receipts written, by identity."""
+    receipts, _ = handoff.closing_receipts([row['item'] for row in rows], settled_by,
+                                           handoff.settled_identities(path))
+    handoff.write_settlement_receipts(receipts, path)
+    return {handoff.receipt_key(receipt['identity']): receipt for receipt in receipts}
+
+
 def subjects(data):
     subject = data.get('subject', {})
     if not isinstance(subject, dict):
@@ -277,15 +312,25 @@ def discover(scope, config, now):
             carried = carried_items(data, path)
             items = [item for index, item in enumerate(carried)
                      if handoff.receipt_key(handoff.loop_receipt_identity(item['item'], data, index)) not in settled]
+            closing = [dict(copy, type=copy['item']['type'], **values)
+                       for copy in hidden_items(data, path, carried)
+                       if (values := closing_values(copy['item']))
+                       and handoff.session_item_identity(copy['item']) not in settled]
             occurrences = Counter(identity_key(item['identity']) for item in items)
             for item in items:
                 item['identity_occurrences'] = occurrences[identity_key(item['identity'])]
             result['candidates'].append({'path': str(path), 'directory': directory or 'unknown directory',
                 'session_id': session or path.stem, 'activity_at': activity, 'idle_seconds': idle,
                 'abandoned': idle > config['idle_days'] * 86400,
-                'items': items, 'settled_loops': len(carried) - len(items), 'handoff': data, 'source_snapshot': source_snapshot, 'warnings': warnings})
+                'items': items, 'settled_loops': len(carried) - len(items), 'terminal_closed': closing,
+                'handoff': data, 'source_snapshot': source_snapshot, 'warnings': warnings})
         except (OSError, ValueError, TypeError, AttributeError) as exc:
             result['errors'].append({'path': str(path), 'reason': str(exc)})
+    # An open copy in any handoff of the scope, abandoned or not, keeps its identity open.
+    still_open = open_identities([row for candidate in result['candidates'] for row in candidate['items']])
+    for candidate in result['candidates']:
+        candidate['terminal_closed'] = [row for row in candidate['terminal_closed'] if candidate['abandoned']
+                                        and handoff.session_item_identity(row['item']) not in still_open]
     return result
 
 
@@ -728,8 +773,8 @@ def worktree_protection(discovery, report, checks, act=False):
                 for row in section['handoffs_kept']} if not act else set()
     if act:
         for section in report['directories'].values():
-            for row in section['filing_outcomes'] + section['asks_raised']:
-                if row['outcome'] not in ('written', 'already_written', 'dropped'):
+            for row in section['filing_outcomes'] + section['asks_raised'] + section.get('terminal_closed', []):
+                if row['outcome'] not in ('written', 'already_written', 'dropped', 'closed'):
                     retained.add(row['source_handoff'])
     protected = {}
     for candidate in discovery['candidates']:
@@ -857,6 +902,9 @@ def build_report(discovery, decisions, plan, ask, checks, interactive, started, 
             section['handoffs_kept'].append(dict(path=candidate['path'], outcome='kept',
                 reason='open-session check failed; abandonment unknown'))
             continue
+        if candidate.get('terminal_closed'):
+            section.setdefault('terminal_closed', []).extend(
+                dict(row, source_handoff=candidate['path'], outcome='dry run') for row in candidate['terminal_closed'])
         outcomes = []
         for item in candidate['items']:
             decision = decisions.get((candidate['path'], identity_key(item['identity'])))
@@ -908,7 +956,7 @@ def build_report(discovery, decisions, plan, ask, checks, interactive, started, 
             'worktree_check': clean_check,
             'destination': str(Path(candidate['path']).parent / 'archive' / Path(candidate['path']).name),
             'reason': 'all items would be filed or dropped' if archive else 'unfiled items, unbound ask, or uncommitted files',
-            **settled_loops(candidate)})
+            **handled_counts(candidate)})
     # The oldest items, lessons and knowledge alike, are applied first; the rest wait for a later run.
     # Copies of one item in several handoffs share one slot: its shared ledger settles them together.
     applying.sort(key=lambda entry: (produced(entry[1]['identity']), entry[1]['source_handoff']))
@@ -955,9 +1003,28 @@ def build_report(discovery, decisions, plan, ask, checks, interactive, started, 
     return report
 
 
-def settled_loops(candidate):
-    """How many settled untyped or empty loops the sweep skipped in this handoff, when any."""
-    return {'settled_loops': candidate['settled_loops']} if candidate.get('settled_loops') else {}
+def handled_counts(candidate):
+    """This handoff's settled loops the sweep skipped and hidden copies it closes, when any."""
+    counts = {'settled_loops': candidate.get('settled_loops'),
+              'terminal_closed': len(candidate.get('terminal_closed', []))}
+    return {key: count for key, count in counts.items() if count}
+
+
+def close_terminal(report):
+    """Act mode's receipts for the listed hidden copies; a failed write leaves each row ``dry run``."""
+    rows = [row for section in report['directories'].values() for row in section.get('terminal_closed', [])]
+    if not rows:
+        return
+    path = handoff.settled_store_path(str(Path(handoff.state_dir()).resolve()))
+    try:
+        receipts = close_copies(rows, 'sweep', path)
+    except OSError as error:
+        report['errors'].append({'path': path, 'reason': 'settled store write failed: ' + str(error)})
+        return
+    for row in rows:
+        receipt = receipts.get(handoff.session_item_identity(row['item']))
+        if receipt:
+            row.update(outcome='closed', receipt=receipt)
 
 
 def pending_path():
@@ -1234,6 +1301,7 @@ def plan_act(report, discovery, ask, config, path, persist=None):
                   discovery=discovery, ask_bound=ask is not None, ask_binding=ask)
     if report.get('auto_apply'):
         report['persist_binding'] = persist
+    close_terminal(report)
     created = 0
     tripwires = {}
     for directory, section in report['directories'].items():
@@ -1800,7 +1868,7 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
             section = report['directories'].get(candidate['directory'])
             if section is not None:
                 section['handoffs_kept'].append(dict(path=candidate['path'], outcome='kept',
-                    reason='session became active, open, or abandonment check failed'))
+                    reason='session became active, open, or abandonment check failed', **handled_counts(candidate)))
     for check in checks['results']:
         if check['outcome'] == 'failed' and check not in report['errors']:
             report['errors'].append(dict(check, reason='open-session check failed; no session counts as abandoned'))
@@ -1964,15 +2032,19 @@ def finish_act(report, discovery, ask, path, save, send_ask):
                 continue
             outcomes = [r for r in section['filing_outcomes'] if r['source_handoff'] == source]
             asks = [r for r in section['asks_raised'] if r['source_handoff'] == source]
+            unclosed = any(r['source_handoff'] == source and r['outcome'] != 'closed'
+                           for r in section.get('terminal_closed', []))
             initial_check = candidate.get('archive_worktree_check')
             live_check = (initial_check if any(Path(directory) == Path(root) or Path(root) in Path(directory).parents
                                               for root in removed_paths) else archive_worktree_check(candidate))
             clean = all(check is None or check['clean'] for check in (initial_check, live_check))
-            archived = (clean and not candidate['handoff'].get('uncommitted_files') and
+            archived = (clean and not unclosed and not candidate['handoff'].get('uncommitted_files') and
                         all(r['outcome'] in ('written', 'already_written', 'dropped') for r in outcomes) and
                         all(r['outcome'] in ('written', 'already_written') for r in asks))
             row = dict(path=source, outcome='kept', worktree_check=live_check,
-                       reason='unfiled items, asks, or uncommitted files', **settled_loops(candidate))
+                       reason='unfiled items, asks, or uncommitted files', **handled_counts(candidate))
+            if unclosed:
+                row['reason'] = 'a settlement receipt was not written'
             unpushed = [r for r in outcomes if r['outcome'] == 'not pushed']
             if unpushed:
                 row['reason'] = 'lesson commits not pushed: ' + '; '.join(
@@ -2101,6 +2173,7 @@ def render_report(report, journal=None, revision=None):
         details, seen = [], set()
         for key, title in (*(APPLY_SECTIONS if report.get('auto_apply') else ()), *SECTIONS,
                            ('filing_outcomes', 'Judged filing outcomes'),
+                           ('terminal_closed', 'Closed by their own values'),
                            ('handoff_warnings', 'Handoff lint warnings'),
                            ('worktrees_kept', 'Worktrees kept'), ('handoffs_kept', 'Handoffs kept')):
             rows = []
@@ -2486,6 +2559,7 @@ def main(argv=None):
             for candidate in discovery['candidates']:
                 if checks['failed'] or candidate['session_id'] in checks['session_ids']:
                     candidate['abandoned'] = False
+                    candidate['terminal_closed'] = []
             record = read_judged(config)
             offer(discovery, record, config['batch_size'])
             discovery['batch']['apply_limit'] = config['apply_limit']

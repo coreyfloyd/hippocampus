@@ -156,6 +156,20 @@ The recount compares a dropped row with the current copies, read without
 receipts, as it does a filed row: changed content gives a `recount_error` and
 leaves the identity unfiled, and the identity is removed from `already_settled`.
 
+A spilled handoff can hold copies the carry step hides because their own values
+settle them (`applied`, `applied: committed abc123`, a `done` status). `inspect`
+lists each one produced before the cutoff under `terminal_closed`, apart from
+`items`, with its `source_handoff`, `identity`, `type`, bare `word` and full
+`value`; it counts in `unique_items`, not in `unfiled_before_cutoff`, and a
+judgment for it is listed under `ignored_decisions`. `run` writes one settlement
+receipt per identity (`settled_by: "filing-catchup:<node>"`), marks the row
+`closed` with `settled_at`, and counts it as settled for readiness; a later
+report lists it under `already_settled`, as it does a hidden copy the store
+already settles. An open copy of the identity in any handoff read, or in that
+session's ledger, keeps it open. A store that cannot be read or written leaves
+the copies unclosed and reports the error. A handoff that spilled nothing is read
+as before. This applies to Claude Code and Codex.
+
 Untyped and empty loops are never filed: each is dropped with a recorded reason.
 Such a row's `identity`, repeated as its `receipt_identity`, adds a reserved
 `type`: `untyped_loop` for a loop with context but no session-item type, or

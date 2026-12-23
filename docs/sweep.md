@@ -295,6 +295,16 @@ locally observed remote trunk; plain removal is explicitly unattempted.
 The main checkout is never proposed for removal. Failed checks raise proposed
 asks. Git remote refs are not fetched or changed by watch-only.
 
+A spilled handoff can hold copies the carry step hides because their own values
+settle them (`applied`, `applied: committed abc123`, a `done` status). For an
+abandoned session, `inspect` and the report list each under `terminal_closed`,
+and the handoff row counts them. Watch-only only lists them (`dry run`). Act mode
+writes one settlement receipt per identity (`settled_by` `sweep`) and reports
+`closed`. An open copy of the identity in any handoff in scope, or in that
+session's ledger, keeps it open. A handoff that spilled nothing is read as
+before: its written copies are offered for judgment. This applies to Claude Code
+and Codex.
+
 A run with no work still writes a report with `nothing_to_do: true` and
 `Nothing to do.` This is distinct from a run with parse or discovery errors.
 
@@ -461,8 +471,9 @@ run's identity lookup resolves them.
 Asks carry the original item identity and producer, directory, linked ticket,
 and choices. An unbound or failed ask keeps its handoff. Uncommitted-files asks
 name the session, directory and files, and always keep their handoff. Archives
-are moves, preserve file bytes, and occur only after every item is filed or
-dropped and all asks succeeded. A delivered ask does not clear dirty work.
+are moves, preserve file bytes, and occur only after every item is filed,
+dropped or closed by its own values with its receipt written, and all asks
+succeeded. A delivered ask does not clear dirty work.
 Repository status must be clean both at planning and after bindings finish,
 including main checkouts and handoffs naming subdirectories; failed status
 reads keep the source. Discovery also snapshots source bytes and file metadata;

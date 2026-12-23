@@ -482,7 +482,8 @@ it keeps its own ledger status. Only a catch-up drop settles an artifact by rece
 then no checkpoint restores it, even from a pending ledger row. Pickup and checkpoint record a receipt for such a terminal
 item whose reason says no filing step settled it, and report how many they closed:
 checkpoint prints a `Closed N carried item(s) ...` line and pickup's report has
-`terminal_closed`.
+`terminal_closed`. The sweep and the catch-up pass record the same receipt for a
+spilled handoff's hidden copy (see **Spilled items**).
 
 **Carry size.** When a written handoff carries more open loops than the carry limit
 (`carry_limit`, section 2), `checkpoint` prints one line with the carry size (spilled
@@ -511,6 +512,19 @@ to preserve the hook's decision protocol). Pickup reports this count with
 The sweep offers spilled items for judgment and keeps the handoff until they settle;
 pickup's prune never archives a handoff with spilled items. The checklist report
 lists the asks of spilled items with those of written loops.
+
+The carry step's listing hides a copy that its own values settle. The sweep and
+the catch-up pass read a spilled handoff's hidden copies, written or spilled,
+apart from the offered items, and close each with one receipt per identity:
+`disposition` the bare word, `reason` the full value and that no filing step
+settled it, `destination` null, `settled_by` `sweep` or `filing-catchup:<node>`.
+Only an act run (of an abandoned session) and catch-up `run` write; watch-only
+and `inspect` only list the copy. An open copy of the identity in any handoff the
+pass reads, or in that session's ledger, keeps it open and nothing is closed. A
+hidden copy the store already settles is never closed again. Artifacts and
+untyped or empty loops never close on their own values, and a handoff that
+spilled nothing is read as before: its written copies are offered for judgment.
+This applies to Claude Code and Codex.
 
 `python3 scripts/lib/handoff.py carried-items --path <handoff> --session-id <session>`
 lists all unsettled carried copies as JSON rows with `identity` (producer, producing
@@ -1195,6 +1209,16 @@ report location or missing/stale report. Invalid, missing, symlinked or mismatch
 journals refuse without source changes or clearing the reservation; either
 artifact being a symlink refuses publication. No cross-file transaction or
 arbitrary older-copy rollback detection is promised.
+
+**Closed by their own values.** `inspect` lists each candidate's hidden copies
+(see **Spilled items**) under `terminal_closed`, apart from `items`, with
+`identity`, `item`, `type`, `field`, `word` and `value`; they take no batch slot
+and accept no decision. A run's report lists each under a `terminal_closed`
+section with `source_handoff` and `outcome`: `dry run`, or in act mode `closed`
+with its `receipt`, written at planning even with an empty decisions array. A
+kept or archived handoff row carries the number as `terminal_closed`, beside
+`settled_loops`. A failed receipt write is an error in the report; the row stays
+`dry run` and the handoff is kept. Undo leaves these receipts in place.
 
 The new CLI refuses old embedded-Markdown state without changing its artifacts.
 Finish old reservations using the matching previous package before upgrade;
