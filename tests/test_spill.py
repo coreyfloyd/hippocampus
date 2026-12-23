@@ -502,6 +502,17 @@ def hidden_lesson(session='A', **changes):
     return lesson(session, **{'context': 'Fixture terminal copy', 'produced_at': '2026-11-05T13:00:00Z', **changes})
 
 
+def test_a_close_words_the_receipt_by_value_and_counts_one_already_settled(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / 'scripts/lib'))
+    import sweep
+    rows = [{'item': hidden_lesson(disposition='applied', recorded=True)}]
+    path = str(tmp_path / 'settled.jsonl')
+    [first] = sweep.close_copies(rows, 'sweep', path).values()
+    assert first['disposition'] == 'applied' and first['settled_by'] == 'sweep'
+    [again] = sweep.close_copies(rows, 'filing-catchup:fixture', path).values()
+    assert again == first
+
+
 def age(path, data, written_at='2020-01-01T00:00:00Z'):
     data['written_at'] = written_at
     data['resume']['session_history'][-1].update(session_id=data['subject']['session_id'], produced_at=written_at)

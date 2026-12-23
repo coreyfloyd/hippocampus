@@ -191,11 +191,15 @@ def unread_open_identities(data):
 
 
 def close_copies(rows, settled_by, path):
-    """Write the checkpoint's receipt once per identity of ``rows``; the receipts written, by identity."""
-    receipts, _ = handoff.closing_receipts([row['item'] for row in rows], settled_by,
-                                           handoff.settled_identities(path))
+    """Write the checkpoint's receipt once per identity of ``rows``; each identity's stored receipt."""
+    # The copy's own value words the receipt, a copy also marked recorded included.
+    items = [{key: value for key, value in row['item'].items() if key != 'recorded'} for row in rows]
+    receipts, _ = handoff.closing_receipts(items, settled_by, handoff.settled_identities(path))
     handoff.write_settlement_receipts(receipts, path)
-    return {handoff.receipt_key(receipt['identity']): receipt for receipt in receipts}
+    # Read back, so an identity a concurrent write settled first counts as closed too.
+    wanted = {handoff.session_item_identity(item) for item in items}
+    return {key: row for row in handoff._ledger_records(path)
+            for key in [handoff.settlement_key(row)] if key in wanted}
 
 
 def subjects(data):
