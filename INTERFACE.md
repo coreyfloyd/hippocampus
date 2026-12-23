@@ -1270,6 +1270,7 @@ outcome `intent`, and returns JSON containing `run_id`, `report`, `journal`, `ph
 `work`. No archive or worktree removal happens at this step. Each work entry
 contains a stable `write_id`, `operation`, unchanged `identity`, producing
 `session_id`, `directory`, `source_handoff`, `text`, `rule` and `destination`.
+Each work entry carries the item as filing judged it; the agent sends that item unchanged.
 Record-write work also carries the selected `command`, retained with its receipt
 for undo through the same record write. Identity consists of the producing session, production time and text, never
 position. A successor keeps the original identity. Per-operation fields are:
