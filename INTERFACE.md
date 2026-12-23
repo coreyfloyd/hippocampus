@@ -553,9 +553,16 @@ ask-bound if its row uses R3, or R4 with `destination: ask`, and without an ask 
 row refuses the whole filing set (nothing filed, nothing lost). Pickup itself never files:
 the agent runs `checkpoint --durable` afterwards (see
 [Durable checkpoint](#durable-checkpoint-and-file-4h)). An identity also supplied as an unsettled copy in the same write stays
-open, and an identity the store already settled is neither closed nor counted again. An
-item the payload's own wrap `filing` report kept (neither filed nor dropped) is written
-whatever an earlier receipt says, since that filing is this write's judgment.
+open, and an identity the store already settled is neither closed nor counted again. A
+supplied item's own terminal value settles it at the write that receives it, whether or
+not the payload's own wrap `filing` report kept it (a row neither filed nor dropped). The
+values that count are those of the supplied open loops and session items, never the
+filing row's copy. A kept row overrides only an earlier receipt, since that filing is this
+write's judgment, and not when the write supplies a terminal copy of the identity and no
+open one. A kept row likewise overrides a `settled_items` receipt when an open copy of the
+identity is supplied beside it. For a kept row whose identity has a receipt and no carried copy, `wrap-check`
+and `report` warn `<text>: settled as <word>; not carried` instead of reporting the item
+missing or kept; a failed, uncertain or read-failed row still fails the wrap.
 These past-tense values state a fact: on a carried item they mean it is settled and close
 it machine-wide (except a terminal `disposition` beside an open `status`), so a writer states intent with plan words (`drop`, `file`, `keep`,
 `pending`), which are never terminal. A write's own receipts already apply to the
@@ -889,7 +896,10 @@ nothing expanded; now only that leading path prefix does.
 
 A per-kind record-write command receives one JSON
 request on stdin and returns one JSON response on stdout. `lookup` and `write`
-carry the complete item and filing row with the unchanged identity. Before any
+carry the item as filing judged it and the filing row with the unchanged identity:
+neither the `item` nor an item copy inside the filing row holds the item's
+`keep_record` or the writer's earlier ask (`writer_ask`). Claude Code and Codex send
+the same requests, asks included. Before any
 write, lookup returns either `{"status":"not_found"}` or
 `{"status":"found","receipt":{"identity":<same identity>,"destination":"durable location"}}`.
 A write returns `{"status":"saved","receipt":<same receipt shape>}`.
