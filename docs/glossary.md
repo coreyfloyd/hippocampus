@@ -13,7 +13,7 @@ The durable place a session's work is kept: tickets, project status, documents, 
 _Avoid_: handoff, session memory
 
 **Record write**:
-A user-bound command that writes one kind of record change: tickets, projects, documents, or scheduled jobs. The package record step looks up an item by its unchanged producing session, time, and text before writing it. Only a matching receipt proves the item was saved. Each kind is optional in the user checklist profile.
+A user-bound command that writes one kind of record change: tickets, projects, documents, scheduled jobs, decisions, or change logs. Its lookup and write requests, the filing row included, carry the item as filing judged it, without the session's carry bookkeeping (the keep record and the writer's earlier ask), in Claude Code and Codex alike. The package record step looks up an item by its unchanged producing session, time, and text before writing it. Only a matching receipt proves the item was saved. Each kind is optional in the user checklist profile.
 
 **Record read**:
 A read of the existing record through a user-bound skill. It is read-only: it reports ticket status and work carried by a resumed session without writing to the record. The user checklist profile binds the skill; a repository checklist profile cannot. The package record step calls record writes to save changes.
@@ -229,7 +229,7 @@ The pending filing row with no rule that keeps an item carried as judged, with a
 _Avoid_: retention row, hold, pending row
 
 **Keep record**:
-A kept item's first-kept time, due date and reason, carried on the item as `keep_record` and retained with its identity in the session ledger. Only a durable pass writes it. A later keep row in a durable pass replaces the due date and reason and keeps the first-kept time; a copy supplied without the record, or with a later first-kept time, never resets it. An item with no session-item identity, an artifact included, has the record on its written handoff copy only. A filed or dropped item takes its record with it.
+A kept item's first-kept time, due date and reason, carried on the item as `keep_record` and retained with its identity in the session ledger. Only a durable pass writes it. A later keep row in a durable pass replaces the due date and reason and keeps the first-kept time; a copy supplied without the record, or with a later first-kept time, never resets it. An item with no session-item identity, an artifact included, has the record on its written handoff copy only. A filed or dropped item takes its record with it. A record write or ask delivery request never carries it, in any part.
 _Avoid_: hold, timer
 
 **Overdue**:
