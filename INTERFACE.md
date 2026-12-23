@@ -1218,7 +1218,14 @@ concurrent mixed-version writers are unsupported.
 ```bash
 python3 scripts/lib/sweep.py run --scope all --decisions /example/decisions.json --user-profile /example/profile.md
 python3 scripts/lib/sweep.py complete --run-id <run-id> --results /example/results.json
+python3 scripts/lib/sweep.py verify-complete --journal /example/<run-id>.journal.json
 ```
+
+Planning exits successfully while work is pending. The read-only final check
+exits zero only for a completed act journal; otherwise it identifies the run,
+phase, pending count and recovery step. Both drivers and scheduled callers must
+use it; a report path or a finished agent turn is not completion evidence.
+Scheduled jobs must wire the check in their own workflow.
 
 Act `run` validates the agent's decisions, journals every planned write with
 outcome `intent`, and returns JSON containing `run_id`, `report`, `journal`, `phase` and

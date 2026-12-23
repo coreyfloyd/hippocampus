@@ -266,7 +266,15 @@ try different versions concurrently against a reserved store.
 Read the returned JSON and report. If `phase` is `planned`, completion added
 asks after a slot, worktree or open-session check: perform only new `intent`
 entries, then
-complete the **same run** again. Stop when `phase` is `completed`. Failed,
+complete the **same run** again. Then verify the authoritative journal:
+
+```bash
+python3 <package>/scripts/lib/sweep.py verify-complete --journal <journal-path>
+```
+
+Both Claude Code and Codex use this check. Scheduled callers must require its
+zero exit; a report path or an ended agent turn does not prove completion.
+The calling job must wire this gate in its own workflow. Failed,
 uncertain, unbound, ambiguous, read-failed and undecided items are retained.
 Report those outcomes, parse errors, actual archives/removals, tripwire
 excess items, and the report's `batch`: batch size, items left and whether the
