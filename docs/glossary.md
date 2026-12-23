@@ -233,7 +233,7 @@ A kept item's first-kept time, due date and reason, carried on the item as `keep
 _Avoid_: hold, timer
 
 **Delivered ask**:
-A carried item's ask that a durable pass delivered, or whose `filed` row's receipt it validated, with the ask writer's acknowledgement. It is recorded on the item as `delivered_ask`, the ask's destination, and retained with the item's identity; the item is waiting on the user: outside the seven-day window, never overdue, still counted in the carry size, still settled only by its ask route. Distinct from the lesson outcome's `ask_delivered`, which records that a new-skill lesson's ask was raised so it is not raised again.
+A carried item's ask that a durable pass delivered, or whose `filed` row's receipt it validated, with the ask writer's acknowledgement. It is recorded on the item as `delivered_ask`, the ask's destination, and retained with the item's identity; a supplied copy never adds it. The item is waiting on the user: outside the seven-day window, never overdue, still counted in the carry size, still settled only by its ask route. Distinct from the lesson outcome's `ask_delivered`, which records that a new-skill lesson's ask was raised so it is not raised again.
 _Avoid_: handed item, suspended keep, paused clock
 
 **Overdue**:

@@ -1139,18 +1139,52 @@ def _merged_keep_record(newer: dict[str, Any], older: dict[str, Any] | None) -> 
 
 
 def with_carry_marks(item: Any, retained: Mapping[tuple[str, ...], list[dict[str, Any]]]) -> Any:
-    """The item carrying its identity's retained keep record and delivered ask, whatever this copy says."""
-    copies = retained.get(session_item_identity(item))
-    if not copies:
+    """The item carrying its identity's retained keep record and delivered ask, whatever this copy says.
+
+    Only the ledger gives a session item its delivered ask: an unretained one is dropped.
+    """
+    identity = session_item_identity(item)
+    if identity is None:
         return item
+    copies = retained.get(identity)
     marks: dict[str, Any] = {}
-    record = keep_record(copies[0])
+    record = keep_record(copies[0]) if copies else None
     if record is not None:
         marks[KEEP_RECORD] = _merged_keep_record(record, keep_record(item))
-    ask = delivered_ask(copies[0])
+    ask = delivered_ask(copies[0]) if copies else None
     if ask is not None:
         marks[DELIVERED_ASK] = ask
+    elif DELIVERED_ASK in item:
+        item = {key: value for key, value in item.items() if key != DELIVERED_ASK}
     return dict(item, **marks) if marks else item
+
+
+def with_written_asks(supplied: Any, path: str) -> Any:
+    """Drop a supplied delivered ask the written handoff lacks, on an item with no session-item identity.
+
+    The ledger cannot hold that item, so its written copy is the only record of a delivery.
+    """
+    try:
+        written = [(delivered_ask(loop), without_carry_marks(loop))
+                   for loop in read_json(path)["resume"]["open_loops"]]
+    except (OSError, ValueError, TypeError, KeyError):
+        written = []
+
+    def judge(item: Any) -> Any:
+        if (not isinstance(item, Mapping) or DELIVERED_ASK not in item or session_item_identity(item)
+                or (delivered_ask(item), without_carry_marks(item)) in written):
+            return item
+        return {key: value for key, value in item.items() if key != DELIVERED_ASK}
+
+    if not isinstance(supplied, Mapping):
+        return supplied
+    result = dict(supplied)
+    resume = result.get("resume")
+    if isinstance(resume, Mapping) and isinstance(resume.get("open_loops"), list):
+        result["resume"] = dict(resume, open_loops=[judge(loop) for loop in resume["open_loops"]])
+    if isinstance(result.get("session_items"), list):
+        result["session_items"] = [judge(item) for item in result["session_items"]]
+    return result
 
 
 def without_carry_marks(item: Any) -> Any:
@@ -1964,6 +1998,7 @@ def checkpoint(supplied: Mapping[str, Any], cwd: str, session_id: str, trigger: 
     if not path:
         raise ValueError("checkpoint: a session id is required (--session-id or CLAUDE_SESSION_ID)")
     supplied, corrections = fill_producers(supplied, session_id)
+    supplied = with_written_asks(supplied, path)
     corrected = "".join(line + "\n" for line in corrections)
     items = supplied_session_items(supplied)
     stored = settled_identities()

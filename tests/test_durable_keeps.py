@@ -682,6 +682,42 @@ def test_the_delivered_ask_survives_every_later_write_and_pickup(tmp_path, monke
     listed('next.json', 'next')
 
 
+@PROVIDERS
+def test_a_copied_delivered_ask_does_not_exempt_a_rewritten_item(tmp_path, monkeypatch, provider):
+    loop, row = handoff_route(tmp_path, monkeypatch, 'knowledge-R3')
+    passes(pass_with(tmp_path, provider, loop, [row]), tmp_path)
+    [written] = loops(tmp_path)
+
+    # A new text is a new identity, which no ask was delivered for.
+    rewritten = {**written, 'context': 'Rewritten after the delivery'}
+    result = invoke(tmp_path, provider, items=[rewritten], rows=[keep(0, -1)])
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert [item['text'] for item in report(tmp_path)['overdue']] == [rewritten['context']]
+    assert {item['context']: item.get('delivered_ask') for item in loops(tmp_path)} == {
+        loop['context']: written['delivered_ask'], rewritten['context']: None}
+
+
+@PROVIDERS
+@pytest.mark.parametrize('identified', [True, False])
+def test_a_hand_written_delivered_ask_is_dropped(tmp_path, provider, identified):
+    loop = (source('Never delivered', type='knowledge') if identified
+            else {'context': 'Never delivered', 'disposition': 'File later'})
+    supplied = {**loop, 'delivered_ask': 'requested'}
+    result = invoke(tmp_path, provider, items=[], loops=[supplied], rows=[keep(0, -1)])
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert [item['text'] for item in report(tmp_path)['overdue']] == [loop['context']]
+    assert 'delivered_ask' not in loops(tmp_path)[0]
+
+
+@PROVIDERS
+def test_an_item_without_an_identity_keeps_the_delivered_ask_of_its_written_copy(tmp_path, provider):
+    loop = {'context': 'Handed without identity', 'disposition': 'File later', 'delivered_ask': 'asks:earlier'}
+    (tmp_path / 'handoff.json').write_text(json.dumps({'resume': {'open_loops': [loop]}}))
+    result = invoke(tmp_path, provider, durable=False, items=[], loops=[loop])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert loops(tmp_path)[0]['delivered_ask'] == 'asks:earlier'
+
+
 def test_copies_differing_only_in_the_delivered_ask_are_one_catch_up_item(tmp_path):
     [loop] = sources(1)
     store_path = tmp_path / 'handoffs'

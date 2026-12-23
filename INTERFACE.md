@@ -90,7 +90,9 @@ the writer's acknowledgement naming the item and its owner. The pass records the
 destination on the item as `delivered_ask`, retained with the item's identity and
 restored like the keep record, and shown by `carried-items`; record writes never
 receive it. A request, a `filed` status without a valid receipt, or a failed delivery
-records nothing and leaves an earlier record. The ask route is unchanged: the item stays
+records nothing and leaves an earlier record. A supplied `delivered_ask` is dropped
+unless the ledger retains it for that identity or, for an item with no session-item
+identity, the previously written handoff has it on that item. The ask route is unchanged: the item stays
 carried until a capture receipt, the answer row, a filing or a drop settles it, and it
 stays exempt until then, answered or not. A writer's scope question records a delivered
 ask too, though its row stays unsuccessful. These failures change nothing about what is
