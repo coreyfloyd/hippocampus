@@ -449,21 +449,31 @@ write, stop skeleton or wrap on the machine carries a session item or artifact w
 receipt, an untyped loop with a receipt that carries its own `session_id` and
 `produced_at` (an untyped loop named by its handoff, and any empty loop, are left to the
 carry step unchanged), or an item
-whose `disposition` or `status` is `captured`, `dropped`, `filed`, `applied`, `recorded`
-or `done`, whichever session supplies or retains it.
+whose own values settle it, whichever session supplies or retains it.
 
-A `disposition` or `status` is terminal when it is one of those words, ignoring case and
-surrounding space, alone or followed by a colon and detail (`applied: committed abc123`).
-The item stays carried when the detail is empty or holds a negation or open-work word:
-`not`, `no`, `never`, `none`, `nothing`, `neither`, `nor`, `cannot`, a contraction ending
-in `n't`, `pending`, `await`, `wait`, `remain`, `todo`, `to do`, `until`, `unless`,
-`partial`, `incomplete`, `unfinished`, `except`, `still`, `yet`, `need`, `blocked` or
-`failed`, or an inflected form of one; an underscore separates words (`pending_review`). The
-words alone do not catch all open work (`applied: 2 of 3 nodes` closes), so the receipt's
-`reason` keeps the full original value while its `disposition` is the bare word. Any other separator leaves the item carried (`recorded on
-ticket`, `done when CI passes`). A retained ledger copy, spilled or not, closes with its
-receipt even when the write does not supply it, unless a copy of the same identity is
-still open.
+A terminal `disposition` settles an item only when its `status` is absent or terminal: a
+present `status` that is not terminal keeps the item carried. A terminal `status` settles
+the item whatever its `disposition` says. A `status` that is missing, `null` or blank
+counts as absent; any other value that is not terminal is open.
+
+A `disposition` is terminal when it is `captured`, `dropped`, `filed`, `applied`,
+`recorded` or `done`. A `status` is terminal when it is one of those words, `completed` or
+`closed`; the receipt for a `completed` or `closed` status records `done`, and neither is a
+`disposition` or receipt word. Each word counts ignoring case and surrounding space, alone
+or followed by a colon and detail (`applied: committed abc123`). When both fields are
+terminal, the receipt's word and reason come from `disposition`. A finished item takes a
+terminal word or no `status`; a wait on another person (`status: "waiting"`) therefore
+stays carried until its ask or thread is answered.
+A value with a terminal word is not terminal when the detail is empty or holds a negation or
+open-work word: `not`, `no`, `never`, `none`, `nothing`, `neither`, `nor`, `cannot`, a
+contraction ending in `n't`, `pending`, `await`, `wait`, `remain`, `todo`, `to do`, `until`,
+`unless`, `partial`, `incomplete`, `unfinished`, `except`, `still`, `yet`, `need`, `blocked`
+or `failed`, or an inflected form of one; an underscore separates words (`pending_review`).
+The words alone do not catch all open work (`applied: 2 of 3 nodes` closes), so the
+receipt's `reason` keeps the full original value while its `disposition` is the bare word.
+Any other separator makes a value not terminal (`recorded on ticket`, `done when CI
+passes`). A retained ledger copy, spilled or not, closes with its receipt even when the
+write does not supply it, unless a copy of the same identity is still open.
 
 A wrap gives an artifact no receipt:
 it keeps its own ledger status. Only a catch-up drop settles an artifact by receipt, and
@@ -528,7 +538,7 @@ open, and an identity the store already settled is neither closed nor counted ag
 item the payload's own wrap `filing` report kept (neither filed nor dropped) is written
 whatever an earlier receipt says, since that filing is this write's judgment.
 These past-tense values state a fact: on a carried item they mean it is settled and close
-it machine-wide, so a writer states intent with plan words (`drop`, `file`, `keep`,
+it machine-wide (except a terminal `disposition` beside an open `status`), so a writer states intent with plan words (`drop`, `file`, `keep`,
 `pending`), which are never terminal. A write's own receipts already apply to the
 handoff it writes, and are saved as soon as that file is written, before its lint;
 pickup saves them before it copies the chain, so a retry after a failed store write

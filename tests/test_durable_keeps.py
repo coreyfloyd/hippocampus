@@ -254,6 +254,24 @@ def test_a_wait_on_another_person_is_outside_the_window(tmp_path, config, provid
 
 
 @PROVIDERS
+def test_a_wait_with_a_terminal_disposition_is_kept_like_any_wait(tmp_path, provider):
+    wait = source('Wait', status='waiting', disposition='filed: ask 42', anchor={'ask': 'ask:17'})
+    result = invoke(tmp_path, provider, items=[wait], rows=[keep(0, 20)])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 'overdue' not in report(tmp_path)
+    assert bare(loops(tmp_path)) == [wait] and settled(tmp_path) == []
+
+
+@PROVIDERS
+def test_a_wait_with_a_terminal_disposition_is_never_overdue(tmp_path, provider):
+    carried = [source('Wait', status='waiting', disposition='filed', anchor={'ask': 'ask:17'}), source('Other')]
+    seed(tmp_path, carried[0], record(2, -1))
+    invoke(tmp_path, provider, items=carried, rows=[filed(1)])
+    assert 'overdue' not in report(tmp_path)
+    assert bare(loops(tmp_path)) == carried[:1] and settled(tmp_path) == ['Other']
+
+
+@PROVIDERS
 def test_an_ended_wait_does_not_keep_its_later_due_date(tmp_path, provider):
     carried = sources(2)
     seed(tmp_path, carried[1], record(30, 20))

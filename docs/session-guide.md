@@ -403,11 +403,15 @@ than an artifact in the session ledger, keyed by `session_id`, `produced_at`, `t
 and `context`, and every later checkpoint, pre-compaction write, stop skeleton and
 wrap restores it, once, without the agent supplying it again. The wrap settles an
 item when it files or drops it or a native step returns its receipt; a later input
-copy with `recorded: true`, or with a terminal `disposition` or `status`, settles it too.
-A terminal value is `captured`, `dropped`, `filed`, `applied`, `recorded` or `done`, alone
-or followed by a colon and detail, such as `applied: committed abc123`. Detail with a
-negation or open-work word (`not`, `pending`, `blocked` and the others listed in
-`INTERFACE.md`) keeps the item carried, as does an open copy of the same item. A terminal
+copy with `recorded: true`, or whose own values settle it, settles it too. A terminal
+`disposition` settles an item only when its `status` is absent or terminal; a present
+`status` that is not terminal keeps it carried; a terminal `status` settles it. A terminal
+value is `captured`, `dropped`, `filed`, `applied`, `recorded` or `done`, alone or followed
+by a colon and detail, such as `applied: committed abc123`. A `status` may also be
+`completed` or `closed`, whose receipt records `done`. Detail with a negation or open-work
+word (`not`, `pending`, `blocked` and the others listed in `INTERFACE.md`) keeps the value
+from being terminal, and an open copy of the same item keeps it carried. A finished item
+takes a terminal word or no `status`. A settling
 copy that only the ledger holds closes with a receipt at the next checkpoint or pickup.
 Each settlement
 also writes a settlement receipt, keyed by `session_id`, `produced_at`, `type` and

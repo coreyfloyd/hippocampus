@@ -973,7 +973,7 @@ def resumed_chain(session_id: str) -> list[dict[str, Any]]:
 def record_pickup(path: str, data: Mapping[str, Any], session_id: str) -> int:
     """Copy the complete chain before pickup returns; retries add nothing twice.
 
-    Returns how many carried items it closed because their disposition or status was terminal.
+    Returns how many carried items it closed on their own values (``terminal_disposition``).
     """
     if not session_id:
         return 0  # A standalone inspection has no successor to write to.
@@ -1184,6 +1184,8 @@ def _session_item_rows(session_id: str) -> tuple[dict[tuple[str, ...], list[dict
 # The machine's settled-identity store: one settlement receipt per session-item or artifact
 # identity, whichever session settled it, so no session on the machine carries that item again.
 TERMINAL_DISPOSITIONS = ("captured", "dropped", "filed", "applied", "recorded", "done")
+# A terminal ``status`` word and the disposition its receipt records; two are status words only.
+STATUS_RECEIPT_WORDS = {**{word: word for word in TERMINAL_DISPOSITIONS}, "completed": "done", "closed": "done"}
 RECEIPT_FIELDS = ("identity", "disposition", "reason", "destination", "settled_at", "settled_by")
 RECEIPT_IDENTITY = ("session_id", "produced_at", "type", "text")
 
@@ -1299,19 +1301,33 @@ OPEN_WORK = re.compile(
 
 
 def terminal_disposition(item: Any) -> tuple[str, str, str] | None:
-    """The field, terminal word and full value of the item's own disposition or status, if any.
+    """The field, receipt word and full value that settle the item by its own values, if any.
 
     A value is terminal when it is a terminal word, alone or followed by a colon and detail
-    with no open-work word.
+    with no open-work word. A present status that is not terminal keeps the item open,
+    whatever its disposition says.
     """
-    for field in ("disposition", "status"):
-        value = item.get(field) if isinstance(item, Mapping) else None
-        if not isinstance(value, str):
-            continue
-        word, colon, detail = value.strip().partition(":")
-        if word.lower() in TERMINAL_DISPOSITIONS and (
-                not colon or detail.strip() and not OPEN_WORK.search(detail)):
-            return field, word.lower(), value.strip()
+    if not isinstance(item, Mapping):
+        return None
+    status = item.get("status")
+    status_word = _terminal_word(status, STATUS_RECEIPT_WORDS)
+    if not status_word and status is not None and not (isinstance(status, str) and not status.strip()):
+        return None
+    disposition = item.get("disposition")
+    word = _terminal_word(disposition, TERMINAL_DISPOSITIONS)
+    if word:
+        return "disposition", word, disposition.strip()
+    if status_word:
+        return "status", STATUS_RECEIPT_WORDS[status_word], status.strip()
+    return None
+
+
+def _terminal_word(value: Any, words: Sequence[str] | Mapping[str, str]) -> str | None:
+    if not isinstance(value, str):
+        return None
+    word, colon, detail = value.strip().partition(":")
+    if word.lower() in words and (not colon or detail.strip() and not OPEN_WORK.search(detail)):
+        return word.lower()
     return None
 
 
