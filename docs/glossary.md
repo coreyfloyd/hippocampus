@@ -249,7 +249,7 @@ The carry size above which checkpoint, pickup and lint report it and name the du
 _Avoid_: cap, threshold
 
 **Spilled item**:
-A retained session item a handoff write left out to stay under the carry limit. It stays unsettled in the session ledger. Pickup copies it to the successor; the sweep judges it; a durable checkpoint can file it. A copy its own values settle is not offered: the sweep and the catch-up pass close it with a receipt (act mode and `run`) or list it (watch-only and `inspect`), unless a copy of the identity they read is open. A handoff that spilled nothing is read as before. Later writes restore it as written items settle and free space.
+A retained session item a handoff write left out to stay under the carry limit. It stays unsettled in the session ledger. Pickup copies it to the successor; the sweep judges it; a durable checkpoint can file it. A copy its own values settle is not offered: the sweep and the catch-up pass close it with a receipt (act mode and `run`) or list it (watch-only and `inspect`). Both check the whole handoff store for an open copy of the identity, even when the sweep is scoped to a directory. An open copy keeps the item carried, and an unreadable handoff holds closing by value back until it can be read. A handoff that spilled nothing is read as before. Later writes restore it as written items settle and free space.
 
 **Pickup filing setting**:
 `pickup.filing` in the configuration, default off. When on, pickup reports the inherited items to file, and the agent files the ones it judges through a durable checkpoint right after the briefing. Items without a filing row, and any that fail to file, stay carried. It is independent of the sweep's mode.
