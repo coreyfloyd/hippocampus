@@ -1578,8 +1578,12 @@ def test_catch_up_reads_an_unspilled_handoff_as_before(tmp_path, tool):
 
 
 @pytest.mark.parametrize('tool', carry.TOOLS)
-def test_catch_up_stays_ready_when_a_closed_identity_is_also_offered(tmp_path, tool):
+@pytest.mark.parametrize('judged', [True, False])
+def test_catch_up_leaves_an_offered_identity_to_its_judgment(tmp_path, tool, judged):
     spilled_sources(tmp_path, tool)
+    if not judged:
+        rows = json.loads((tmp_path / 'decisions.json').read_text())
+        judge(tmp_path, *[row for row in rows if row['identity']['text'] != 'terminal A'])
     path = tmp_path / 'sources/A.json'
     data = json.loads(path.read_text())
     data['resume']['open_loops'].remove({})  # An empty loop is never filed by a run.
@@ -1590,5 +1594,60 @@ def test_catch_up_stays_ready_when_a_closed_identity_is_also_offered(tmp_path, t
     assert run(tmp_path).returncode == 0, report(tmp_path)
     out = report(tmp_path)
     assert out['unfiled_before_cutoff'] == 0
-    assert [row['outcome'] for row in out['terminal_closed']] == ['closed', 'closed']
-    assert [row['identity']['text'] for row in out['already_settled']] == ['terminal A']
+    offered = next(row for row in out['items'] if row['identity']['text'] == 'terminal A')
+    closed = [row['identity']['text'] for row in out['terminal_closed'] if row['outcome'] == 'closed']
+    if judged:
+        # The supplied judgment files it; no receipt says no filing step settled it.
+        assert offered['status'] == 'filed' and closed == ['terminal B']
+        assert 'terminal A' not in [row['identity']['text'] for row in carry.store(tmp_path)]
+    else:
+        assert offered['status'] == 'already_settled' and closed == ['terminal A', 'terminal B']
+
+
+@pytest.mark.parametrize('tool', carry.TOOLS)
+def test_catch_up_keeps_an_identity_open_in_a_handoff_it_cannot_read(tmp_path, tool):
+    spilled_sources(tmp_path, tool)
+    other = {'subject': {'session_id': 'C', 'working_directory': '/fixture'}, 'written_at': WRITTEN,
+             'resume': {'open_loops': [carry.lesson(context='terminal A'), 'not an object']}}
+    (tmp_path / 'sources/other.json').write_text(json.dumps(other))
+    assert run(tmp_path).returncode == 1
+    out = report(tmp_path)
+    assert [row['identity']['text'] for row in out['terminal_closed']] == ['terminal B']
+    assert 'terminal A' not in [row['identity']['text'] for row in carry.store(tmp_path)]
+
+
+@pytest.mark.parametrize('tool', carry.TOOLS)
+def test_a_spilled_drop_changed_before_its_receipt_is_reported(tmp_path, monkeypatch, tool):
+    import filing_catchup
+    handoff = filing_catchup.handoff
+    (tmp_path / 'config.json').write_text(json.dumps({'carry_limit': 1, 'carry_limit_mode': 'spill'}))
+    sources = tmp_path / 'sources'
+    sources.mkdir()
+    items = [{**item(f'open {i}', disposition='carry'), 'type': 'progress', 'session_id': 'A'} for i in range(2)]
+    data = carry.checkpoint(tmp_path, 'A', tool, items=items)
+    data['written_at'] = WRITTEN
+    (sources / 'A.json').write_text(json.dumps(data))
+    spilled = next(x for x in items if x not in data['resume']['open_loops'])
+    (tmp_path / 'profile.json').write_text(json.dumps({'name': 'fixture'}))
+    judge(tmp_path, {'identity': carrier_identity(spilled), 'rule': 'R6', 'reason': REASON})
+    for key, value in isolated_env(tmp_path).items():
+        monkeypatch.setenv(key, value)
+    write = handoff.write_settlement_receipts
+
+    def checkpoint_first(receipts, path):
+        # The live session rewrites the item between catch-up's re-read and its receipt.
+        identity = [spilled[field] for field in ('session_id', 'produced_at', 'type', 'context')]
+        with (tmp_path / 'ledger/session-touched-paths.A.jsonl').open('a') as stream:
+            stream.write(json.dumps({'kind': 'session_item', 'identity': identity,
+                                     'items': [{**spilled, 'anchor': {'ask': 'fixture-1'}}]}) + '\n')
+        return write(receipts, path)
+
+    monkeypatch.setattr(handoff, 'write_settlement_receipts', checkpoint_first)
+    monkeypatch.setattr(sys, 'argv', ['filing_catchup.py', 'run', '--node', 'fixture-node',
+        '--store', str(sources), '--cutoff', CUTOFF, '--user-profile', str(tmp_path / 'profile.json'),
+        '--decisions', str(tmp_path / 'decisions.json'), '--report', str(tmp_path / 'report.json')])
+    assert filing_catchup.main() == 1
+    out = report(tmp_path)
+    row = next(row for row in out['items'] if row['identity']['text'] == spilled['context'])
+    assert row['status'] == 'dropped' and 'content changed' in row['recount_error']
+    assert not out['ready_for_durable_filing']

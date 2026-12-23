@@ -520,7 +520,10 @@ apart from the offered items, and close each with one receipt per identity:
 settled it, `destination` null, `settled_by` `sweep` or `filing-catchup:<node>`.
 Only an act run (of an abandoned session) and catch-up `run` write; watch-only
 and `inspect` only list the copy. An open copy of the identity in any handoff the
-pass reads, or in that session's ledger, keeps it open and nothing is closed. A
+pass reads (one it could not read included, when its JSON parses), or in that
+session's ledger, keeps it open and nothing is closed. An identity also offered
+with a judgment in the same run is left to that judgment: not closed by its own
+value and not listed. A
 hidden copy the store already settles is never closed again. Artifacts and
 untyped or empty loops never close on their own values, and a handoff that
 spilled nothing is read as before: its written copies are offered for judgment.

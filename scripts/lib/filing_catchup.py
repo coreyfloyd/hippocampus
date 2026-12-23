@@ -238,7 +238,7 @@ def written_before(data, cutoff):
     return written is None or written < sweep.timestamp(cutoff)
 
 
-def inventory(store, cutoff, receipts, paths=None, closable=None):
+def inventory(store, cutoff, receipts, paths=None, closable=None, listing_store=None):
     """Read both providers' handoffs without consulting sessions or knowledge.
 
     Returns the open items, the identities ``receipts`` already settle, source snapshots,
@@ -250,17 +250,19 @@ def inventory(store, cutoff, receipts, paths=None, closable=None):
 
     A copy the carry step hides from a spilled handoff (``sweep.hidden_items``) joins the
     settled identities when a receipt settles it; one its own values settle, with no open
-    copy anywhere read, is added to ``closable``.
+    copy anywhere read, is added to ``closable``. ``listing_store`` replaces the settled
+    identities a spilled handoff's listing applies.
     """
     items, sources, errors, loop_errors, warnings = {}, {}, [], [], []
     hidden, still_open = [], set()
     if store.is_symlink() or not store.is_dir():
         return items, [], sources, ['handoff store must be an existing regular directory'], [], warnings
     for path in sorted(store.glob('*.json') if paths is None else map(Path, paths)):
+        data = None
         try:
             raw, snapshot = sweep.read_handoff_source(path)
             data, null_loops = sweep.null_loops_as_empty(json.loads(raw))
-            carried_items = sweep.carried_items(data, path)
+            carried_items = sweep.carried_items(data, path, listing_store)
             sources[str(path)] = snapshot
             hidden += [(str(path), copy) for copy in sweep.hidden_items(data, path, carried_items)]
             still_open |= sweep.open_identities(carried_items)
@@ -294,6 +296,7 @@ def inventory(store, cutoff, receipts, paths=None, closable=None):
                                           written_at_text=data.get('written_at')))
         except (OSError, ValueError, TypeError, AttributeError) as error:
             errors.append(str(path) + ': ' + str(error))
+            still_open |= sweep.unread_open_identities(data)
     settled = []
     for key, row in list(items.items()):
         resolve_copies(row)
@@ -527,6 +530,10 @@ def run(args):
     closable = []
     items, settled, sources, problems, unfileable, notes = inventory(store, args.cutoff, read['receipts'],
                                                                     closable=closable)
+    if args.command == 'run':
+        # An identity also offered with a judgment is left to it, never closed by its own value.
+        closable = [row for row in closable
+                    if (key := sweep.identity_key(row['identity'])) not in items or key not in by_identity]
     settled_ids = {sweep.identity_key(row['identity']): row['identity'] for row in settled}
     closable_ids = {sweep.identity_key(row['identity']): row['identity'] for row in closable}
     report.update(errors=read['errors'] + problems + unfileable, warnings=store_warnings(read, settled) + notes,
@@ -614,8 +621,9 @@ def run(args):
     closed = {(sweep.identity_key(row['identity']), row['type']) for row in closable if row['outcome'] == 'closed'}
     add_settled(report, [row for row in settled if (sweep.identity_key(row['identity']), row['type']) not in closed
                          or sweep.identity_key(row['identity']) in items])
-    # A drop's receipt settles its identity, so compare dropped rows with the copies as read without receipts.
-    unsettled = (inventory(store, args.cutoff, {})[0]
+    # A drop's receipt settles its identity, so compare dropped rows with the copies as read without receipts,
+    # a spilled handoff's receipted copies included.
+    unsettled = (inventory(store, args.cutoff, {}, listing_store=set())[0]
                  if any(row['status'] == 'dropped' for row in report['items']) else {})
     for row in report['items']:
         key = sweep.identity_key(row['identity'])

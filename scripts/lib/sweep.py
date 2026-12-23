@@ -127,10 +127,11 @@ def null_loops_as_empty(data):
     return data, False
 
 
-def carried_items(data, path):
+def carried_items(data, path, settled=None):
     """Every open loop is a carried item, typed or not, with the sweep's fallback identity.
 
-    The sweep and the catch-up pass both list items through this function.
+    The sweep and the catch-up pass both list items through this function. ``settled``
+    stands in for the settled-identity store in a spilled handoff's listing.
     """
     resume = data.get('resume')
     if not isinstance(resume, dict):
@@ -142,7 +143,7 @@ def carried_items(data, path):
         raise ValueError('carried item must be an object')
     if data.get('spilled_count'):
         session = data.get('subject', {}).get('session_id', '')
-        loops = [row['item'] for row in handoff.carried_items(data, session)]
+        loops = [row['item'] for row in handoff.carried_items(data, session, store=settled)]
     return [{'item': item, 'identity': item_identity(item, data, path)} for item in loops]
 
 
@@ -175,6 +176,18 @@ def open_identities(rows):
     """The identities a listing carries an open copy of; no other copy of one is closed."""
     return {handoff.session_item_identity(row['item']) for row in rows
             if not handoff.terminal_disposition(row['item'])}
+
+
+def unread_open_identities(data):
+    """The open copies of a handoff the pass could not read: its raw loops and session ledger."""
+    data = data if isinstance(data, dict) else {}
+    resume, subject = data.get('resume'), data.get('subject')
+    loops = resume.get('open_loops') if isinstance(resume, dict) else None
+    session = subject.get('session_id') if isinstance(subject, dict) else None
+    items = list(loops) if isinstance(loops, list) else []
+    if isinstance(session, str):
+        items += handoff.retained_session_items(session, set())
+    return open_identities([{'item': item} for item in items if isinstance(item, dict)])
 
 
 def close_copies(rows, settled_by, path):
@@ -262,7 +275,9 @@ def discover(scope, config, now):
         return result
     # The settled-identity store beside this handoff store, as catch-up reads it.
     settled = handoff.settled_identities(handoff.settled_store_path(str(store)))
+    unread_open = set()
     for path in sorted(store.glob('*.json')):
+        data = None
         try:
             source_bytes, source_snapshot = read_handoff_source(path)
             data = json.loads(source_bytes)
@@ -326,8 +341,10 @@ def discover(scope, config, now):
                 'handoff': data, 'source_snapshot': source_snapshot, 'warnings': warnings})
         except (OSError, ValueError, TypeError, AttributeError) as exc:
             result['errors'].append({'path': str(path), 'reason': str(exc)})
+            unread_open |= unread_open_identities(data)
     # An open copy in any handoff of the scope, abandoned or not, keeps its identity open.
-    still_open = open_identities([row for candidate in result['candidates'] for row in candidate['items']])
+    still_open = unread_open | open_identities(
+        [row for candidate in result['candidates'] for row in candidate['items']])
     for candidate in result['candidates']:
         candidate['terminal_closed'] = [row for row in candidate['terminal_closed'] if candidate['abandoned']
                                         and handoff.session_item_identity(row['item']) not in still_open]
@@ -1001,6 +1018,16 @@ def build_report(discovery, decisions, plan, ask, checks, interactive, started, 
     report['nothing_to_do'] = not report['directories'] and not report['errors']
     report['ended_at'] = datetime.now(timezone.utc).isoformat()
     return report
+
+
+def leave_judged(discovery, decisions):
+    """An identity also offered with a judgment is left to it, never closed by its own value."""
+    judged = {handoff.session_item_identity(item['item']) for candidate in discovery['candidates']
+              if candidate['abandoned'] for item in candidate['items']
+              if (candidate['path'], identity_key(item['identity'])) in decisions}
+    for candidate in discovery['candidates']:
+        candidate['terminal_closed'] = [row for row in candidate['terminal_closed']
+                                        if handoff.session_item_identity(row['item']) not in judged]
 
 
 def handled_counts(candidate):
@@ -2572,6 +2599,7 @@ def main(argv=None):
                 print(json.dumps(resolve_destinations(discovery, read_decisions(args.decisions, discovery))))
                 return 0
             rows = one_judgment(discovery, {**replayed(discovery, record), **read_decisions(args.decisions, discovery)})
+            leave_judged(discovery, rows)
             profile_path = args.user_profile
             if profile_path is None:
                 profile_path = Path(os.environ.get('CHECKLIST_USER_PROFILE') or

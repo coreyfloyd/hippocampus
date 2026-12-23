@@ -60,7 +60,8 @@ and the report counts them as `items_left`.
 A candidate's `terminal_closed` lists a spilled handoff's hidden copies that
 their own values settle. Give them no decision: act mode closes each with one
 receipt per identity and reports it `closed`; watch-only only lists it. An open
-copy of the identity keeps it open, and a handoff that spilled nothing is read as
+copy of the identity keeps it open, a judgment given for the same identity in
+another handoff takes its place, and a handoff that spilled nothing is read as
 before, its written copies offered for judgment. Report the count.
 
 Before choosing filing rules for an abandoned session, check each item's

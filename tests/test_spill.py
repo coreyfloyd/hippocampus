@@ -694,6 +694,48 @@ def test_an_open_copy_in_another_handoff_keeps_the_identity_open(sandbox, tool, 
 
 
 @pytest.mark.parametrize('tool', TOOLS)
+@pytest.mark.parametrize('where', ['open_loops', 'ledger'])
+def test_an_open_copy_in_an_unreadable_handoff_keeps_the_identity_open(sandbox, tool, where):
+    base, state, _, _ = sandbox
+    spilled(sandbox, tool)
+    ledger_row(base, 'A', hidden_lesson(disposition='applied'))
+    other = json.loads((state / 'A.json').read_text())
+    other.pop('spilled_count')
+    other['subject']['session_id'] = 'B'
+    other['resume']['open_loops'] = ['not an object']
+    if where == 'ledger':
+        ledger_row(base, 'B', hidden_lesson())
+    else:
+        other['resume']['open_loops'].append(hidden_lesson())
+    age(state / 'B.json', other)
+    assert inspect(sandbox)['A']['terminal_closed'] == []
+    report(sandbox, '--user-profile', str(act_profile(sandbox)))
+    assert store(base) == []
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_a_judged_copy_elsewhere_keeps_its_evidence_receipt(sandbox, tool):
+    base, state, _, _ = sandbox
+    spilled(sandbox, tool)
+    copy = hidden_lesson(disposition='applied')
+    ledger_row(base, 'A', copy)
+    other = json.loads((state / 'A.json').read_text())
+    other.pop('spilled_count')
+    other['subject']['session_id'] = 'B'
+    other['resume']['open_loops'] = [copy]
+    age(state / 'B.json', other)
+    [offered] = inspect(sandbox)['B']['items']
+    judged = base / 'judged.json'
+    judged.write_text(json.dumps([{'handoff': str(state / 'B.json'), 'identity': offered['identity'],
+                                   'rule': 'R1', 'read_status': 'ok', 'destination': 'AGENTS.md'}]))
+    profile = act_profile(sandbox)
+    _, result = report(sandbox, '--decisions', str(judged), '--user-profile', str(profile))
+    assert 'terminal_closed' not in result['directories'][str(base)]
+    [written] = store(base)
+    assert (written['destination'], written['reason']) == ('AGENTS.md', 'already in place under R1')
+
+
+@pytest.mark.parametrize('tool', TOOLS)
 def test_artifacts_untyped_and_receipted_copies_are_never_closed(sandbox, tool):
     base = sandbox[0]
     path = spilled(sandbox, tool)

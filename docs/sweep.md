@@ -301,7 +301,10 @@ abandoned session, `inspect` and the report list each under `terminal_closed`,
 and the handoff row counts them. Watch-only only lists them (`dry run`). Act mode
 writes one settlement receipt per identity (`settled_by` `sweep`) and reports
 `closed`. An open copy of the identity in any handoff in scope, or in that
-session's ledger, keeps it open. A handoff that spilled nothing is read as
+session's ledger, keeps it open, a handoff that could not be read included when
+its JSON parses. An identity also offered with a judgment in the same run is left
+to that judgment: not closed by its own value and not listed. A handoff that
+spilled nothing is read as
 before: its written copies are offered for judgment. This applies to Claude Code
 and Codex.
 
