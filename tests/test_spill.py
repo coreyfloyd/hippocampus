@@ -7,8 +7,10 @@ from datetime import datetime, timezone
 
 import pytest
 
-from test_retained_session_items import command, checkpoint, checkpoint_output, handoff, lesson, ROOT
-from test_sweep import sandbox
+from test_retained_session_items import (command, checkpoint, checkpoint_output, handoff, lesson, pickup_report,
+                                         settle_identity, receipt, store, ROOT, TOOLS)
+from test_sweep import act_profile, report, sandbox
+from test_sweep import command as sweep_command
 
 
 def configure(tmp_path, mode='spill'):
@@ -483,3 +485,310 @@ def test_durable_final_write_keeps_every_copy_of_a_spilled_identity(tmp_path, mo
     assert listed.returncode == 0, listed.stderr
     assert bare([row['item'] for row in json.loads(listed.stdout)]) == twins
     assert bare(latest_ledger_copies(tmp_path, 'fixture')) == twins
+
+
+# hippocampus#621: a spilled handoff's hidden copies that their own values settle.
+
+PLAN = 'route through improve-harness'
+TERMINAL_COPIES = [
+    ({'disposition': 'applied'}, 'disposition', 'applied', 'applied'),
+    ({'disposition': 'applied: committed abc123'}, 'disposition', 'applied', 'applied: committed abc123'),
+    ({'status': 'done'}, 'status', 'done', 'done'),
+    ({'status': 'completed: all nodes'}, 'status', 'done', 'completed: all nodes'),
+]
+
+
+def hidden_lesson(session='A', **changes):
+    return lesson(session, **{'context': 'Fixture terminal copy', 'produced_at': '2026-11-05T13:00:00Z', **changes})
+
+
+def test_a_close_words_the_receipt_by_value_and_counts_one_already_settled(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / 'scripts/lib'))
+    import sweep
+    rows = [{'item': hidden_lesson(disposition='applied', recorded=True)}]
+    path = str(tmp_path / 'settled.jsonl')
+    [first] = sweep.close_copies(rows, 'sweep', path).values()
+    assert first['disposition'] == 'applied' and first['settled_by'] == 'sweep'
+    [again] = sweep.close_copies(rows, 'filing-catchup:fixture', path).values()
+    assert again == first
+
+
+def age(path, data, written_at='2020-01-01T00:00:00Z'):
+    data['written_at'] = written_at
+    data['resume']['session_history'][-1].update(session_id=data['subject']['session_id'], produced_at=written_at)
+    path.write_text(json.dumps(data))
+    when = datetime.fromisoformat(written_at.replace('Z', '+00:00')).timestamp()
+    os.utime(path, (when, when))
+
+
+def ledger_row(base, session, *copies):
+    identity = [copies[0][key] for key in ('session_id', 'produced_at', 'type', 'context')]
+    with (base / 'ledger' / f'session-touched-paths.{session}.jsonl').open('a') as stream:
+        stream.write(json.dumps({'kind': 'session_item', 'identity': identity, 'items': list(copies)}) + '\n')
+
+
+def spilled(sandbox, tool, session='A', loops=None, **checkpoint_args):
+    base, state, config, env = sandbox
+    config.write_text(json.dumps({'carry_limit': 4, 'carry_limit_mode': 'spill',
+                                  'sweep': {'report_location': str(base / 'reports'), 'idle_days': 1}}))
+    env['HANDOFF_LEDGER_DIR'] = str(base / 'ledger')
+    data = checkpoint(base, session, tool, items=items(session) if loops is None else loops, **checkpoint_args)
+    age(state / f'{session}.json', data)
+    return state / f'{session}.json'
+
+
+def inspect(sandbox, *args):
+    return {row['session_id']: row for row in
+            json.loads(sweep_command(sandbox, 'inspect', '--scope', 'all', *args).stdout)['candidates']}
+
+
+def open_evidence(base, *sessions):
+    path = base / 'open.json'
+    path.write_text(json.dumps({'session_ids': list(sessions), 'method': 'fixture inspection'}))
+    return ['--open-sessions', str(path)]
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+@pytest.mark.parametrize('fields,field,word,value', TERMINAL_COPIES)
+def test_sweep_inspect_lists_a_hidden_terminal_copy_apart_from_items(sandbox, tool, fields, field, word, value):
+    base = sandbox[0]
+    path = spilled(sandbox, tool)
+    before = inspect(sandbox)['A']
+    assert before['terminal_closed'] == []
+    copy = hidden_lesson(**fields)
+    ledger_row(base, 'A', copy)
+    candidate = inspect(sandbox)['A']
+    [row] = candidate['terminal_closed']
+    assert (row['item'], row['field'], row['word'], row['value']) == (copy, field, word, value)
+    assert row['identity']['text'] == copy['context']
+    assert candidate['items'] == before['items']
+    decisions = base / 'decisions.json'
+    decisions.write_text(json.dumps([{'handoff': str(path), 'identity': row['identity'], 'rule': 'R6'}]))
+    refused = sweep_command(sandbox, 'run', '--scope', 'all', '--decisions', str(decisions), code=1)
+    assert 'unknown decision identity' in refused.stderr
+    assert inspect(sandbox, *open_evidence(base, 'A'))['A']['terminal_closed'] == []
+    age(path, json.loads(path.read_text()), datetime.now(timezone.utc).isoformat())
+    young = inspect(sandbox)['A']
+    assert not young['abandoned'] and young['terminal_closed'] == []
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_watch_only_lists_and_counts_without_a_receipt(sandbox, tool):
+    base = sandbox[0]
+    path = spilled(sandbox, tool)
+    ledger_row(base, 'A', hidden_lesson(disposition='applied: committed abc123'))
+    _, result = report(sandbox)
+    section = result['directories'][str(base)]
+    [row] = section['terminal_closed']
+    assert (row['source_handoff'], row['outcome'], row['word'], row['value']) == (
+        str(path), 'dry run', 'applied', 'applied: committed abc123')
+    assert section['handoffs_kept'][0]['terminal_closed'] == 1
+    assert store(base) == []
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+@pytest.mark.parametrize('fields,field,word,value', TERMINAL_COPIES)
+def test_act_closes_with_one_receipt_and_keeps_an_unfinished_handoff(sandbox, tool, fields, field, word, value):
+    base = sandbox[0]
+    path = spilled(sandbox, tool)
+    ledger_row(base, 'A', hidden_lesson(**fields))
+    profile = act_profile(sandbox)
+    _, result = report(sandbox, '--user-profile', str(profile))
+    section = result['directories'][str(base)]
+    [row] = section['terminal_closed']
+    [written] = store(base)
+    assert row['outcome'] == 'closed' and row['receipt'] == written
+    assert (written['disposition'], written['destination'], written['settled_by']) == (word, None, 'sweep')
+    assert written['reason'] == f"carried with {field} '{value}'; no filing step in this session settled it"
+    assert section['handoffs_kept'][0]['terminal_closed'] == 1 and path.exists()
+    candidate = inspect(sandbox)['A']
+    assert candidate['terminal_closed'] == []
+    assert 'Fixture terminal copy' not in [item['identity']['text'] for item in candidate['items']]
+    report(sandbox, '--user-profile', str(profile))
+    assert store(base) == [written]
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_act_with_nothing_to_judge_closes_archives_and_stays_closed_for_pickup(sandbox, tool):
+    base, state, _, _ = sandbox
+    path = spilled(sandbox, tool)
+    code, _ = settle_identity(base, [receipt(item) for item in items()], tool)
+    assert code == 0
+    copy = hidden_lesson(disposition='applied')
+    ledger_row(base, 'A', copy)
+    profile = act_profile(sandbox)
+    _, result = report(sandbox, '--user-profile', str(profile))
+    section = result['directories'][str(base)]
+    [archived] = section['handoffs_archived']
+    assert archived['terminal_closed'] == 1 and not path.exists()
+    closed = [row for row in store(base) if row['settled_by'] == 'sweep']
+    assert [row['identity']['text'] for row in closed] == [copy['context']]
+    (base / 'A.json').write_text((state / 'archive/A.json').read_text())
+    assert not pickup_report(base, 'B', 'A', tool).get('terminal_closed')
+    successor = checkpoint(base, 'B', tool)
+    assert copy['context'] not in [loop['context'] for loop in successor['resume']['open_loops']]
+    assert len(store(base)) == 8
+    listed = command(base, 'A', 'scripts/lib/handoff.py', 'carried-items', '--path', base / 'A.json',
+                     '--session-id', 'A', tool=tool)
+    assert copy['context'] not in [row['item']['context'] for row in json.loads(listed.stdout)]
+
+    # Undo restores the archive and leaves the receipts, listing none of them.
+    output = json.loads(sweep_command(sandbox, 'undo', '--run-id', result['run_id'], '--user-started').stdout)
+    assert output['work'] == [] and len(output['archive_restorations']) == 1
+    results = base / 'reversals.json'
+    results.write_text('[]')
+    sweep_command(sandbox, 'complete-undo', '--run-id', result['run_id'], '--results', str(results))
+    assert path.exists() and len(store(base)) == 8
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_a_failed_receipt_write_keeps_the_handoff_and_reports_the_store(sandbox, tool):
+    base = sandbox[0]
+    path = spilled(sandbox, tool)
+    ledger_row(base, 'A', hidden_lesson(disposition='applied'))
+    (base / 'ledger/settled-identities.jsonl').mkdir()
+    profile = act_profile(sandbox)
+    _, result = report(sandbox, '--user-profile', str(profile))
+    [error] = result['errors']
+    assert 'settled-identities.jsonl' in error['path']
+    section = result['directories'][str(base)]
+    assert section['terminal_closed'][0]['outcome'] == 'dry run'
+    assert section['handoffs_kept'][0]['terminal_closed'] == 1 and path.exists()
+    assert {row['outcome'] for row in section['filing_outcomes']} == {'pending judgment'}
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+@pytest.mark.parametrize('fields', [
+    {}, {'disposition': 'applied: not yet on mini'}, {'disposition': 'applied', 'status': 'open'},
+    {'disposition': 'applied', 'status': 'waiting', 'anchor': {'ask': 'fixture-1'}},
+    {'disposition': 'recorded on ticket'}])
+def test_an_unsettled_hidden_value_is_offered_as_an_item(sandbox, tool, fields):
+    base = sandbox[0]
+    spilled(sandbox, tool)
+    copy = hidden_lesson(**fields)
+    ledger_row(base, 'A', copy)
+    candidate = inspect(sandbox)['A']
+    assert copy in [row['item'] for row in candidate['items']] and candidate['terminal_closed'] == []
+    report(sandbox, '--user-profile', str(act_profile(sandbox)))
+    assert store(base) == []
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_an_open_copy_in_the_same_ledger_keeps_the_identity_open(sandbox, tool):
+    base = sandbox[0]
+    spilled(sandbox, tool)
+    ledger_row(base, 'A', hidden_lesson(disposition='applied: committed abc123'), hidden_lesson())
+    candidate = inspect(sandbox)['A']
+    texts = [row['identity']['text'] for row in candidate['items']]
+    assert texts.count('Fixture terminal copy') == 1 and candidate['terminal_closed'] == []
+    report(sandbox, '--user-profile', str(act_profile(sandbox)))
+    assert store(base) == []
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+@pytest.mark.parametrize('other_is_open', [False, True])
+def test_an_open_copy_in_another_handoff_keeps_the_identity_open(sandbox, tool, other_is_open):
+    base, state, _, _ = sandbox
+    spilled(sandbox, tool)
+    ledger_row(base, 'A', hidden_lesson(disposition='applied'))
+    other = json.loads((state / 'A.json').read_text())
+    other.pop('spilled_count')
+    other['subject']['session_id'] = 'B'
+    other['resume']['open_loops'] = [hidden_lesson()]
+    age(state / 'B.json', other)
+    evidence = open_evidence(base, *(['B'] if other_is_open else []))
+    candidates = inspect(sandbox, *evidence)
+    assert candidates['A']['terminal_closed'] == []
+    assert [row['item'] for row in candidates['B']['items']] == [hidden_lesson()]
+    report(sandbox, '--user-profile', str(act_profile(sandbox)), *evidence)
+    assert store(base) == []
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+@pytest.mark.parametrize('where', ['open_loops', 'ledger'])
+def test_an_open_copy_in_an_unreadable_handoff_keeps_the_identity_open(sandbox, tool, where):
+    base, state, _, _ = sandbox
+    spilled(sandbox, tool)
+    ledger_row(base, 'A', hidden_lesson(disposition='applied'))
+    other = json.loads((state / 'A.json').read_text())
+    other.pop('spilled_count')
+    other['subject']['session_id'] = 'B'
+    other['resume']['open_loops'] = ['not an object']
+    if where == 'ledger':
+        ledger_row(base, 'B', hidden_lesson())
+    else:
+        other['resume']['open_loops'].append(hidden_lesson())
+    age(state / 'B.json', other)
+    assert inspect(sandbox)['A']['terminal_closed'] == []
+    report(sandbox, '--user-profile', str(act_profile(sandbox)))
+    assert store(base) == []
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_a_judged_copy_elsewhere_keeps_its_evidence_receipt(sandbox, tool):
+    base, state, _, _ = sandbox
+    spilled(sandbox, tool)
+    copy = hidden_lesson(disposition='applied')
+    ledger_row(base, 'A', copy)
+    other = json.loads((state / 'A.json').read_text())
+    other.pop('spilled_count')
+    other['subject']['session_id'] = 'B'
+    other['resume']['open_loops'] = [copy]
+    age(state / 'B.json', other)
+    [offered] = inspect(sandbox)['B']['items']
+    judged = base / 'judged.json'
+    judged.write_text(json.dumps([{'handoff': str(state / 'B.json'), 'identity': offered['identity'],
+                                   'rule': 'R1', 'read_status': 'ok', 'destination': 'AGENTS.md'}]))
+    profile = act_profile(sandbox)
+    _, result = report(sandbox, '--decisions', str(judged), '--user-profile', str(profile))
+    assert 'terminal_closed' not in result['directories'][str(base)]
+    [written] = store(base)
+    assert (written['destination'], written['reason']) == ('AGENTS.md', 'already in place under R1')
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_artifacts_untyped_and_receipted_copies_are_never_closed(sandbox, tool):
+    base = sandbox[0]
+    path = spilled(sandbox, tool)
+    artifact = {'type': 'artifact', 'context': 'Fixture artifact', 'session_id': 'A',
+                'produced_at': '2026-11-05T13:00:00Z', 'location': 'notes.md', 'disposition': 'keep',
+                'status': 'done'}
+    untyped = {'context': 'Fixture untyped loop', 'disposition': 'done'}
+    receipted = hidden_lesson(context='Fixture receipted', disposition='applied')
+    data = json.loads(path.read_text())
+    data['resume']['open_loops'] += [artifact, untyped, receipted]
+    age(path, data)
+    assert settle_identity(base, [receipt(receipted)], tool)[0] == 0
+    candidate = inspect(sandbox)['A']
+    offered = [row['item'] for row in candidate['items']]
+    assert artifact in offered and untyped in offered and receipted not in offered
+    assert candidate['terminal_closed'] == []
+
+
+@pytest.mark.parametrize('tool', TOOLS)
+def test_an_unspilled_handoff_offers_its_terminal_copies_as_before(sandbox, tool):
+    from test_record_writes import store as writer
+    base, state, config, env = sandbox
+    env['HANDOFF_LEDGER_DIR'] = str(base / 'ledger')
+    config.write_text(json.dumps({'carry_limit_mode': 'report', 'sweep': {'report_location': str(base / 'reports')}}))
+    data = checkpoint(base, 'A', tool)
+    loops = [hidden_lesson(disposition='applied: committed abc123'),
+             {'type': 'decision', 'context': 'Fixture decision', 'session_id': 'A',
+              'produced_at': '2026-11-05T13:00:00Z', 'disposition': 'filed', 'entry': 'record',
+              'author': 'Fixture user', 'author_role': 'user', 'location': 'fixture thread',
+              'decision_record': {'title': 'Fixture', 'scope': {'area': 'fixture'}, 'text': 'Do it', 'options': [],
+                                  'why': 'Fixture reason'}}]
+    assert not data.get('spilled_count')
+    data['resume']['open_loops'] = loops
+    age(state / 'A.json', data)
+    candidate = inspect(sandbox)['A']
+    assert [row['item'] for row in candidate['items']] == loops and candidate['terminal_closed'] == []
+    profile = base / 'decisions-profile.json'
+    profile.write_text(json.dumps({'name': 'fixture', 'record_writes': {'decisions': writer(base, name='decided')}}))
+    filed = base / 'filed.json'
+    filed.write_text(json.dumps([{'handoff': str(state / 'A.json'), 'identity': candidate['items'][1]['identity'],
+                                  'rule': 'R1', 'read_status': 'ok', 'reason': 'Claimed filed'}]))
+    _, result = report(sandbox, '--decisions', str(filed), '--user-profile', str(profile))
+    assert 'terminal_closed' not in result['directories'][str(base)]
+    requests = (base / 'decided.requests.jsonl').read_text().splitlines()
+    assert [json.loads(line)['operation'] for line in requests] == ['lookup']
