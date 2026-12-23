@@ -22,7 +22,7 @@ Choose the rule, read evidence, priority where needed, and destination kind.
 `documents`, `scheduled_jobs`, `decisions`, `logs`; R7 defaults to decisions for a
 decision item and to documents otherwise, R2/R5 to tickets.
 Commitments with `time`, `scheduled_at`, `due_at`, or `recurrence` use
-scheduled_jobs when bound, otherwise tickets. Unapproved user decisions go to ask;
+scheduled_jobs when bound, otherwise tickets. Unclear user decisions go to ask;
 R6 drops with a reason. R1 settles lessons, knowledge and decisions with evidence as described below; other R1 items drop with a reason. Knowledge and lessons keep their native capture steps.
 Read-dependent rules require a successful record read before any write.
 Do not invent a successful read when the binding is unavailable.
@@ -167,45 +167,34 @@ next field.
 Decision capture finds every user decision in the conversation and carried items
 and suggests one decision record per decision. Checklist always runs it; checkpoint
 runs it with `durable`. When the user says "capture decisions", run this record
-step for decision items only: the same finding and approval, then `record`, now.
+step for decision items only: the same finding and filing, then `record`, now.
 
-A user decision item keeps `type: "decision"` and its unchanged `session_id`,
-`produced_at` and `context`, plus `entry: "record"`, `author`, `author_role: "user"`,
-and `location` (the
-source of the user's decision). Its `decision_record` holds `scope` (exactly one of
-`{"area": ...}`, `{"repository": "owner/repo"}`, `{"project": slug}`), `title`,
-`text` (what was decided), `options` (text array, may be empty) and `why`;
-optionally `date`, `rule_link` (link the rule's home, never copy the rule) and
-`supersedes` (the earlier record's number). Show the proposal and its scope before
-approval. The decision itself does not approve the record. Auto-apply never approves it.
+A user decision item keeps `type: "decision"`, its unchanged identity, `entry: "record"`,
+`author`, `author_role: "user"`, `user_statement` (the user's exact words), and
+`location` (a link or message reference to those words). Its `decision_record` holds
+`scope` (exactly one of area, repository or project), `title`, `text`, `options`
+(an array, possibly empty), and `why`; optional fields are `date`, `rule_link`, and
+`supersedes`. Never substitute an agent's paraphrase, relay or inferred preference
+for the user's words. An unclear statement, question or request for options gets
+one R3 ask with `ask_text` quoting the statement and explaining what is unclear,
+and give choices. Never ask only whether it may be recorded.
 
-With the user present, obtain explicit approval of each proposal. Its R7 row carries
-`answer: "approve"` and nonempty `approval_source` pointing to the user's approval;
-the module sends it through the `decisions` record write with its identity lookup.
-The writer chooses the folder from the scope; never name one. When it answers
-`failed` with an `ask` (a scope it cannot place), the row is `pending`, the carried
-item keeps that ask as `writer_ask`, and the filing report holds it once: run the ask
-binding with it and refile under the user's answer. Durable checkpoint and catch-up
-deliver it through the ask writer themselves. Missing approval, binding or receipt keeps the item.
-The documents record write refuses every decision and names the decisions kind.
-
-Without the user, use R3 with approve/decline choices. `file` and `record` take
-`--unattended`, and also read it from the session (unattended mode or a pending
-unattended wrap); then any user-decision row that would write stays pending,
-the module raises the R3 ask payload, and no decision record is written. Durable checkpoint delivers
-that ask through the ask writer itself. Otherwise invoke the ask binding with
-the full proposal and the original identity; collect its saved-owner receipt. The
-configured ask owner owes the user that approval, and nothing is written. A later
-session files the approved proposal under R7 with its unchanged identity and
-approval source. A decline drops it under R6 with a reason. An unbound or failed
-ask keeps the whole proposal carried.
+File a clear statement under R7 through the `decisions` record write, whether or not
+the user is present. The statement is the approval; the filing row's
+`approval_source` is its `location`. List recorded decisions in the attended reply
+so the user can correct them. Missing words or source keep the item carried and
+name the missing field. The writer looks up the identity first; an existing record
+settles it without another write or ask. A failed write keeps the item and its error,
+without a confirmation ask. If the writer cannot place a scope and returns an ask,
+carry and deliver that specific ask as `writer_ask`. The documents record write
+refuses every decision and names the decisions kind.
 
 An agent decision tied to no ticket is an agent decision log entry: `entry:
 "agent_log"`, `author` (the agent), `author_role: "agent"`, and `decision_record` with `scope`, `text` and
 `why`. File it under R7 without approval. An agent decision tied to a ticket stays
 an R2 comment on that ticket through the tickets record write; the decisions kind
 refuses an item with `anchor.ticket` or a top-level `ticket`. Any decision not marked as the agent's is the
-user's and needs approval on every kind, including a ticket comment.
+user's; other record kinds still require their own explicit approval.
 
 A change log entry has `record_kind: "logs"`, `author`, and `change_log` with
 `scope`, `subject` and `text` (optional `date`, `links`, `subject_link`). It files
@@ -227,6 +216,5 @@ with a non-empty `destination` naming evidence and `read_status: "ok"`. Its
 settlement receipt says `applied`, `captured` or `recorded`, with that evidence as
 destination; missing evidence fails only that row and keeps its item carried.
 This applies to wrap, durable checkpoint, sweep and catch-up, including spilled
-items. Sweep still looks up user decisions in the decisions record: no hit raises
-an R3 ask. Catch-up never drops these types under R1 or R6. Commitments use
+items. Sweep still looks up user decisions in the decisions record: no hit files the clear sourced statement under R7. Catch-up never drops these types under R1 or R6. Commitments use
 `anchor.ticket` or top-level `ticket`; a non-object anchor fails the row.

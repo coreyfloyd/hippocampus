@@ -50,7 +50,7 @@ CARRIES = {"record": ["progress", "commitment", "decision", "artifact"], "knowle
 STATUSES = ("run", "carried", "pending", "failed")
 UNATTENDED_RULE = ("Nobody is present to answer: a step that needs the user's answer reports "
                    "pending with the answer it needs, writes nothing, and the checklist continues. "
-                   "Before the handoff, apply the filing rules; user decisions go to the ask binding.")
+                   "Before the handoff, apply the filing rules; file clear sourced user decisions.")
 
 
 def _spine_steps_named(value: Any) -> list[str]:
@@ -452,6 +452,7 @@ def ask_payload(item: Mapping[str, Any], subject: Mapping[str, Any],
                 binding: Mapping[str, str] | None = None) -> dict[str, Any]:
     """Keep the complete proposal and provenance alongside the ask's text and choices."""
     text = (item["ask_text"] if item.get("applied") or item.get("user_fact") or item.get("proposed")
+            or (record_write.user_decision(item) and item.get("ask_text"))
             else item.get("context", str(record_write._as_judged(item))))
     # A keep or a delivery marks the item; with a mark in the payload one ask would read as a new one.
     ask = {**copy.deepcopy(dict(_load_handoff_module().without_carry_marks(item))), "text": text,
@@ -464,8 +465,7 @@ def ask_payload(item: Mapping[str, Any], subject: Mapping[str, Any],
 
 
 WRITER_ASK_REASON = "awaiting the user's answer to the writer's ask"
-UNATTENDED_DECISION = ("unattended: a user decision is never filed without the user; "
-                       "it becomes an R3 ask with approve/decline choices")
+
 
 
 def writer_ask_payload(item: Mapping[str, Any], writer_ask: Mapping[str, Any], subject: Mapping[str, Any],
@@ -690,25 +690,9 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
         if binding == "record":
             binding = record_write.kind_for(rule, item, row, writes)
             bindings.setdefault(binding, None)
-        if (unattended and binding in record_write.KINDS and status in ("pending", "filed")
-                and record_write.user_decision(item)):
-            # S4.2: without the user, the decision is raised as an ask and nothing is written.
-            source = {k: v for k, v in item.items() if k != "writer_ask"}
-            try:
-                payload = ask_payload({**source, "choices": ["approve", "decline"]}, handoff.get("subject", {}), ask)
-            except (ValueError, KeyError, TypeError) as error:
-                # One unusable item is a failed row; the other items still file.
-                report["items"].append({**copy.deepcopy(dict(row)), "item": copy.deepcopy(item), "binding": binding,
-                                        "status": "failed", "error": f"{UNATTENDED_DECISION}; ask unusable: {error}"})
-                report["failures"].append(f"{item.get('context', str(item))}: ask unusable: {error}")
-                kept.append(copy.deepcopy(item))
-                continue
-            report["asks"].setdefault(payload["directory"] or "unknown directory", []).append(payload)
-            report["items"].append({**copy.deepcopy(dict(row)), "item": copy.deepcopy(item), "binding": binding,
-                                    "status": "pending", "reason": UNATTENDED_DECISION, "ask": payload,
-                                    "ask_source": "unattended"})
-            kept.append(copy.deepcopy(item))
-            continue
+        if binding == "decisions" and record_write.user_decision(item):
+            # The user's quoted statement is the approval for this record.
+            row = {**row, "answer": "approve", "approval_source": item.get("location")}
         if binding in record_write.KINDS and status in ("pending", "filed"):
             # Only a row that will be written needs its approval now; a deferred row stays deferred.
             try:
@@ -885,8 +869,6 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
 
 def carried_binding(item: Mapping[str, Any], writes: Mapping[str, Any]) -> str:
     """Where a carried item with no filing row is owed: an agent decision log entry needs no ask."""
-    if item.get("type") == "decision" and record_write.user_decision(item):
-        return "ask"
     if item.get("type") == "decision" or "change_log" in item:
         try:
             anchored = item.get("type") == "decision" and record_write.ticket_anchor(item)

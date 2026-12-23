@@ -104,13 +104,17 @@ sets a rule. An anchored commitment judged any other way fails with an error
 saying commitments file only as anchored R2 comments. Neither writes anything.
 Durable checkpoint asks keep the wrap's routes. Project
 writes require `session_summary`, and accept `close_outcomes` and
-`touched_projects`. A decision record requires explicit user approval and its
-author and source, and files through the decisions record write; an agent decision
+`touched_projects`. A decision record requires the user's exact words and their source as approval, plus its
+author, and files through the decisions record write; an agent decision
 tied to no ticket files there as an agent decision log entry. Catch-up and the
 record step use the same request contract and routing:
 
-- An approved user decision uses `R7`, `entry: "record"`, `author_role: "user"`,
-  `answer: "approve"` and a non-empty `approval_source`.
+- A clear user decision uses `R7`, `entry: "record"`, `author_role: "user"`,
+  `user_statement` and `location`; the pass sets `approval_source` to `location`.
+  Missing words or source stay carried with the field named. An unclear statement
+  gets one ask quoting it, explaining uncertainty and giving choices. A failed
+  write stays carried without a confirmation ask; an existing record settles it.
+  Attended replies list the records for correction.
 - An agent decision with no ticket uses `R7`, `entry: "agent_log"` and
   `author_role: "agent"`, without approval. Only user-approved records are
   numbered and indexed by the deployment's writer.
@@ -269,6 +273,5 @@ with a non-empty `destination` naming evidence and `read_status: "ok"`. Its
 settlement receipt says `applied`, `captured` or `recorded`, with that evidence as
 destination; missing evidence fails only that row and keeps its item carried.
 This applies to wrap, durable checkpoint, sweep and catch-up, including spilled
-items. Sweep still looks up user decisions in the decisions record: no hit raises
-an R3 ask. Catch-up never drops these types under R1 or R6. Commitments use
+items. Sweep still looks up user decisions in the decisions record: no hit files the clear sourced statement under R7. Catch-up never drops these types under R1 or R6. Commitments use
 `anchor.ticket` or top-level `ticket`; a non-object anchor fails the row.

@@ -154,7 +154,7 @@ def test_all_carried_types_use_approval_routes_and_actual_receipts(tmp_path, pro
     items = [{**item(kind), 'type': kind, 'session_id': 'fixture',
               'disposition': 'File through fixture approval route', 'choices': ['approve', 'defer']}
              for kind in ('decision', 'commitment', 'lesson', 'knowledge')]
-    items[0].update(entry='record', author='Fixture user', author_role='user', location='fixture conversation',
+    items[0].update(entry='record', author='Fixture user', author_role='user', location='fixture conversation', user_statement='Use this approach.',
                     decision_record={'title': 'Fixture decision', 'scope': {'area': 'fixture'},
                                      'text': 'Full proposal', 'options': [], 'why': 'Fixture reason'})
     def profile(binding):
@@ -223,7 +223,7 @@ def test_invalid_checkpoint_still_has_a_failed_pass_report(tmp_path):
 def test_approved_user_decision_files_through_the_decisions_kind(tmp_path):
     decision = {**item('Approved fixture proposal'), 'type': 'decision', 'session_id': 'fixture',
         'disposition': 'File approved decision record', 'entry': 'record', 'author': 'Fixture user', 'author_role': 'user',
-        'location': 'fixture conversation',
+        'location': 'fixture conversation', 'user_statement': 'Use this approach.',
         'decision_record': {'title': 'Fixture decision', 'scope': {'area': 'fixture'}, 'text': 'Full proposal',
                             'options': [], 'why': 'Fixture reason'}}
     def profile(binding):
@@ -243,7 +243,7 @@ def test_unplaceable_scope_asks_the_user_through_the_ask_writer(tmp_path):
     from test_record_writes import requests
     decision = {**item('Approved fixture proposal'), 'type': 'decision', 'session_id': 'fixture',
         'disposition': 'File approved decision record', 'entry': 'record', 'author': 'Fixture user',
-        'author_role': 'user', 'location': 'fixture conversation',
+        'author_role': 'user', 'location': 'fixture conversation', 'user_statement': 'Use this approach.',
         'decision_record': {'title': 'Fixture decision', 'scope': {'area': 'unplaced'}, 'text': 'Full proposal',
                             'options': [], 'why': 'Fixture reason'}}
     def profile(binding):
@@ -547,7 +547,7 @@ def test_deferred_new_ticket_and_approved_decision_do_not_write(tmp_path, provid
     row = dict(index=0, rule=rule, status=status, read_status='ok', reason='Deferred',
                priority='p2', priority_reason='Fixture priority', answer='approve', approval_source='User reply')
     if rule == 'R7':
-        source.update(type='decision', entry='record', author='Fixture user', author_role='user', location='Fixture chat',
+        source.update(type='decision', entry='record', author='Fixture user', author_role='user', location='Fixture chat', user_statement='Use this approach.',
                       decision_record=dict(title='Approved', scope={'area': 'fixture'}, text='Approved text',
                                            options=[], why='Fixture reason'))
     def profile(binding):
@@ -643,56 +643,32 @@ def test_an_item_settled_by_another_session_mid_pass_is_still_filed_from_the_wri
 
 
 @pytest.mark.parametrize('provider', ['claude', 'codex'])
-@pytest.mark.parametrize('delivery', ['ok', 'failed', 'lost', 'no-owner', 'unusable', 'routed', 'routed-unowned'])
-def test_unattended_decision_ask_reaches_the_ask_writer(tmp_path, monkeypatch, provider, delivery):
-    import shlex
+@pytest.mark.parametrize('mode', ['ok', 'failed'])
+def test_unattended_sourced_decision_files_without_ask(tmp_path, monkeypatch, provider, mode):
     from test_record_writes import requests
-    # A pending unattended wrap makes the session unattended without a state module.
     state = tmp_path / 'checklist-state'
     state.mkdir()
     (state / 'fixture.unattended-wrap').write_text('')
     monkeypatch.setenv('CHECKLIST_STATE_DIR', str(state))
-    decision = {**item('Approved fixture proposal'), 'type': 'decision', 'session_id': 'fixture',
-        'disposition': 'File approved decision record', 'entry': 'record', 'author': 'Fixture user',
-        'author_role': 'user', 'location': 'fixture conversation',
-        'decision_record': {'title': 'Fixture decision', 'scope': {'area': 'fixture'}, 'text': 'Full proposal',
+    decision = {**item('Fixture decision'), 'type': 'decision', 'session_id': 'fixture',
+        'disposition': 'File decision record', 'entry': 'record', 'author': 'Fixture user',
+        'author_role': 'user', 'location': 'fixture conversation', 'user_statement': 'Use this approach.',
+        'decision_record': {'title': 'Fixture decision', 'scope': {'area': 'fixture'}, 'text': 'Use this approach.',
                             'options': [], 'why': 'Fixture reason'}}
-    if delivery == 'unusable':
-        decision['user_fact'] = True
     def profile(binding):
-        asks = store(tmp_path, delivery if delivery in ('failed', 'lost') else 'ok', 'asks')
-        script = tmp_path / 'asks.py'
-        # A routing writer chooses the owner itself and returns it in the receipt.
-        owner = {'routed': "'routed-owner'", 'routed-unowned': 'None'}.get(delivery, "r['item'].get('owner_agent')")
-        script.write_text(script.read_text().replace(
-            "data.append(receipt);", f"receipt['owner_agent'] = {owner}; data.append(receipt);"))
-        ownership = ({'routed_owner': True} if delivery.startswith('routed') else
-                     {} if delivery == 'no-owner' else {'owner_agent': 'fixture-owner'})
-        return {'name': 'fixture', 'record_writes': {'decisions': binding},
-                'ask': {'command': shlex.join(asks['command']), **ownership}}
-    rows = [{'index': 0, 'rule': 'R7', 'status': 'pending', 'answer': 'approve',
-             'approval_source': 'Fixture user response'}]
-    result = invoke(tmp_path, provider, items=[decision], rows=rows, profile=profile)
-    delivered = delivery in ('ok', 'routed')
-    assert result.returncode == (0 if delivered else 1), result.stderr
+        return {'name': 'fixture', 'record_writes': {'decisions': binding}}
+    rows = [{'index': 0, 'rule': 'R7', 'status': 'pending'}]
+    result = invoke(tmp_path, provider, mode=mode, items=[decision], rows=rows, profile=profile)
     report = json.loads((tmp_path / 'report.json').read_text())
-    if not delivered:
+    assert result.returncode == (0 if mode == 'ok' else 1), result.stderr
+    assert not requests(tmp_path, 'asks')
+    if mode == 'ok':
+        write = next(r for r in requests(tmp_path) if r['operation'] == 'write')
+        assert write['filing']['approval_source'] == decision['location']
+        assert not report['unfiled']
+    else:
         assert report['errors']
-        assert report['unfiled'] == [decision]
-        assert requests(tmp_path) == []
-        return
-    assert report['errors'] == []
-    assert report['next_action'] == 'Continue fixture work'
-    [entry] = report['items']
-    assert entry['status'] == 'pending' and entry['ask_status'] == 'filed'
-    assert entry['ask_receipt']['owner_agent'] == ('routed-owner' if delivery == 'routed' else 'fixture-owner')
-    [write] = [r for r in requests(tmp_path, 'asks') if r['operation'] == 'write']
-    if delivery == 'routed':
-        assert 'owner_agent' not in write['item']
-    assert write['item']['choices'] == ['approve', 'decline']
-    assert write['item']['decision_record'] == decision['decision_record']
-    assert requests(tmp_path) == []
-    assert bare(report['unfiled']) == [decision]
+        assert bare(report['unfiled']) == [decision]
 
 
 @pytest.mark.parametrize('provider', ['claude', 'codex'])
@@ -820,7 +796,7 @@ def test_an_unapproved_user_decision_found_while_unattended_reaches_the_ask_writ
     import shlex
     decision = {**item('Drop the search directory'), 'type': 'decision', 'session_id': 'fixture',
         'disposition': 'Ask the user to approve the record', 'entry': 'record', 'author': 'Fixture user',
-        'author_role': 'user', 'location': 'fixture thread',
+        'author_role': 'user', 'location': 'fixture thread', 'user_statement': 'Which approach should we use?',
         'decision_record': {'title': 'Drop the search directory', 'scope': {'area': 'fixture'},
                             'text': 'Full proposal', 'options': [], 'why': 'Fixture reason'}}
     def profile(binding):

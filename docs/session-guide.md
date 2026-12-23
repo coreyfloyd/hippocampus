@@ -520,7 +520,7 @@ checklist skill reads and executes the plan; the engine does not run bindings.
 plan JSON
 ├── profiles[]                         # supplied profile paths in composition order
 ├── unattended                         # whether the caller passed --unattended
-├── when_answer_needed                 # only unattended: continue, then file user decisions as asks
+├── when_answer_needed                 # only unattended: continue; file clear sourced user decisions
 ├── ask                                # user command for asks, or null; never a slot
 ├── rerun_all_steps                    # true; no pending results reused from an earlier run
 ├── record_read                        # user command for reading the record, or null
@@ -840,13 +840,13 @@ the handoff and recorded file edits newer than it.
 
 Checklist suggests a decision record for each user decision. Request checkpoint
 with `durable`, or say "capture decisions", to do the same without wrapping.
-Approval of the proposed record is separate from making the decision. Without you
-present, the complete proposal becomes an ask for your configured durable agent;
-nothing is written. An agent decision tied to no ticket goes to the scope's agent
+Your exact words and their message reference approve the record, whether or not
+you are present. An unclear statement gets one ask quoting it, explaining what is
+unclear and giving choices. An attended reply lists records so you can correct them. An agent decision tied to no ticket goes to the scope's agent
 decision log without approval; one tied to a ticket stays a comment on it.
 
-Approved records use your `record_writes.decisions` command and its identity
+Sourced records use your `record_writes.decisions` command and its identity
 lookup. That writer chooses the folder from the record's scope; a scope it cannot
-place comes back as an ask. Missing approvals, bindings, or receipts keep the item
+place comes back as an ask. Missing words, source, bindings, or receipts keep the item
 carried. The documents record write refuses decisions.
 See the [record contract](../skills/record/SKILL.md#decision-records) for fields.

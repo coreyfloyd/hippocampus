@@ -9,7 +9,7 @@ from test_record_writes import item, payload, requests, row, run, store
 def decision(**extra):
     return {**item('Use the agreed retention policy'),
         'type': 'decision', 'entry': 'record', 'author': 'User', 'author_role': 'user',
-        'location': 'session message 3',
+        'location': 'session message 3', 'user_statement': 'Retain dated records.',
         'decision_record': {'title': 'Retention policy', 'scope': {'project': 'fixture-project'},
                             'text': 'Retain dated records.', 'options': ['Retain', 'Expire'],
                             'why': 'Dated records answer later audits.'}, **extra}
@@ -68,7 +68,7 @@ def test_approved_decision_sends_one_decisions_request_and_no_documents_request(
     assert kinds_sent(tmp_path) == {'decisions': ['lookup', 'write']}
     sent = requests(tmp_path, 'decisions')[1]
     assert sent['item'] == decision()
-    assert sent['filing']['approval_source'] == 'user message 5'
+    assert sent['filing']['approval_source'] == 'session message 3'
     retry = run(tmp_path, 'record', config, data, [approved()])
     assert retry.returncode == 0, retry.stderr
     assert kinds_sent(tmp_path) == {'decisions': ['lookup', 'write', 'lookup']}
@@ -87,8 +87,7 @@ def test_documents_record_write_refuses_a_decision_and_names_the_decisions_kind(
 
 
 @pytest.mark.parametrize('change,filing', [
-    ({}, row(rule='R7')),
-    ({}, approved(approval_source='')),
+    ({'user_statement': ''}, row(rule='R7')),
     ({'author': ''}, approved()),
     ({'author_role': 'agent'}, approved()),
     ({'entry': 'note'}, approved()),
@@ -186,10 +185,15 @@ def test_lost_decision_receipt_stays_carried_then_lookup_recovers(tmp_path):
 
 
 @pytest.mark.parametrize('mode', ['badlookup', 'failed'])
-def test_decision_writer_failures_preserve_the_original_decision(tmp_path, mode):
-    result = run(tmp_path, 'record', profile(tmp_path, mode), payload([decision()]), [approved()])
+@pytest.mark.parametrize('unattended', [False, True])
+def test_decision_writer_failures_preserve_the_original_decision(tmp_path, mode, unattended):
+    args = ('--unattended',) if unattended else ()
+    result = run(tmp_path, 'record', profile(tmp_path, mode), payload([decision()]), [row(rule='R7')], *args)
     assert result.returncode == 1
-    assert json.loads(result.stdout)['resume']['open_loops'] == [decision()]
+    out = json.loads(result.stdout)
+    assert out['resume']['open_loops'] == [decision()]
+    assert out['filing']['items'][0]['error']
+    assert not out['filing']['asks']
     assert not (tmp_path / 'decisions.json').exists()
 
 
@@ -209,6 +213,8 @@ def test_wrap_rechecks_decision_approval(tmp_path, approved_row):
     config = profile(tmp_path)
     source = decision()
     filing = approved() if approved_row else row(rule='R7')
+    if approved_row:
+        filing['approval_source'] = source['location']
     filing.update(item=source, status='filed', binding='decisions', destination='decisions:0',
                   receipt={'identity': record_write.identity(source), 'destination': 'decisions:0'})
     data = payload([])
@@ -388,22 +394,36 @@ def test_the_retired_record_binding_error_names_every_record_write_kind():
     assert all(f'"{kind}"' in str(error.value) for kind in record_write.KINDS)
 
 
-def test_unattended_record_raises_an_ask_and_never_files_a_user_decision(tmp_path, provider):
+@pytest.mark.parametrize('unattended', [False, True])
+def test_user_statement_files_once_without_an_ask(tmp_path, provider, unattended):
     config = profile(tmp_path)
     config['ask'] = {'command': '/fixture-ask', 'owner_agent': 'durable-agent'}
-    result = run(tmp_path, 'record', config, payload([decision(), agent_decision()]),
-                 [approved(), row(1, rule='R7')], '--unattended')
+    source = decision()
+    args = ('--unattended',) if unattended else ()
+    for operation in ('record', 'file'):
+        result = run(tmp_path, operation, config, payload([source]), [row(rule='R7')], *args)
+        assert result.returncode == 0, result.stderr
+        out = json.loads(result.stdout)
+        assert not out['filing']['asks']
+        assert not out['resume']['open_loops']
+    calls = requests(tmp_path, 'decisions')
+    assert [r['operation'] for r in calls] == ['lookup', 'write', 'lookup']
+    assert calls[1]['item']['user_statement'] == source['user_statement']
+    assert calls[1]['filing']['approval_source'] == source['location']
+
+
+@pytest.mark.parametrize('missing', ['user_statement', 'location'])
+@pytest.mark.parametrize('unattended', [False, True])
+def test_missing_statement_evidence_is_carried_without_ask(tmp_path, missing, unattended):
+    source = decision(**{missing: ''})
+    args = ('--unattended',) if unattended else ()
+    result = run(tmp_path, 'record', profile(tmp_path), payload([source]), [row(rule='R7')], *args)
     assert result.returncode == 1
     out = json.loads(result.stdout)
-    saved = out['filing']['items'][0]
-    assert saved['status'] == 'pending' and 'unattended' in saved['reason']
-    asks = [a for group in out['filing']['asks'].values() for a in group]
-    assert len(asks) == 1
-    assert asks[0]['choices'] == ['approve', 'decline']
-    assert asks[0]['owner_agent'] == 'durable-agent'
-    assert out['resume']['open_loops'] == [decision()]
-    # The agent's own log entry needs nobody's approval and still files.
-    assert [r['item']['entry'] for r in requests(tmp_path, 'decisions')] == ['agent_log', 'agent_log']
+    assert missing in out['filing']['items'][0]['error']
+    assert out['resume']['open_loops'] == [source]
+    assert not out['filing']['asks']
+    assert not requests(tmp_path, 'decisions')
 
 
 def test_catch_up_delivers_the_writer_ask_for_an_unplaceable_scope(tmp_path, monkeypatch):
@@ -441,18 +461,40 @@ def test_an_ask_about_a_change_log_entry_reaches_the_ask_writer(tmp_path, monkey
     assert requests(tmp_path, 'asks')[1]['item']['change_log'] == change_log()['change_log']
 
 
-def test_unattended_decision_with_an_unusable_ask_fails_alone(tmp_path, provider):
+def test_catch_up_files_the_sourced_decision_and_reuses_its_receipt(tmp_path):
+    import checklist
+    import filing_catchup
     config = profile(tmp_path)
-    config['ask'] = {'command': '/fixture-ask', 'owner_agent': 'durable-agent'}
-    # A user fact needs its ask_text; without it no ask can be built for this item.
-    unusable = decision(user_fact=True)
-    result = run(tmp_path, 'record', config, payload([unusable, agent_decision()]),
-                 [approved(), row(1, rule='R7')], '--unattended')
-    assert result.returncode == 1
-    out = json.loads(result.stdout)
-    saved = out['filing']['items'][0]
-    assert saved['status'] == 'failed' and 'ask unusable' in saved['error']
-    assert out['filing']['asks'] == {}
-    assert out['resume']['open_loops'] == [unusable]
-    # The other item in the batch still files.
-    assert [r['item']['entry'] for r in requests(tmp_path, 'decisions')] == ['agent_log', 'agent_log']
+    plan = checklist.compose([config])
+    source = {'item': decision(), 'subject': {'session_id': 'producer', 'working_directory': str(tmp_path)}}
+    filing = {'rule': 'R7', 'status': 'filed', 'read_status': 'ok'}
+    first = filing_catchup.file_item(source, filing, plan, None)
+    second = filing_catchup.file_item(source, filing, plan, None)
+    assert first['status'] == second['status'] == 'filed'
+    assert first['receipt'] == second['receipt']
+    calls = requests(tmp_path, 'decisions')
+    assert [r['operation'] for r in calls] == ['lookup', 'write', 'lookup']
+    assert calls[1]['filing']['approval_source'] == source['item']['location']
+    assert not requests(tmp_path, 'asks')
+
+
+def test_unclear_statement_ask_quotes_the_user_and_gives_choices(tmp_path):
+    import checklist
+    source = decision(user_statement='Should we retain records?',
+                      ask_text='You said "Should we retain records?" Is the retention period one year or two?')
+    payload = checklist.ask_payload({**source, 'choices': ['One year', 'Two years']},
+                                    {'session_id': 'producer', 'working_directory': str(tmp_path)})
+    assert source['user_statement'] in payload['text']
+    assert payload['choices'] == ['One year', 'Two years']
+
+
+def test_copies_carried_by_different_sessions_reuse_the_original_identity(tmp_path):
+    config = profile(tmp_path)
+    source = decision()
+    for successor in ('session-a', 'session-b'):
+        data = payload([source])
+        data['subject']['session_id'] = successor
+        result = run(tmp_path, 'record', config, data, [row(rule='R7')])
+        assert result.returncode == 0, result.stderr
+        assert not json.loads(result.stdout)['filing']['asks']
+    assert [r['operation'] for r in requests(tmp_path, 'decisions')] == ['lookup', 'write', 'lookup']

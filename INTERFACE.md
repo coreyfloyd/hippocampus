@@ -12,10 +12,10 @@ The running interactive agent executes normal checklist steps and native approva
 routes, then submits continuation JSON on stdin. The writer restores retained
 items, validates before external writes, looks up record and ask identities,
 and settles acknowledged items. Decision records require user authorship,
-explicit approval and its source, and file through the decisions record write. A lesson/knowledge
+the user's exact words and their source as approval, and file through the decisions record write. A lesson/knowledge
 ask stays carried until native capture/application succeeds. Exit 0 means every
 requested row succeeded, including already-settled rows. Omitted items and items
-awaiting native capture or unattended approval may remain carried. Pending asks
+awaiting native capture or missing decision evidence may remain carried. Pending asks
 count only with an identity-matching receipt acknowledging their owner.
 Exit 1 means an error or an unsuccessful requested row, including failed,
 uncertain, read-failed, unbound or unresolved filing and Scheduled report failures.
@@ -560,9 +560,9 @@ identity (supply all of them, or the copies left out are replaced); `count` coun
 identities, as the carry line does. With nothing inherited, `count` is 0 and `items` empty. With the
 setting false or absent the field is absent. When filing is on but the checklist user
 profile is missing or invalid, binds no record write, or has no `ask.owner_agent` or `ask.routed_owner` while an
-inherited decision or item with `choices` may need an ask, the report has no field and one
+non-decision item with `choices` may need an ask, the report has no field and one
 briefing line (`source: "pickup_filing"`) names the missing prerequisite; everything stays
-carried. That check covers only decisions and items with `choices`: any item becomes
+carried. That check covers only non-decision items with `choices`: any item becomes
 ask-bound if its row uses R3, or R4 with `destination: ask`, and without an ask owner such a
 row refuses the whole filing set (nothing filed, nothing lost). Pickup itself never files:
 the agent runs `checkpoint --durable` afterwards (see
@@ -1541,7 +1541,7 @@ the record-write protocol. The item names `entry`, `author`, `author_role`, and
 - `entry: "record"` with `author_role: "user"`: the user's decision. It also has `location` (its source), and
   `decision_record` holds `scope`, `title`, `text`, `options` (an array of text,
   possibly empty), and `why`, with optional `date`, `rule_link` and `supersedes`.
-  The R7 filing row requires `answer: "approve"` and nonempty `approval_source`.
+  The item requires `user_statement` containing the user's exact words. R7 sets `answer: "approve"` and `approval_source` to `location`, the statement source. A paraphrase, relay or inference is not a statement. Missing words or source stay carried with the field named.
 - `entry: "agent_log"` with `author_role: "agent"`: an agent decision tied to no ticket. `decision_record`
   holds `scope`, `text` and `why`; no approval is needed. An item with
   `anchor.ticket` is refused: it files under R2 through the tickets record write.
@@ -1553,9 +1553,11 @@ supplies none. A writer that cannot place the scope answers `failed` with an `as
 and adds the ask, owned as configured, to the filing report's `asks`; the agent
 files it through the ask binding; durable checkpoint and catch-up deliver it through
 the ask writer. The carried item keeps it as `writer_ask`, so a later wrap does not
-raise it again. Without the user, a proposal uses the owned R3 ask: `file` and
-`record` with `--unattended`, or for a session in unattended mode, refuse to write a
-user decision and raise that ask.
+raise it again. Attended and unattended passes file clear sourced statements alike.
+An unclear statement or question gets one ask quoting it, naming the uncertainty and
+choices; no confirmation-only ask is raised. A lookup hit settles without another
+record or ask; a failed write stays carried with its error. Attended replies list
+what was recorded for correction.
 The documents record write refuses every decision item and names the decisions kind.
 Any other decision item is the user's: routed to another kind, such as an R2 ticket
 comment, it still needs `answer: "approve"` and `approval_source`. A profile's retired
@@ -1567,7 +1569,7 @@ The `logs` record write files one change log entry: an item with
 defaults to `logs` for an item with `change_log`, and no other kind accepts one.
 Both kinds answer `lookup`, `write` and `reverse` with the shapes above.
 
-Catch-up uses these same decision requests and routes: approved user decisions
+Catch-up uses these same decision requests and routes: sourced user decisions
 and unanchored agent decision log entries use R7 through `decisions`, while
 ticket-anchored agent decisions use R2 through `tickets`. An unbound kind leaves
 the item pending and unfiled, with a report reason naming the missing binding.
@@ -1623,8 +1625,7 @@ with a non-empty `destination` naming evidence and `read_status: "ok"`. Its
 settlement receipt says `applied`, `captured` or `recorded`, with that evidence as
 destination; missing evidence fails only that row and keeps its item carried.
 This applies to wrap, durable checkpoint, sweep and catch-up, including spilled
-items. Sweep still looks up user decisions in the decisions record: no hit raises
-an R3 ask. Catch-up never drops these types under R1 or R6. Commitments use
+items. Sweep still looks up user decisions in the decisions record: no hit files the clear sourced statement under R7. Catch-up never drops these types under R1 or R6. Commitments use
 `anchor.ticket` or top-level `ticket`; a non-object anchor fails the row.
 
 The idle pass is due after 50 quiet minutes (20 for Codex) to run before the
