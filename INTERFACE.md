@@ -74,9 +74,11 @@ named it:
 
 - **Overdue:** a `due` before the pass's UTC date. `overdue` lists each such item's
   identity, `due` and `first_kept` (absent when none), the item is left out of
-  `carried_without_row`, and the pass exits 1. A `due` of the pass's date is on time.
-  An item first kept more than seven days ago stays overdue until it is filed or
-  dropped.
+  `carried_without_row`, and the pass exits 1. One `errors` entry, also printed on
+  stderr, names the count and then each item on its own line: its text (shortened when
+  long) and its past `due`, or its first-kept date when only the seven days ran out.
+  A `due` of the pass's date is on time. An item first kept more than seven days ago
+  stays overdue until it is filed or dropped.
 - **Carry size:** written open loops plus spilled items, reported as `carry_size`
   beside `carry_limit`. Over the limit, `errors` names both and the pass exits 1; with
   the limit `false`, nothing fails. An unreadable or invalid `carry_limit` or
