@@ -223,9 +223,10 @@ def lookup_request(kind: str, key: Mapping[str, str], item: Mapping[str, Any],
                    row: Mapping[str, Any]) -> dict[str, Any]:
     """The one request shape for a lookup and, with its operation replaced, the write."""
     filing = dict(row)
-    # A filing row that carries its own copy of the item is reduced the same way.
-    if isinstance(filing.get('item'), Mapping):
-        filing['item'] = _as_judged(filing['item'])
+    # A filing row's own copies of the item, its ask payload included, are reduced the same way.
+    for name in ('item', 'ask'):
+        if isinstance(filing.get(name), Mapping):
+            filing[name] = _as_judged(filing[name])
     return {'operation': 'lookup', 'kind': kind, 'identity': key, 'item': _as_judged(item), 'filing': filing}
 
 

@@ -132,8 +132,9 @@ REQUESTED = {'index': 0, 'status': 'pending', 'ask_delivery': 'requested', 'read
                                          ('ok', dict(REQUESTED, rule='R4', destination='ask')),
                                          ('ask', filed(0))],
                          ids=['requested-R3', 'requested-R4', 'writer-question'])
-def test_a_delivered_ask_for_a_kept_item_holds_no_keep_record(tmp_path, provider, mode, filing):
-    loop = source('Kept then asked')
+def test_a_delivered_ask_for_a_kept_item_holds_no_carry_bookkeeping(tmp_path, provider, mode, filing):
+    # The item also holds an earlier writer's ask, as one carried after a failed write does.
+    loop = source('Kept then asked', writer_ask={'text': 'Which earlier scope?', 'choices': ['this', 'that']})
     seed(tmp_path, loop, record(1, 3))
     result = invoke(tmp_path, provider, mode, items=[loop], rows=[filing], profile=with_asks(tmp_path))
     [entry] = report(tmp_path)['items']
@@ -143,6 +144,7 @@ def test_a_delivered_ask_for_a_kept_item_holds_no_keep_record(tmp_path, provider
     assert [call['operation'] for call in calls] == ['lookup', 'write']
     assert all(call['filing']['item']['context'] == 'Kept then asked' for call in calls)
     assert_no_keep_record(calls)
+    assert 'writer_ask' not in json.dumps(calls)
     if mode == 'ask':
         assert_no_keep_record(requests(tmp_path))
 
