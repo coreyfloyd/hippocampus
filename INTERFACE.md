@@ -417,7 +417,22 @@ receipt, an untyped loop with a receipt that carries its own `session_id` and
 `produced_at` (an untyped loop named by its handoff, and any empty loop, are left to the
 carry step unchanged), or an item
 whose `disposition` or `status` is `captured`, `dropped`, `filed`, `applied`, `recorded`
-or `done`, whichever session supplies or retains it. A wrap gives an artifact no receipt:
+or `done`, whichever session supplies or retains it.
+
+A `disposition` or `status` is terminal when it is one of those words, ignoring case and
+surrounding space, alone or followed by a colon and detail (`applied: committed abc123`).
+The item stays carried when the detail is empty or holds a negation or open-work word:
+`not`, `no`, `never`, `none`, `nothing`, `neither`, `nor`, `cannot`, a contraction ending
+in `n't`, `pending`, `await`, `wait`, `remain`, `todo`, `to do`, `until`, `unless`,
+`partial`, `incomplete`, `unfinished`, `except`, `still`, `yet`, `need`, `blocked` or
+`failed`, or an inflected form of one. The words alone do not catch all open work (`applied:
+2 of 3 nodes` closes), so the receipt's `reason` keeps the full original value while its
+`disposition` is the bare word. Any other separator leaves the item carried (`recorded on
+ticket`, `done when CI passes`). A retained ledger copy, spilled or not, closes with its
+receipt even when the write does not supply it, unless a copy of the same identity is
+still open.
+
+A wrap gives an artifact no receipt:
 it keeps its own ledger status. Only a catch-up drop settles an artifact by receipt, and
 then no checkpoint restores it, even from a pending ledger row. Pickup and checkpoint record a receipt for such a terminal
 item whose reason says no filing step settled it, and report how many they closed:
