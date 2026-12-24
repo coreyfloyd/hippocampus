@@ -30,3 +30,5 @@ Generated from the decision records in this folder by the decisions record write
 | [0025](0025-confirm-source-closure-after-the-last-absorb-write.md) | Confirm source closure after the last absorb write | 2026-12-22 | active |
 | [0026](0026-review-the-signed-in-browser-route-once.md) | Review the signed-in browser route once | 2026-12-22 | active |
 | [0027](0027-recheck-the-revised-signed-in-browser-specification-once.md) | Recheck the revised signed-in browser specification once | 2026-12-22 | active |
+| [0028](0028-prefer-deterministic-filing-before-compaction.md) | Prefer deterministic filing before compaction | 2026-12-18 | active |
+| [0029](0029-avoid-unnecessary-agent-wakes.md) | Avoid unnecessary agent wakes | 2026-12-18 | active |
