@@ -495,22 +495,11 @@ def test_a_keep_record_does_not_make_a_kept_item_look_missing_or_changed():
 # A kept item whose ask has been delivered is waiting on the user (hippocampus#625).
 
 # Each delivery route that leaves an item carried.
-ROUTES = pytest.mark.parametrize('route', ['knowledge-R3', 'knowledge-R4', 'lesson-R3', 'lesson-R4', 'unattended'])
+ROUTES = pytest.mark.parametrize('route', ['knowledge-R3', 'knowledge-R4', 'lesson-R3', 'lesson-R4'])
 
 
 def handoff_route(tmp_path, monkeypatch, route):
-    """The item and ask row for one delivery route; an unattended pass raises its own ask."""
-    if route == 'unattended':
-        state = tmp_path / 'checklist-state'
-        state.mkdir()
-        (state / 'fixture.unattended-wrap').write_text('')
-        monkeypatch.setenv('CHECKLIST_STATE_DIR', str(state))
-        loop = source('Approved fixture proposal', type='decision', entry='record', author='Fixture user',
-                      author_role='user', location='fixture conversation',
-                      decision_record={'title': 'Fixture decision', 'scope': {'area': 'fixture'},
-                                       'text': 'Full proposal', 'options': [], 'why': 'Fixture reason'})
-        return loop, {'index': 0, 'rule': 'R7', 'status': 'pending', 'answer': 'approve',
-                      'approval_source': 'Fixture user response'}
+    """The item and ask row for one delivery route."""
     kind, rule = route.split('-')
     loop = source('Pending native capture', type=kind, choices=['approve', 'defer'])
     row = {'index': 0, 'rule': rule, 'status': 'pending', 'ask_delivery': 'requested'}
@@ -641,7 +630,7 @@ def test_a_validated_filed_row_records_the_delivery(tmp_path, provider):
 @PROVIDERS
 def test_a_delivered_writer_question_is_not_overdue(tmp_path, provider):
     loop = source('Approved fixture proposal', type='decision', entry='record', author='Fixture user',
-                  author_role='user', location='fixture conversation',
+                  author_role='user', location='fixture conversation', user_statement='Full proposal',
                   decision_record={'title': 'Fixture decision', 'scope': {'area': 'unplaced'},
                                    'text': 'Full proposal', 'options': [], 'why': 'Fixture reason'})
     seed(tmp_path, loop, record(10, -3))

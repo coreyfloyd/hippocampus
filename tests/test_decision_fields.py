@@ -12,12 +12,12 @@ spec.loader.exec_module(writer)
 
 def test_unknown_route_names_all_missing_fields():
     assert writer.decision_fields({'type': 'decision', 'author': 'A', 'location': 'chat'}) == [
-        'entry', 'author_role', 'decision_record']
+        'entry', 'author_role', 'user_statement', 'decision_record']
 
 
 @pytest.mark.parametrize('field', ['scope', 'text', 'why', 'title', 'options'])
 def test_user_route_names_each_missing_proposal_field(field):
-    item = {'type': 'decision', 'entry': 'record', 'author_role': 'user', 'author': 'A', 'location': 'chat',
+    item = {'type': 'decision', 'entry': 'record', 'author_role': 'user', 'author': 'A', 'location': 'chat', 'user_statement': 'Do it',
             'decision_record': {'scope': {'area': 'example'}, 'text': 'Do it', 'why': 'Needed',
                                 'title': 'Choice', 'options': ['Do it']}}
     assert writer.decision_fields(item) == []
@@ -50,7 +50,7 @@ def test_checkpoint_keeps_invalid_decision_and_hooks_skip_check(tmp_path, monkey
     result = module.checkpoint({'resume': {'headline': 'Continue', 'session_summary': 'Working', 'next_action': 'File'}, 'session_items': [item]}, str(tmp_path), 'test', trigger)
     assert result.exit_code == 1
     assert json.loads(Path(result.path).read_text())['resume']['open_loops'] == [item]
-    assert any('entry, author_role, decision_record' in error for error in result.errors)
+    assert any('entry, author_role, user_statement, decision_record' in error for error in result.errors)
     assert module.retained_session_items('test') == [item]
     result = module.checkpoint({'resume': {'headline': 'Continue', 'session_summary': 'Working', 'next_action': 'File'}}, str(tmp_path), 'test', trigger)
     assert result.exit_code == 0
