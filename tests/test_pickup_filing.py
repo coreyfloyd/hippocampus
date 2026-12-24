@@ -184,8 +184,7 @@ def test_missing_filing_prerequisite_files_nothing_and_carries_everything(tmp_pa
         configure(tmp_path, {'pickup': {'filing': True}}, profile(tmp_path, decisions='ok'))
     items = [item('A', 1), item('A', 2)]
     if case == 'no ask owner':
-        items.append(complete_user_decision(item('A', 3, type='decision', author='Fixture user', author_role='user',
-                          location='fixture conversation', choices=['approve', 'decline'])))
+        items.append(item('A', 3, choices=['approve', 'decline']))
     assert checkpoint(tmp_path, 'A', items).returncode == 0
     report = pickup(tmp_path, 'B', 'A')
     [line] = filing_lines(report)
@@ -365,3 +364,13 @@ def test_settled_items_do_not_count_toward_the_limit(tmp_path):
     result = checkpoint(tmp_path, 'C')
     assert result.returncode == 0 and carry_lines(result.stdout) == []
     assert len(handoff(tmp_path, 'C')['resume']['open_loops']) == 3
+
+
+def test_pickup_offers_a_sourced_user_decision_without_an_ask_owner(tmp_path):
+    configure(tmp_path, {'pickup': {'filing': True}}, profile(tmp_path, decisions='ok'))
+    source = complete_user_decision(item('A', 1, type='decision', author='Fixture user',
+                                    location='fixture conversation', user_statement='Use this approach.'))
+    assert checkpoint(tmp_path, 'A', [source]).returncode == 0
+    result = pickup(tmp_path, 'B', 'A')
+    assert result['inherited_to_file']['count'] == 1
+    assert identity(result['inherited_to_file']['items'][0]) == identity(source)

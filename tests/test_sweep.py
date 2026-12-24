@@ -1527,6 +1527,7 @@ def test_a_decision_the_handoff_claims_was_filed_needs_a_decisions_record_hit(sa
     loop = {'type': 'decision', 'context': 'Drop the search directory', 'session_id': 'source',
             'produced_at': '2026-12-12T16:42:00+00:00', 'disposition': 'Already filed as a decision record',
             'entry': 'record', 'author': 'Fixture user', 'author_role': 'user', 'location': 'fixture thread',
+            'user_statement': 'Drop the search directory.',
             'decision_record': {'title': 'Drop the search directory', 'scope': {'area': 'fixture'},
                                 'text': 'Drop it', 'options': [], 'why': 'Fixture reason'},
             'keep_record': {'first_kept': '2026-12-13T00:00:00Z', 'due': '2026-12-19', 'reason': 'private reason'}}
@@ -1551,9 +1552,9 @@ def test_a_decision_the_handoff_claims_was_filed_needs_a_decisions_record_hit(sa
         assert row['record_receipt']['destination'] == 'decisions:0'
         assert section['items_dropped'] == [row]
     else:
-        assert row['rule'] == 'R3' and row['binding'] == 'ask'
-        assert row['ask']['identity'] == key
-        assert section['asks_raised'] == [row]
+        assert row['rule'] == 'R7' and row['binding'] == 'decisions'
+        assert row['approval_source'] == loop['location']
+        assert not section['asks_raised']
     requests = [json.loads(line) for line in (sandbox[0] / 'decision-store.requests.jsonl').read_text().splitlines()]
     assert [r['operation'] for r in requests] == ['lookup']
     assert 'keep_record' not in json.dumps(requests)

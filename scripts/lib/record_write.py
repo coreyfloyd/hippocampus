@@ -88,7 +88,7 @@ def decision_fields(item: Mapping[str, Any]) -> list[str]:
                 return errors
         except ValueError:
             errors.append('anchor')
-    for key in (('author',) if agent else ('author', 'location')):
+    for key in (('author',) if agent else ('author', 'location', 'user_statement')):
         if not _text(item.get(key)):
             errors.append(key)
     proposal = item.get('decision_record')
@@ -109,7 +109,8 @@ def decision_request(item: Mapping[str, Any], row: Mapping[str, Any]) -> None:
         if ticket_anchor(item):
             raise ValueError(TICKET_DECISION)
         return
-    require_approval(row)
+    if row.get('approval_source') != item['location']:
+        raise ValueError('approval_source must name the user statement location')
 
 
 def change_log_request(item: Mapping[str, Any]) -> None:

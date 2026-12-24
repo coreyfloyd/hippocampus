@@ -18,7 +18,7 @@ def acknowledged_receipt(row, ask):
     if row.get('status') != 'pending' or row.get('ask_status') != 'filed':
         return None
     native = row.get('binding') == 'ask' and row.get('native_step') in checklist.NATIVE
-    if not native and row.get('ask_source') not in ('unattended', 'writer'):
+    if not native and row.get('ask_source') != 'writer':
         return None
     receipt = row.get('receipt') if native else row.get('ask_receipt')
     try:

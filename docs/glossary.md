@@ -32,15 +32,14 @@ It needs no approval. It is not a job's output log or an agent decision log entr
 **Decision record**:
 A user's decision filed on its own through the `decisions` record write: what was
 decided, the options considered, why, its scope, author and source. Checklist,
-checkpoint with `durable`, and an on-demand decision capture suggest these; only
-explicit user approval permits the write. Without the user, the proposal becomes
-an ask owned by the configured durable agent. The decisions writer, not the
+checkpoint with `durable`, and an on-demand decision capture suggest these; the user's exact words and their source approve the write, attended or unattended.
+An unclear statement becomes an ask with its quote, uncertainty and choices. The decisions writer, not the
 package, chooses the folder from the scope; a scope it cannot place returns an ask.
 The documents record write refuses a decision.
 _Avoid_: decision document
 
 **Decision capture**:
-The record step's finding and approval step for decision records, run at wrap, at
+The record step's finding and filing step for decision records, run at wrap, at
 checkpoint with `durable`, or on demand when the user says "capture decisions". It
 is not a separate skill.
 
@@ -439,8 +438,7 @@ with a non-empty `destination` naming evidence and `read_status: "ok"`. Its
 settlement receipt says `applied`, `captured` or `recorded`, with that evidence as
 destination; missing evidence fails only that row and keeps its item carried.
 This applies to wrap, durable checkpoint, sweep and catch-up, including spilled
-items. Sweep still looks up user decisions in the decisions record: no hit raises
-an R3 ask. Catch-up never drops these types under R1 or R6. Commitments use
+items. Sweep still looks up user decisions in the decisions record: no hit files the clear sourced statement under R7. Catch-up never drops these types under R1 or R6. Commitments use
 `anchor.ticket` or top-level `ticket`; a non-object anchor fails the row.
 
 ### Waiting loop

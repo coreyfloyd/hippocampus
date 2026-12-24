@@ -82,10 +82,10 @@ lookup and delivery; it is not a receipt. Plain pending, dropped, failed,
 uncertain, and read-failed ask judgments never authorize delivery. A row marked
 filed must already have an actual receipt for the item's producing identity and
 configured owner. Do not mark a deferred item filed to make a writer run.
-Run decision capture under the [record](../record/SKILL.md) decision-record contract:
-only user decisions, explicitly approved, file through the decisions record write.
-Without the user, deliver the full proposal as an R3 ask to the configured durable
-agent, or, with `ask.routed_owner`, to the owner the ask writer routes it to. The command refuses a pass without a decision-capture result: supply each
+Run decision capture under the [record](../record/SKILL.md) contract: file a
+clear user's exact statement with its source as approval, attended or unattended.
+Keep and name missing words or source; ask only what an unclear statement means.
+List recorded decisions in the attended reply. The command refuses a pass without a decision-capture result: supply each
 decision found as a `type: "decision"` session item, or, when you found none,
 `"decision_capture": {"found": 0, "reason": "<what you checked>"}` in the JSON. Promises become asks. Agent decisions tied to no ticket file as agent
 decision log entries; one tied to a ticket stays a comment on it.
@@ -114,7 +114,7 @@ a failed pass report at the supplied writable report path. They never file from
 an older handoff. The report retains supplied and ledger-carried unfiled items
 and the continuation; a reporting adapter failure also remains explicit locally.
 Exit 0 means all requested rows succeeded, even when omitted items or items awaiting
-native capture or an unattended decision remain carried after acknowledged ask delivery.
+native capture or a decision missing its words or source remain carried.
 Exit 1 reports errors or unsuccessful requested filing or reporting, including unbound
 destinations and unresolved writer scope; retry by original identity.
 The report adapter publishes each pass to Scheduled. Without it, the local report
@@ -257,8 +257,7 @@ with a non-empty `destination` naming evidence and `read_status: "ok"`. Its
 settlement receipt says `applied`, `captured` or `recorded`, with that evidence as
 destination; missing evidence fails only that row and keeps its item carried.
 This applies to wrap, durable checkpoint, sweep and catch-up, including spilled
-items. Sweep still looks up user decisions in the decisions record: no hit raises
-an R3 ask. Catch-up never drops these types under R1 or R6. Commitments use
+items. Sweep still looks up user decisions in the decisions record: no hit files the clear sourced statement under R7. Catch-up never drops these types under R1 or R6. Commitments use
 `anchor.ticket` or top-level `ticket`; a non-object anchor fails the row.
 
 

@@ -56,7 +56,7 @@ def submit(tmp_path, provider, entrypoint, sources, rows):
 
 def sources():
     decision = dict(item('Approved proposal'), type='decision', entry='record', author='Fixture user',
-                    author_role='user', location='Fixture conversation', disposition='File later',
+                    author_role='user', location='Fixture conversation', user_statement='Full approved proposal', disposition='File later',
                     decision_record={'title': 'Proposal', 'scope': {'area': 'fixture'},
                                      'text': 'Full approved proposal', 'options': [], 'why': 'User request'})
     return [item('Complete identity', disposition='File later'), {'context': 'Inherited without identity', 'disposition': 'Later'},

@@ -54,8 +54,8 @@ def filing_prerequisite(items):
         return 'no valid checklist user profile: ' + ' '.join(str(error).split())
     if not any(writes.values()):
         return 'no record writes in the checklist user profile'
-    # Decisions and items with choices may need the user's approval, raised as an ask.
-    if any(item.get('type') == 'decision' or item.get('choices') for item in items) and not has_ask_owner(ask):
+    # Clear user decisions can file without an ask; other choices may still need one.
+    if any(item.get('type') != 'decision' and item.get('choices') for item in items) and not has_ask_owner(ask):
         return 'no ask owner (ask.owner_agent or ask.routed_owner) for the inherited items that need an ask'
     return None
 

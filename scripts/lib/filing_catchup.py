@@ -486,11 +486,10 @@ def deliver_ask(ask, payload, row):
 def deliver_raised_ask(ask, row):
     """An ask the filing pass raised reaches the user; the item stays carried on it.
 
-    A record writer raises one for an unplaceable scope, and an unattended pass
-    raises one for a user decision it cannot file without the user.
+    A record writer raises one for an unplaceable scope.
     """
     source = row.get('ask_source')
-    if source not in ('writer', 'unattended'):
+    if source != 'writer':
         return row
     if not ask:
         return {**row, 'error': f'no ask binding to deliver the {source} ask'}

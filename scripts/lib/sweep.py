@@ -730,7 +730,7 @@ def claimed_decision(item, row, plan):
 
     A handoff's own "filed" claim is no receipt. On a lookup hit the R1 row keeps the
     record's receipt; with no hit, or no decisions binding to look in, the decision is
-    unfiled and becomes an R3 ask. A failed lookup raises: unknown is not unfiled.
+    unfiled and goes through the decisions record write. A failed lookup raises: unknown is not unfiled.
     """
     step = next((step for step in plan if step['id'] == 'record'), {})
     binding = step.get('record_writes', {}).get('decisions')
@@ -743,8 +743,8 @@ def claimed_decision(item, row, plan):
             return dict(row, record_receipt=receipt, destination=receipt['destination'], read_status='ok')
         if found != {'status': 'not_found'}:
             raise ValueError('malformed decisions lookup: expected found receipt or not_found')
-    return {'rule': 'R3', 'destination': 'ask', 'choices': ['file the decision record', 'drop it'],
-            'reason': 'The handoff says this decision was filed, but the decisions record has no entry for it'}
+    return {'rule': 'R7', 'destination': 'decisions',
+            'reason': 'No decisions record found; file the stated decision'}
 
 
 def plan_item(candidate, item, decision, plan, ask):

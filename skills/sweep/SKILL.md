@@ -88,8 +88,10 @@ Knowledge for reuse is R4; information already saved in its named destination is
 R1 only with evidence from a successful read. A handoff's own claim that a user
 decision was filed is no evidence: for a user decision judged R1 the sweep looks
 its identity up in the `decisions` record write itself. A hit keeps R1 with the
-record's receipt; no hit, or no `decisions` binding, turns it into an R3 ask; a failed
-lookup reports the item failed and keeps its handoff. With the auto-apply setting off, knowledge and lessons use the package’s native steps in unattended mode: carry
+record's receipt; no hit routes the clear user's exact words and source to R7, with
+the source as approval. An unbound or failed writer keeps the item; a missing words
+or source field is named. Ask once with the quote, uncertainty and choices only for
+an unclear statement or a question. Never ask merely to confirm recording. With the auto-apply setting off, knowledge and lessons use the package’s native steps in unattended mode: carry
 items, apply nothing, and keep their source handoffs. Native proposals do not
 become an ask receipt that consumes their source items. With it on, act mode
 applies them; see [Apply lessons and knowledge](#apply-lessons-and-knowledge).
