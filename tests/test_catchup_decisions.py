@@ -24,6 +24,7 @@ def configure(tmp_path, source, judgment, config):
 
 
 @pytest.mark.parametrize('source,judgment,kind', [
+    (decision(), {'rule': 'R7'}, 'decisions'),
     (decision(), approved(), 'decisions'),
     (agent_decision(), {'rule': 'R7'}, 'decisions'),
     (agent_decision(anchor={'ticket': 'https://example.test/issues/7'}),
@@ -47,6 +48,9 @@ def test_decision_routes_reach_ready_with_receipts_and_retry_by_lookup(tmp_path,
     sent = requests(writers, kind)
     assert [request['operation'] for request in sent] == ['lookup', 'write', 'lookup']
     assert sent[1]['item'] == source
+    if source.get('author_role') == 'user':
+        assert sent[1]['filing']['approval_source'] == source['location']
+        assert not requests(writers, 'asks')
     assert not requests(writers, 'documents')
     assert not requests(writers, 'tickets' if kind == 'decisions' else 'decisions')
 
@@ -67,11 +71,10 @@ def test_unbound_agent_decision_stays_unfiled_with_a_reason(tmp_path, writers):
 
 
 @pytest.mark.parametrize('judgment,error', [
-    ({'rule': 'R7'}, 'approval'),
     ({'rule': 'R7', 'answer': 'approve', 'approval_source': 'user message 5',
       'record_kind': 'documents'}, 'decisions'),
 ])
-def test_user_decision_cannot_bypass_approval_or_use_documents(tmp_path, writers, judgment, error):
+def test_user_decision_cannot_use_documents(tmp_path, writers, judgment, error):
     source = decision()
     configure(tmp_path, source, judgment, profile(writers))
     assert run(tmp_path).returncode == 1
@@ -80,6 +83,20 @@ def test_user_decision_cannot_bypass_approval_or_use_documents(tmp_path, writers
     assert error in out['items'][0]['error']
     assert out['items'][0]['item'] == source
     assert not requests(writers, 'decisions') and not requests(writers, 'documents')
+
+
+@pytest.mark.parametrize('field', ['user_statement', 'location'])
+def test_incomplete_user_decision_stays_carried(tmp_path, writers, field):
+    source = decision()
+    del source[field]
+    configure(tmp_path, source, {'rule': 'R7'}, profile(writers))
+    assert run(tmp_path).returncode == 1
+    out = report(tmp_path)
+    assert not out['ready_for_durable_filing']
+    assert out['items'][0]['item'] == source
+    assert field in str(out['items'][0])
+    assert not requests(writers, 'decisions') and not requests(writers, 'documents')
+    assert not requests(writers, 'asks')
 
 
 @pytest.mark.parametrize('mode', ['badlookup', 'failed', 'lost'])

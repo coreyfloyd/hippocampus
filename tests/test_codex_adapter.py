@@ -848,18 +848,29 @@ def test_unattended_codex_session_turns_a_decision_into_one_owned_ask(sandbox, m
     assert sent == {}
 
 
-def test_unattended_codex_session_refuses_an_approved_decision_without_the_flag(sandbox, monkeypatch):
-    # The Codex session's own unattended mode is enough; no --unattended flag is passed.
+def test_unattended_codex_session_files_sourced_decision_without_the_flag(sandbox, monkeypatch):
     codex_unattended(sandbox, monkeypatch)
-    result, sent = codex_record(sandbox, 'interactive', [codex_decision()], [approved()], ask=CODEX_ASK)
+    source = codex_decision()
+    result, sent = codex_record(sandbox, 'interactive', [source], [row(rule='R7')], ask=CODEX_ASK)
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)
+    assert out['filing']['items'][0]['status'] == 'filed'
+    assert not out['filing']['asks'] and not out['resume']['open_loops']
+    assert sent == {'decisions': ['lookup', 'write']}
+    assert requests(sandbox[0], 'decisions')[1]['filing']['approval_source'] == source['location']
+
+
+@pytest.mark.parametrize('field', ['user_statement', 'location'])
+def test_unattended_codex_session_carries_incomplete_decision(sandbox, monkeypatch, field):
+    codex_unattended(sandbox, monkeypatch)
+    source = codex_decision()
+    del source[field]
+    result, sent = codex_record(sandbox, 'interactive', [source], [row(rule='R7')], ask=CODEX_ASK)
     assert result.returncode == 1
     out = json.loads(result.stdout)
-    saved = out['filing']['items'][0]
-    assert saved['status'] == 'pending' and 'unattended' in saved['reason']
-    asks = [a for group in out['filing']['asks'].values() for a in group]
-    assert len(asks) == 1 and asks[0]['owner_agent'] == 'durable-agent'
-    assert out['resume']['open_loops'] == [codex_decision()]
-    assert sent == {}
+    assert field in str(out['filing']['items'][0])
+    assert out['resume']['open_loops'] == [source]
+    assert not out['filing']['asks'] and sent == {}
 
 
 @pytest.mark.parametrize('source', ['headless', 'subagent'])
