@@ -760,10 +760,11 @@ before the ask is tried, and no R1 or R6 row then drops that item.
 
 ```text
 owed-asks.jsonl                         # append-only JSON lines, one per owed item
-└── identity                            # session_id, produced_at, text (the item's context)
+├── identity                            # session_id, produced_at, text (the item's context)
+└── text                                # instead, for an item without its own session and time
 ```
 
-No example is required: it is a list of identities, outside the three captured
+No example is required: it is a list of item names, outside the three captured
 output formats above.
 
 ### Pre-compaction backups

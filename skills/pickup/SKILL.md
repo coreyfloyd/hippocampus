@@ -216,7 +216,8 @@ A `commitments` response may carry `settlements`: items of the handoff the read
 filed, dropped or found done. The helper writes a settlement receipt for each one
 that matches and leaves it out of the report, so do not list it as open. Render its
 `Settlement from record` lines, unmatched rows included. A failed or invalid
-response settles nothing. Items with an earlier receipt are left out of the briefing,
+response settles nothing. Items with an earlier receipt are left out of the briefing
+(the wrap's `Unfiled items:` next action included),
 both requests and `inherited_to_file`. Show `Ask from handoff` lines as links to asks:
 each was filed for an item marked `owed` while the user profile's `owed_asks` setting
 was on.

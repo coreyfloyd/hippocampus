@@ -1641,16 +1641,18 @@ def raise_item_ask(report, row, item, settles, reason):
 def raise_owed_ask(report, row, target):
     """Owed work's record write is confirmed; the item stays unfiled until its ask is too."""
     identity = row['identity']
+    row['record_outcome'] = row['outcome']
+    # The item as carried, which is what a later R1 or R6 judgment is checked with.
+    checklist.note_owed_ask_due(row['item'])
     item = dict(row['item'], session_id=identity['session_id'], produced_at=identity['produced_at'])
-    checklist.note_owed_ask_due(item)
     if not report['ask_bound']:
         row.update(outcome='unbound', missing_binding='ask', error='missing ask binding',
                    reason='Record written; missing ask binding; the item stays carried')
         return
     try:
-        ask = checklist.owed_ask_payload(row['rule'], row['binding'], item,
-                                         {'working_directory': row['directory']}, report['ask_binding'],
-                                         row['destination'], target)
+        ticket = checklist.owed_ticket(row['rule'], row['binding'], item, row['destination'], target)
+        ask = checklist.owed_ask_payload(item, {'working_directory': row['directory']}, report['ask_binding'],
+                                         ticket)
     except ValueError as error:
         row.update(outcome='failed', error='ask: ' + str(error))
         return
@@ -1659,7 +1661,7 @@ def raise_owed_ask(report, row, target):
                     reason='Owed work: file its ask', source_handoff=row['source_handoff'],
                     identity=asked_as, directory=row['directory'], item=row['item'],
                     ask=dict(ask, identity=asked_as), owed_for=row['write_id'])
-    row.update(record_outcome=row['outcome'], outcome='ask pending')
+    row['outcome'] = 'ask pending'
     report['directories'][row['directory']]['asks_raised'].append(followup)
     add_intent(report, followup, row['directory'], 'ask')
 
@@ -1957,9 +1959,11 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
                 section[key].append(row)
             if row['outcome'] == 'dropped':
                 section['items_dropped'].append(row)
-            elif row['outcome'] == 'written' and row['rule'] in ('R2', 'R5', 'R7'):
+                continue
+            # A ticket or comment written before its owed ask failed is still reported.
+            if row.get('record_outcome', row['outcome']) == 'written' and row['rule'] in ('R2', 'R5', 'R7'):
                 section[{'R2': 'comments_added', 'R5': 'new_tickets', 'R7': 'documents_changed'}[row['rule']]].append(row)
-            elif row['outcome'] not in ('written', 'already_written'):
+            if row['outcome'] not in ('written', 'already_written'):
                 section['unfiled_items'].append(row)
         for row in section['asks_raised']:
             if row.get('open_session') and row['outcome'] in ('written', 'already_written'):

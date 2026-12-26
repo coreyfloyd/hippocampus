@@ -10,13 +10,13 @@ import os
 from pathlib import Path
 import sys
 
-from checklist import ask_binding, compose, has_ask_owner, load_profile, record_read_binding
+from checklist import UNFILED, ask_binding, compose, has_ask_owner, load_profile, record_read_binding
 import record_write
 from record_read import verdict
-from handoff import (ambient_session_id, carried_items, carry_identity, carry_limit, loop_receipt_identity,
-                     pickup_filing, receipt_key, record_pickup, retained_session_items, session_item_identity,
-                     settle_session_items, settled_identities, settlement_receipt, spill_line,
-                     write_settlement_receipts)
+from handoff import (_session_item_rows, ambient_session_id, carried_items, carry_identity, carry_limit,
+                     loop_receipt_identity, pickup_filing, receipt_key, record_pickup, retained_session_items,
+                     session_item_identity, settle_session_items, settled_identities, settlement_receipt,
+                     spill_line, write_settlement_receipts)
 
 
 UNBOUND = 'No record read is bound.'
@@ -40,6 +40,23 @@ def settled_key(item, handoff):
     return carry_identity(item) or receipt_key(loop_receipt_identity(item, handoff))
 
 
+def without_settled_texts(next_action, loops, handoff, settled):
+    """The wrap's unfiled-items line without the items settled since it was written."""
+    if not (isinstance(next_action, str) and next_action.startswith(UNFILED)):
+        return next_action
+    # The line names spilled items too, which only the producing session's ledger still holds.
+    ledger, _ = _session_item_rows(handoff['subject'].get('session_id') or '')
+    copies = [*loops, *(item for items in ledger.values() for item in items)]
+    texts = {True: set(), False: set()}
+    for item in copies:
+        if isinstance(item, dict) and isinstance(item.get('context'), str):
+            texts[bool(settled(item))].add(item['context'])
+    body = '; ' + next_action[len(UNFILED):] + '; '
+    for text in sorted(texts[True] - texts[False], key=len, reverse=True):
+        body = body.replace('; ' + text + '; ', '; ')
+    return UNFILED + body[2:-2] if body[2:-2] else 'Session finished.'
+
+
 def drop_settled(report):
     """Leave items with a settlement receipt out of everything this pickup shows, requests or files."""
     if report.get('source') != 'handoff' or 'error' in report:
@@ -49,8 +66,14 @@ def drop_settled(report):
     def settled(item):
         return settled_key(item, handoff) in store
 
-    gone = set()
+    gone, renamed = set(), {}
+    written = handoff['resume'].get('open_loops')
+    written = list(written) if isinstance(written, list) else []
     for resume in (handoff['resume'], report.get('resume') or {}):
+        before = resume.get('next_action')
+        after = without_settled_texts(before, written, handoff, settled)
+        if after != before:
+            resume['next_action'] = renamed[before] = after
         loops = resume.get('open_loops')
         if isinstance(loops, list):
             gone.update(prefix + json.dumps(loop, ensure_ascii=False) for loop in loops if settled(loop)
@@ -60,7 +83,8 @@ def drop_settled(report):
     if isinstance(filing, dict) and isinstance(filing.get('items'), list):
         filing['items'] = [row for row in filing['items']
                            if not (isinstance(row, dict) and settled(row.get('item')))]
-    report['briefing'] = [row for row in report['briefing'] if row['line'] not in gone]
+    report['briefing'] = [dict(row, line=renamed[row['line']]) if row['line'] in renamed else row
+                          for row in report['briefing'] if row['line'] not in gone]
     pending = report.get('inherited_to_file')
     if pending:
         items = [item for item in pending['items'] if not settled(item)]

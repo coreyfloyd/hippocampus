@@ -280,6 +280,8 @@ def test_sweep_settles_an_owed_item_only_with_both_receipts(sandbox):
     failed = complete(sandbox, planned, [None, 'failed'])
     assert failed['phase'] == 'completed' and path.exists()
     assert filed_row(sandbox, failed)['outcome'] == 'failed'
+    section = failed['directories'][str(sandbox[0])]
+    assert len(section['comments_added']) == 1 and len(section['unfiled_items']) == 1
     retry = sweep_run(sandbox, owed=True)
     assert [work['operation'] for work in retry['work']] == ['comment']
     retry = complete(sandbox, retry, ['already_written'])
@@ -342,11 +344,11 @@ def settlement(loop, disposition, destination):
             'disposition': disposition, 'destination': destination}
 
 
-def source_handoff(tmp_path, tool):
-    configure(tmp_path, {'pickup': {'filing': True}}, {
+def source_handoff(tmp_path, tool, next_action='Continue', **config):
+    configure(tmp_path, {'pickup': {'filing': True}, **config}, {
         'name': 'user', 'record_read': {'command': '/read-work'},
         'record_writes': {'tickets': store(tmp_path, 'ok', 'tickets')}})
-    payload = {'resume': {'headline': 'Work', 'next_action': 'Continue', 'session_summary': 'Worked.',
+    payload = {'resume': {'headline': 'Work', 'next_action': next_action, 'session_summary': 'Worked.',
                           'open_loops': []}, 'session_items': ITEMS}
     assert run(tmp_path, 'A', 'scripts/lib/handoff.py', 'checkpoint', '--cwd', tmp_path, '--session-id', 'A',
                payload=payload, tool=tool).returncode == 0
@@ -473,8 +475,9 @@ def test_an_item_whose_ask_failed_cannot_be_dropped(tmp_path, rule):
     assert 'R2 or R5' in output['filing']['items'][0]['error']
 
 
-def test_the_sweep_cannot_drop_an_item_whose_ask_failed(sandbox):
-    loop = owed_item('Finish the report', session='source')
+@pytest.mark.parametrize('loop', [owed_item('Finish the report', session='source'),
+                                  {'context': 'Finish the report'}], ids=['own-identity', 'none-of-its-own'])
+def test_the_sweep_cannot_drop_an_item_whose_ask_failed(sandbox, loop):
     path = source(sandbox, loops=[loop])
     planned = complete(sandbox, sweep_run(sandbox, owed=True))
     complete(sandbox, planned, [None, 'failed'])
@@ -537,3 +540,39 @@ def test_null_ask_links_in_the_filing_handoff(tmp_path):
                  '--filing', tmp_path / 'rows.json')
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)['resume']['ask_links'][0]['ask'] == 'asks:0'
+
+
+@PROVIDERS
+@pytest.mark.parametrize('config', [{}, {'carry_limit_mode': 'spill', 'carry_limit': 1}], ids=['written', 'spilled'])
+def test_settled_items_leave_the_wraps_unfiled_line(tmp_path, tool, config):
+    line = 'Unfiled items: ' + '; '.join(item['context'] for item in ITEMS)
+    source_handoff(tmp_path, tool, next_action=line, **config)
+    first = pickup(tmp_path, 'B', 'A', tool)
+    done = finish(tmp_path, 'B', first, {'kind': 'commitments', 'rows': [], 'settlements': [
+        settlement(ITEMS[0], 'filed', 'asks:4'), settlement(ITEMS[1], 'dropped', 'Superseded')]}, tool)
+    second = pickup(tmp_path, 'C', 'A', tool)
+    for report in (done, second):
+        assert report['resume']['next_action'] == 'Unfiled items: Still open'
+        # The line reporting what was just settled names the item; nothing else does.
+        report['briefing'] = [row for row in report['briefing']
+                              if not row['line'].startswith('Settlement from record ')]
+        assert 'Unfiled items: Still open' in [row['line'] for row in report['briefing']]
+        assert 'Already filed' not in open_texts(report) and 'No longer wanted' not in open_texts(report)
+    third = finish(tmp_path, 'C', second, {'kind': 'commitments', 'rows': [], 'settlements': [
+        settlement(ITEMS[2], 'done', 'tickets:1')]}, tool)
+    assert third['resume']['next_action'] == 'Session finished.'
+
+
+@pytest.mark.parametrize('ask', [None, 'failed'], ids=['unbound', 'failed'])
+def test_a_resubmitted_returned_row_settles_and_links_the_commented_ticket(tmp_path, ask):
+    user_profile(tmp_path, ask=ask)
+    item = owed_item('Finish the report', anchor={'ticket': TICKET})
+    # The record step: the wrap also rereads tickets, which this stub does not answer.
+    first = json.loads(filing(tmp_path, [item], [comment(owed=True)], operation='record').stdout)
+    returned = {key: value for key, value in first['filing']['items'][0].items() if key not in ('item', 'binding')}
+    user_profile(tmp_path)
+    again = filing(tmp_path, [item], [dict(returned, status='pending')], operation='record')
+    assert again.returncode == 0, again.stderr
+    output = json.loads(again.stdout)
+    assert output['resume']['open_loops'] == [] and not output['filing']['warnings']
+    assert output['resume']['ask_links'] == [{'ask': 'asks:0', 'ticket': TICKET}]

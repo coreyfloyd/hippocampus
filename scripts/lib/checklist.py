@@ -258,23 +258,31 @@ def owned_ask(payload: Mapping[str, Any], binding: Mapping[str, str] | None) -> 
     return result
 
 
+# The wrap's next action when it keeps items: this, then their texts joined with "; ".
+UNFILED = "Unfiled items: "
+
 # With the owed-asks setting on, a row under these rules says whether its item is owed work.
 OWED_RULES = ("R2", "R5")
 # Words for the answer to an owed item's ask when the item lists none.
 OWED_CHOICES = ("done", "drop")
 
 
-def owed_ask_payload(rule: str, kind: str, item: Mapping[str, Any], subject: Mapping[str, Any],
-                     binding: Mapping[str, str] | None, destination: str,
-                     target: str | None = None) -> dict[str, Any]:
-    """The ask for owed work a record write confirmed: the item's identity and full text, and its ticket.
+def owed_ticket(rule: str, kind: str, item: Mapping[str, Any], destination: str,
+                target: str | None = None) -> str | None:
+    """The ticket an owed item's ask links: an R2 comment's commented ticket, an R5's new one.
 
     ``destination`` is the write's receipt destination and ``target`` the ticket the filing row
-    chose, if it named one. An R2 comment links the commented ticket, an R5 the new one.
+    chose, if it named one.
     """
     ticket = record_write.ticket_anchor(item)
     if kind == "tickets":
         ticket = (target or ticket if rule == "R2" else None) or destination
+    return ticket
+
+
+def owed_ask_payload(item: Mapping[str, Any], subject: Mapping[str, Any],
+                     binding: Mapping[str, str] | None, ticket: str | None) -> dict[str, Any]:
+    """The ask for owed work a record write confirmed: the item's identity and full text, and its ticket."""
     source = {k: v for k, v in item.items() if k != "writer_ask"}
     ask = ask_payload({**source, "choices": source.get("choices") or list(OWED_CHOICES)}, subject, binding)
     ask.update(text=item["context"], ticket=ticket, owed=True)
@@ -287,25 +295,29 @@ def owed_ask_identity(key: Mapping[str, str]) -> dict[str, str]:
     return {**key, "text": "Owed work: " + key["text"]}
 
 
-def _owed_asks_record(item: Mapping[str, Any]) -> tuple[str, dict[str, Any] | None]:
-    """The machine's list of owed items, and this item's line in it (None without an identity)."""
+def _owed_asks_record(item: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+    """The machine's list of owed items, and this item's line in it.
+
+    An item without its own session and time is named by its text: each reader derives a
+    different identity for it from whichever handoff carries it.
+    """
     path = os.path.join(_load_handoff_module().ledger_dir(), "owed-asks.jsonl")
     try:
         return path, {"identity": record_write.identity(item)}
     except ValueError:
-        return path, None
+        return path, {"text": item.get("context")}
 
 
 def owed_ask_due(item: Mapping[str, Any]) -> bool:
     """A confirmed record write once made this item owe an ask, so no drop rule may settle it."""
     path, record = _owed_asks_record(item)
-    return record is not None and record in _load_handoff_module()._ledger_records(path)
+    return record in _load_handoff_module()._ledger_records(path)
 
 
 def note_owed_ask_due(item: Mapping[str, Any]) -> None:
     """Saved before the ask is tried: a later session or sweep sees the record, not the missing ask."""
     path, record = _owed_asks_record(item)
-    if record is None or owed_ask_due(item):
+    if owed_ask_due(item):
         return
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "a", encoding="utf-8") as handle:
@@ -324,10 +336,12 @@ def file_owed_ask(row: Mapping[str, Any], kind: str, item: Mapping[str, Any], su
     if not row.get("files_ask") or row.get("status") != "filed":
         return row
     note_owed_ask_due(item)
-    if not binding:
-        return {**row, "status": "unbound", "missing_binding": "ask", "error": "missing ask binding"}
     try:
-        payload = owed_ask_payload(row["rule"], kind, item, subject, binding, row["destination"], target)
+        # Kept on the row: a resubmitted row's destination is the write's receipt, not its ticket.
+        row["ask_ticket"] = owed_ticket(row["rule"], kind, item, row["destination"], target)
+        if not binding:
+            return {**row, "status": "unbound", "missing_binding": "ask", "error": "missing ask binding"}
+        payload = owed_ask_payload(item, subject, binding, row["ask_ticket"])
         row["ask"] = payload
         if required_owner and not (payload.get("owner_agent") or has_ask_owner(binding)):
             raise ValueError("durable asks require a configured or carried owner_agent, or routed_owner")
@@ -764,8 +778,8 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
                                         item=copy.deepcopy(item), binding=None))
             kept.append(copy.deepcopy(item))
             continue
-        # Only this pass says whether the row's write is followed by an owed ask.
-        row = {k: v for k, v in row.items() if k != "files_ask"}
+        # Only this pass says whether the row's write is followed by an owed ask, and what it lacks.
+        row = {k: v for k, v in row.items() if k not in ("files_ask", "missing_binding")}
         rule, status = row.get("rule"), row.get("status")
         lesson_outcome = outcome_for.get(ticket_module.session_item_identity(item))
         if item.get("applied") and not evidence_settlement(rule, item):
@@ -899,7 +913,7 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
                     context = {"session_summary": result["resume"].get("session_summary"),
                                "close_outcomes": result["resume"].get("close_outcomes", []),
                                "touched_projects": projects}
-                target = row.get("destination")
+                target = row.get("ask_ticket") or row.get("destination")
                 if project_error:
                     row = {**row, "status": "pending", "error": project_error}
                 else:
@@ -957,7 +971,7 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
     result.setdefault("resume", {})["open_loops"] = kept
     if wrap:
         result["resume"]["next_action"] = ("Session finished." if not kept else
-            "Unfiled items: " + "; ".join(item.get("context", str(item)) for item in kept))
+            UNFILED + "; ".join(item.get("context", str(item)) for item in kept))
     result.pop("session_items", None)
     if lesson_outcomes:
         report["lessons"] = lessons.report_section(lesson_outcomes)

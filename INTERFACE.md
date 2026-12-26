@@ -670,8 +670,9 @@ Other settings: `PICKUP_TRUNK` selects the comparison branch and
 `PICKUP_PRUNE_DAYS` sets the archive age threshold. A selected handoff preserves
 record pointers and carried commitments labeled "from handoff", and shows each
 `resume.ask_links` entry as "Ask from handoff". An item with a settlement receipt
-is left out of the briefing, the handoff's open loops and filing rows, both
-record-read requests and `inherited_to_file`. With no user
+is left out of the briefing, the handoff's open loops, filing rows and the wrap's
+`Unfiled items:` next action, both record-read requests and `inherited_to_file`
+(the next action reads `Session finished.` when no item is left in it). With no user
 binding it states that no record read is bound. With a binding it adds
 `record_read.command` and `record_read.requests` for the agent to run; it never
 executes the skill. Requests use the resumed session identity and full handoff.
@@ -1033,7 +1034,11 @@ unchanged and no row needs `owed`. With it on, the `record` step in `plan` has
 - Once the record write of an owed item is confirmed, the machine's owed-ask list
   names the item, and while the setting is on an R1 or R6 row for it fails: the record
   that is already there is no reason to drop it. Judge it R2 or R5 again with `owed`
-  (`false` when the work is no longer owed).
+  (`false` when the work is no longer owed). The list names an item by its
+  `session_id`, `produced_at` and `context`; one without its own session and time,
+  only by its `context`.
+- A row keeps the linked ticket in `ask_ticket`, so a retry that resubmits the
+  returned row links the same ticket.
 - With no ask binding the record write still runs, the row is `unbound` with
   `missing_binding: "ask"`, and the item stays carried with a warning.
 
