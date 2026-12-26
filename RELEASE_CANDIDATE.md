@@ -9,13 +9,13 @@ Prepare a patch package for Claude Code and Codex from the complete range since 
 - The session ledger no longer repeats a repository snapshot: the tool hook appends one only when HEAD or the remote tips differ from the latest snapshot for that repository ([PR 677](https://github.com/coreyfloyd/hippocampus/pull/677)). On one machine, 24 hours of activity added about 260 MB of snapshot rows; with this fix the same activity would have written about 15 MB.
 - A `ledger-prune` command removes old repository snapshot rows from session ledgers and keeps carried items and all other facts ([issue 680](https://github.com/coreyfloyd/hippocampus/issues/680)). It is a dry run unless given `--apply`, and the default age is seven days. It keeps commit rows and the latest snapshot for each repository, and leaves a ledger modified within that window alone. Hippocampus creates no timer. See the [interface document](INTERFACE.md).
 - [Decision record](docs/decisions/index.md) 0032: fixing idle-session checkpoints during a usage pause and releasing the fix.
-- Documentation corrections: the README approval statements and overview image name both exceptions to approval, clearly stated decisions and `auto_apply` ([issue 668](https://github.com/coreyfloyd/hippocampus/issues/668)), and the 0.22.0 migration notes are corrected below ([issue 667](https://github.com/coreyfloyd/hippocampus/issues/667)).
+- Documentation corrections: the README approval statements, the overview image and its descriptions name the exceptions to approval before a change: record filing, clearly stated decisions and `auto_apply` ([issue 668](https://github.com/coreyfloyd/hippocampus/issues/668)), and the 0.22.0 migration notes are corrected below ([issue 667](https://github.com/coreyfloyd/hippocampus/issues/667)).
 
 ## Migration
 
 Callers have nothing to migrate from 0.22.0. If you upgrade from an earlier version, read the [0.22.0 migration notes](https://github.com/coreyfloyd/hippocampus/blob/v0.22.0/RELEASE_CANDIDATE.md#migration) with these corrections.
 
-- **A decision you already declined is dropped, not filed.** For a carried decision already answered "decline", file it under R6 with a reason. Do not file it under R7: the filing pass sets `answer: "approve"` on a decision bound for the `decisions` record write, whatever answer the row supplied.
+- **A decision you already declined is dropped, not filed.** For a carried decision already answered "decline", drop it under R6 with a reason through the record step or checklist `file`, in a session that carries it. Filing catch-up cannot drop a decision, so give it no catch-up judgment. Never judge it R7, in a wrap, catch-up or sweep: the filing pass sets `answer: "approve"` on a decision bound for the `decisions` record write, whatever answer the row supplied, so it is recorded as approved.
 - **Two cases no longer raise an ask when nobody is present.** With no `decisions` record write bound, the decision stays carried with a missing-binding warning. A decision routed to another record kind, such as a ticket comment, still needs `answer: "approve"` and `approval_source`; without them its row fails with `a user decision requires explicit user approval and its source` and stays carried. A durable pass exits 1 in both cases.
 - **The scoped-sweep change covers hidden copies only.** A scoped sweep checks open copies in other directories before it closes a hidden copy by its own values.
 - **The issue 660 fix is in 0.22.0.** The tagged notes say it was not on `main`; that sentence is out of date.
@@ -49,7 +49,7 @@ Known limit: a session that alternates between linked worktrees of one repositor
 
 If you upgrade from a version before 0.22.0, read the [0.22.0 migration notes](https://github.com/coreyfloyd/hippocampus/blob/v0.22.0/RELEASE_CANDIDATE.md#migration). Four corrections apply to them:
 
-- Drop a carried decision you already answered "decline" under R6 with a reason. Filing it under R7 records it as approved.
+- Drop a carried decision you already answered "decline" under R6 with a reason, through the record step or checklist `file` in a session that carries it; filing catch-up cannot drop a decision. An R7 judgment from a wrap, catch-up or sweep records it as approved.
 - With no `decisions` record write bound, or with a decision routed to another record kind without `answer: "approve"` and `approval_source`, no ask is raised: the decision stays carried and a durable pass exits 1.
 - The scoped-sweep check of other directories applies to closing a hidden copy by its own values.
 - The issue 660 fix is in 0.22.0.

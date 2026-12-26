@@ -20,9 +20,12 @@ Most memory tools keep one of these. Hippocampus keeps all five because they
 feed each other: a lesson from a session becomes a rule, a source from a
 research question becomes a wiki article, and the next session starts with
 both. A change to a person, document, task, wiki article or rule is proposed
-first and runs only once approved, with two exceptions: a decision you state
-clearly is itself the approval for its record, and the `auto_apply` setting, off
-by default, lets lessons and captures apply without waiting.
+first and runs only once approved, with three exceptions: the record step files a
+session's work in your record (ticket comments, new tickets, log entries and
+project document edits other than to an approved spec) without asking; a
+decision you state clearly is itself the approval for its record; and the
+`auto_apply` setting, off by default, lets lessons and captures apply without
+waiting.
 
 Hippocampus runs on top of your agent's own compaction and complements it.
 Compaction summarizes a long conversation and can drop detail. Hippocampus
@@ -36,15 +39,16 @@ rules, your knowledge and your record before the conversation is gone.
 
 ## How the parts fit together
 
-![Hippocampus has five parts. A session writes a handoff through checkpoint or checklist and captures knowledge through knowledge-capture; sources become a meeting record through meeting-capture or a research report through research-topic. You approve or decline each proposed change: lessons reach rules and the agent harness through improve-harness, and absorb carries captures and research to the wiki through wiki-compile and to documents and follow-up work. Through pickup, the next session resumes from its handoff under the improved rules, with the wiki to read.](docs/images/overview.svg)
+![Hippocampus has five parts. A session writes a handoff through checkpoint or checklist and captures knowledge through knowledge-capture; sources become a meeting record through meeting-capture or a research report through research-topic. You approve or decline each proposed change, though record filing, a clearly stated decision's record and opt-in auto_apply need no approval; lessons reach rules and the agent harness through improve-harness, and absorb carries captures and research to the wiki through wiki-compile and to documents and follow-up work. Through pickup, the next session resumes from its handoff under the improved rules, with the wiki to read.](docs/images/overview.svg)
 
 Every step writes Markdown or JSON to disk, and a step that changes something
-you own asks first, except that a decision you state clearly is itself the
-approval for its record, and `auto_apply`, if you turn it on, applies lessons
-and captures without asking. You can run any step on its own. The wrap
-checklist runs the loop for you at the end of a task: it reconciles your
-record, captures knowledge, folds lessons into your rules, persists the work
-and writes a handoff, in that order.
+you own asks first, except that the record step files a session's work in your
+record without asking, a decision you state clearly is itself the approval for
+its record, and `auto_apply`, if you turn it on, applies lessons and captures
+without asking. You can run any step on its own. The wrap checklist runs the
+loop for you at the end of a task: it reconciles your record, captures
+knowledge, folds lessons into your rules, persists the work and writes a
+handoff, in that order.
 
 ## The session loop
 
