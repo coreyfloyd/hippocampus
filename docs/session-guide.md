@@ -438,7 +438,8 @@ ledger directory. The tool hook writes observations and file entries;
 `python3 scripts/lib/handoff.py ledger-file` registers shell-driven edits,
 `ledger-artifact` registers published artifacts, and checklist `plan` appends its
 start marker. `ledger-ticket` registers ticket reads, changes, and closes; the
-ticket record write adds close outcomes as it reports them. Every checkpoint and wrap appends its dated history entry;
+ticket record write adds close outcomes as it reports them. `ledger-prune` removes old repository
+snapshots when you or your scheduler run it ([interface](../INTERFACE.md#ledger-pruning)). Every checkpoint and wrap appends its dated history entry;
 automatic stop handoffs read earlier entries without adding one. Checkpoint and
 the stop and wrap checks read the ledger next. Pickup immediately copies a
 selected handoff's history entries, close outcomes, touched tickets, unsettled
