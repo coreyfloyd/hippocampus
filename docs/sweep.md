@@ -517,6 +517,11 @@ listed session.
 
 ## Undo and retention
 
+Act and watch-only reports and journals stay until you prune them:
+`python3 scripts/lib/sweep.py prune-reports` shows what is older than seven days and
+`--apply` deletes it. A sweep can no longer be undone once its journal is pruned. The
+package schedules nothing; see [report pruning](../INTERFACE.md#report-and-sweep-journal).
+
 Only an explicit user request starts undo, in either Claude Code or Codex:
 
 ```bash

@@ -1254,6 +1254,30 @@ for old completion and completed-run undo, including the original report locatio
 The old CLI handles a new reservation as a missing `report` key and exits nonzero;
 concurrent mixed-version writers are unsupported.
 
+**Report pruning.** `python3 scripts/lib/sweep.py prune-reports [--days N] [--apply]`
+deletes old sweep reports and journals, for runs from either tool. Without `--apply`
+it is a dry run and deletes nothing. The package creates no timer; run it from your
+own scheduler. **A sweep can no longer be undone once its journal is pruned.**
+
+It deletes only regular files (never symbolic links) directly inside the configured
+`sweep.report_location`, named `<run-id>` (32 hexadecimal characters) plus `.md`,
+`.md.gz`, `.journal.json`, `.undo.md` or `.undo.journal.json`. A run's files are
+deleted or kept together: all must have been modified more than `--days` (default 7,
+at least 1) ago, the run must not be the one the store reservation names, and each of
+its journals must be a readable, completed act or undo journal. Retention reports, the
+judged-items and open-session ask stores and every other file stay.
+
+It prints one JSON object: `applied`, `days`, `files`, `bytes` (with `--apply`, what
+was deleted), `kept` (`path`, `reason`: each old run held back by the reservation, an
+unfinished or unreadable journal, or a file that is not regular) and `errors` (`path`,
+`reason`). A file that cannot be deleted is listed in `errors`, other runs are still
+handled, and the exit status is 1. A run's reports are deleted before its journals
+and it stops at the first failure, so a stuck report keeps its journal; a stuck
+journal can be left without its report. A missing report
+directory or nothing old exits 0. An invalid reservation deletes nothing and exits 1.
+The command holds the store lock: a sweep started while it runs exits 2 as already
+running, and so does the prune while a sweep holds the lock.
+
 ### Plan, perform, complete
 
 ```bash

@@ -15,6 +15,7 @@ import os
 import re
 from pathlib import Path
 import socket
+import stat
 import subprocess
 import sys
 import uuid
@@ -2538,9 +2539,73 @@ def execute_retention(config, now, save=None):
     return report
 
 
+# What prune-reports owns: retention reports, the judged-items and open-session-ask stores and other names stay.
+RUN_FILE = re.compile(r'([0-9a-f]{32})(?:\.md|\.md\.gz|\.journal\.json|\.undo\.md|\.undo\.journal\.json)')
+
+
+def run_hold(files, reserved):
+    """The file that keeps a whole old run, with the reason; None when all of them may be deleted."""
+    journals = [path for path in files if path.name.endswith('.journal.json')]
+    if reserved:
+        return (journals or list(files))[-1], 'reserved by the store reservation'
+    for path, status in files.items():
+        if not stat.S_ISREG(status.st_mode):
+            return path, 'not a regular file'
+    for path in journals:
+        try:
+            if read_journal(path)['payload']['phase'] != 'completed':
+                return path, 'unfinished sweep run'
+        except (OSError, ValueError, TypeError, KeyError, RecursionError) as exc:
+            return path, f'unreadable journal: {exc}'
+    return None
+
+
+def prune_reports(config, now, days, apply):
+    """Delete the reports and journals of runs untouched for ``days``; a dry run unless ``apply``.
+
+    The caller holds the store lock, so no sweep starts, completes or reserves a run meanwhile.
+    """
+    if days < 1:
+        raise ValueError('prune-reports: --days must be a positive integer')
+    result = dict(applied=apply, days=days, files=0, bytes=0, kept=[], errors=[])
+    directory = report_directory(config)
+    if not directory.exists():
+        return result
+    reserved = read_reservation()['run_id'] if pending_path().exists() or pending_path().is_symlink() else None
+    runs = {}
+    for path in sorted(directory.iterdir()):
+        match = RUN_FILE.fullmatch(path.name)
+        if match:
+            runs.setdefault(match[1], []).append(path)
+    cutoff = now.timestamp() - days * 86400
+    for run_id, paths in runs.items():
+        try:
+            files = {path: path.lstat() for path in paths}
+        except OSError as exc:
+            result['errors'].append(dict(path=str(exc.filename), reason=str(exc)))
+            continue
+        if any(status.st_mtime >= cutoff for status in files.values()):
+            continue
+        held = run_hold(files, run_id == reserved)
+        if held:
+            result['kept'].append(dict(path=str(held[0]), reason=held[1]))
+            continue
+        # Journals last, and stop at a failure: a report is never left without its journal.
+        for path in sorted(files, key=lambda path: path.name.endswith('.journal.json')):
+            if apply:
+                try:
+                    path.unlink()
+                except OSError as exc:
+                    result['errors'].append(dict(path=str(path), reason=str(exc)))
+                    break
+            result['files'] += 1
+            result['bytes'] += files[path].st_size
+    return result
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=('inspect', 'resolve-destination', 'run', 'complete', 'verify-complete', 'undo', 'complete-undo', 'retention'))
+    parser.add_argument('command', choices=('inspect', 'resolve-destination', 'run', 'complete', 'verify-complete', 'undo', 'complete-undo', 'retention', 'prune-reports'))
     parser.add_argument('--scope', help='all or a directory')
     parser.add_argument('--decisions', type=Path)
     parser.add_argument('--user-profile', type=Path)
@@ -2552,6 +2617,8 @@ def main(argv=None):
     parser.add_argument('--user-started', action='store_true')
     parser.add_argument('--knowledge-profile', type=Path,
                         help='complete: the knowledge profile (default ~/.config/hippocampus/profile.md)')
+    parser.add_argument('--days', type=int, default=7, help='prune-reports: keep runs modified within this window')
+    parser.add_argument('--apply', action='store_true', help='prune-reports: delete; without it, a dry run')
     args = parser.parse_args(argv)
     try:
         if args.command == 'verify-complete':
@@ -2567,6 +2634,11 @@ def main(argv=None):
                 return 1
             return 0
         config = settings()
+        if args.command == 'prune-reports':
+            with store_lock():
+                result = prune_reports(config, datetime.now(timezone.utc), args.days, args.apply)
+            print(json.dumps(result))
+            return 1 if result['errors'] else 0
         if args.command in ('complete', 'undo', 'complete-undo', 'retention'):
             with store_lock():
                 if args.command in ('complete', 'complete-undo'):
