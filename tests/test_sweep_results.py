@@ -820,3 +820,90 @@ def test_work_entries_exclude_carry_bookkeeping(sandbox, provider, rule):
     assert path.read_bytes() == original
     inspected = json.loads(command(sandbox, 'inspect', '--scope', 'all').stdout)
     assert inspected['candidates'][0]['items'][0]['item'] == item
+
+
+def drive_as(sandbox, session):
+    """Make the sandbox's commands come from one driver session, never the test runner's."""
+    env = sandbox[3]
+    for name in ('CODEX_THREAD_ID', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID'):
+        env.pop(name, None)
+    if session:
+        env['CLAUDE_CODE_SESSION_ID'] = session
+
+
+def quiet(path, seconds=86400):
+    then = os.stat(path).st_mtime - seconds
+    os.utime(path, (then, then))
+
+
+def planned_run(sandbox, session='driver', transcript=True):
+    drive_as(sandbox, session)
+    run = act(sandbox)
+    drive_as(sandbox, 'next-driver')
+    journal = sandbox[0] / 'reports' / (run['run_id'] + '.journal.json')
+    log = sandbox[0] / 'home/.claude/projects/project/driver.jsonl'
+    if transcript:
+        log.parent.mkdir(parents=True)
+        log.write_text('{}\n')
+    return run, journal, log
+
+
+def inspect(sandbox, open_sessions=()):
+    """Inspect with evidence naming ``open_sessions``; None means no inspection was made."""
+    args = []
+    if open_sessions is not None:
+        evidence = sandbox[0] / 'open.json'
+        evidence.write_text(json.dumps({'session_ids': list(open_sessions), 'method': 'test'}))
+        args = ['--open-sessions', str(evidence)]
+    return json.loads(command(sandbox, 'inspect', '--scope', 'all', *args).stdout)
+
+
+def test_leftover_run_is_named_completed_and_a_new_sweep_runs(sandbox):
+    path = source(sandbox)
+    run, journal, log = planned_run(sandbox)
+    quiet(journal)
+    quiet(log)
+    found = inspect(sandbox)
+    assert next(iter(found)) == 'reservation'
+    held = found['reservation']
+    assert (held['run_id'], held['phase'], held['pending'], held['state']) == (run['run_id'], 'planned', 1, 'leftover')
+    assert held['age_seconds'] >= 0 and 'complete --run-id ' + run['run_id'] in held['recovery']
+    assert '--open-sessions' in held['recovery']
+    finished = complete(sandbox, run, ['failed'])
+    assert finished['phase'] == 'completed' and not finished['undo_items']
+    assert path.exists()
+    assert 'reservation' not in inspect(sandbox)
+    retry = act(sandbox)
+    assert retry['run_id'] != run['run_id'] and retry['work'][0]['identity'] == run['work'][0]['identity']
+
+
+@pytest.mark.parametrize('case,state', [
+    ('transcript active', 'live'), ('journal active', 'live'), ('session open', 'live'),
+    ('no session recorded', 'unknown'), ('no transcript', 'unknown'), ('check failed', 'unknown'),
+    ('not inspected', 'unknown')])
+def test_run_that_may_be_live_is_left_alone_with_its_reason(sandbox, case, state):
+    source(sandbox)
+    run, journal, log = planned_run(sandbox, session=None if case == 'no session recorded' else 'driver',
+                                    transcript=case != 'no transcript')
+    if case != 'journal active':
+        quiet(journal)
+    if log.exists() and case != 'transcript active':
+        quiet(log)
+    open_sessions = {'session open': ['driver'], 'not inspected': None}.get(case, [])
+    if case == 'check failed':
+        cfg = json.loads(sandbox[2].read_text())
+        cfg['sweep']['open_session_checks'] = ['false']
+        sandbox[2].write_text(json.dumps(cfg))
+    before = journal.read_bytes()
+    held = inspect(sandbox, open_sessions)['reservation']
+    assert held['state'] == state and held['reason'] and held['recovery'] is None
+    command(sandbox, 'run', '--scope', 'all', code=2)
+    assert journal.read_bytes() == before
+
+
+def test_unreadable_reserved_journal_is_reported_not_recovered(sandbox):
+    source(sandbox)
+    _, journal, _ = planned_run(sandbox)
+    journal.write_text('{}')
+    held = inspect(sandbox)['reservation']
+    assert held['state'] == 'unknown' and held['recovery'] is None and 'journal' in held['reason']

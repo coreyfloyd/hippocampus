@@ -262,6 +262,14 @@ _Avoid_: cleanup, reconcile, prune (prune is pickup's move of dead handoffs into
 The items one sweep run offers for judgment: the oldest unjudged items of abandoned sessions, at most `sweep.batch_size` of them, default 50. An item left out keeps its handoff for a later run.
 _Avoid_: chunk, page
 
+**Driver session**:
+The agent session that planned an act run and performs its bindings. The sweep journal records its session id as `driver_session_id`.
+_Avoid_: owner, runner
+
+**Leftover run**:
+A run that still holds the store reservation although its driver has stopped: an act run whose driver session an open-session inspection does not report and, with its journal, has been quiet for more than 6 hours, or a completed run whose reservation was not released. A run that may be live, or whose state is unknown, is not a leftover run.
+_Avoid_: stale run, orphan, stuck run
+
 **Re-offer record**:
 The file beside the sweep reports that keeps each judged item's decision by item identity. A judged item is never offered for judgment again; later runs plan its recorded decision until its handoff is archived. Only act mode writes it.
 _Avoid_: cursor, checkpoint (a checkpoint is a session's handoff write)
