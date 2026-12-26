@@ -643,6 +643,14 @@ def test_uninstall_preserves_trust_for_a_user_hook_added_after_install(sandbox, 
     trust.verify_with_hooks_list(shutil.which('codex'),codex,codex,{newkey:digest})
 
 
+def test_unchanged_codex_tool_calls_record_one_repository_state(sandbox):
+    p = payload('PostToolUse', sandbox, tool_input={'command': 'git status'}, tool_response='Process exited with code 0')
+    for _ in range(3):
+        assert cli(ADAPTER, 'ledger-record', data=p).returncode == 0
+    ledger = Path(os.environ['HANDOFF_LEDGER_DIR']) / 'session-touched-paths.captured-session.jsonl'
+    assert sum('repo_root' in json.loads(line) for line in ledger.read_text().splitlines()) == 1
+
+
 def test_quiet_commit_uses_the_captured_transcript_completion_exit_code(sandbox):
     _,work=sandbox;checkpoint(work)
     p=payload('PostToolUse',sandbox)

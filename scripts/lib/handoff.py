@@ -2530,6 +2530,9 @@ def ledger_record(payload: Mapping[str, Any]) -> None:
                 continue
             remote_heads = sorted(set(remote_output.splitlines()))
             previous = next((row for row in reversed(existing) if row.get("repo_root") == root), {})
+            # A commit is owned only when HEAD moves, so an unchanged row adds no fact.
+            if previous.get("head") == head and previous.get("remote_heads") == remote_heads:
+                continue
             prior = previous.get("head", "")
             previous_remote_heads = [item for item in previous.get("remote_heads", []) if isinstance(item, str)]
             record: dict[str, Any] = {"repo_root": root, "head": head, "remote_heads": remote_heads, "ts": utc_now()}

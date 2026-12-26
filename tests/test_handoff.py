@@ -584,6 +584,36 @@ def test_moving_between_linked_worktrees_is_not_owned(tmp_path, monkeypatch):
     assert all("commit" not in row for row in _ledger_rows(tmp_path / "ledger"))
 
 
+def test_unchanged_repository_state_is_recorded_once_and_each_change_again(tmp_path):
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    _configure_repo(repo)
+
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
+
+    git("commit", "-qm", "first", "--allow-empty")
+    git("commit", "-qm", "second", "--allow-empty")
+    first, second = git("rev-parse", "HEAD~1"), git("rev-parse", "HEAD")
+
+    def record():
+        result = subprocess.run([sys.executable, MODULE, "ledger-record"], text=True, capture_output=True,
+                                input=json.dumps({"session_id": "session", "cwd": str(repo),
+                                                  "tool_input": {"command": "ls"}}))
+        assert result.returncode == 0, result.stderr
+        return [(row["head"], row["remote_heads"]) for row in _ledger_rows(tmp_path / "ledger") if "repo_root" in row]
+
+    for _ in range(3):
+        rows = record()
+    assert rows == [(second, [])]
+    git("update-ref", "refs/remotes/origin/main", first)
+    assert record() == [(second, []), (second, [first])]
+    git("reset", "-q", "--hard", first)
+    assert record()[2:] == [(first, [first])]
+    git("reset", "-q", "--hard", second)
+    assert record()[3:] == [(second, [first])]
+
+
 @pytest.mark.parametrize("command", ["git -C {repo} -c user.name=t commit -qm work",
                                      "cd {repo} && git merge --no-ff topic", "git cherry-pick abc", "git rebase main"])
 def test_commit_creating_command_is_owned(tmp_path, monkeypatch, command):
