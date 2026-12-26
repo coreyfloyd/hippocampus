@@ -498,7 +498,9 @@ ledger JSONL                          # one JSON object per line
         # optional session-owned commit hash
 ```
 
-Repeated events append lines. Pending artifact updates preserve production time;
+Repeated events append lines, except that a repository observation is appended
+only when HEAD or the remote tips differ from the latest one for that
+repository. Pending artifact updates preserve production time;
 a recorded or removed status stops that artifact being carried. The wrap check
 uses the latest start marker to exclude the checklist's own later writes from
 record freshness. The captured example contains file, artifact, and marker lines;
