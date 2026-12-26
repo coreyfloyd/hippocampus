@@ -8,7 +8,7 @@ import pytest
 
 from test_auto_apply_lessons import (assert_checkout_untouched, clone_pair, git, move_remote, pull_request_command,
                                      refuse_main, write_policy)
-from test_sweep import ENGINE, assert_readable_report, command, decisions, read_run, sandbox, source, write_receipt  # noqa: F401
+from test_sweep import ENGINE, assert_readable_report, command, decisions, read_run, sandbox, source, unfiled, write_receipt  # noqa: F401
 
 PRODUCER = 'abandoned-session'
 
@@ -1039,7 +1039,7 @@ def test_a_delivered_new_skill_ask_is_written_and_only_the_lesson_is_carried(san
     run = delivered_new_skill_ask(sandbox)
     [ask] = section(sandbox, run)['asks_raised']
     assert ask['outcome'] == 'written'
-    assert ask not in section(sandbox, run)['unfiled_items']
+    assert ask not in unfiled(section(sandbox, run))
     assert lesson_row(sandbox, run)['outcome'] == 'carried'
 
 

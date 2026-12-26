@@ -13,8 +13,10 @@ import json
 import math
 import os
 import re
+import shlex
 from pathlib import Path
 import socket
+import stat
 import subprocess
 import sys
 import uuid
@@ -57,6 +59,10 @@ APPLY_OPERATIONS = {'lessons': 'apply_lesson', 'knowledge': 'apply_knowledge'}
 ITEM_TYPES = {'lessons': 'lesson', 'knowledge': 'knowledge'}
 DELIVERED = ('pushed', checklist.lessons.PULL_REQUEST)
 OPEN_SESSION = 'session is open or active again'
+# A blocked driver is silent but still open, so this much silence means it stopped only beside an inspection.
+# shortcut: fixed, shorter than a nightly cadence; make it a setting if a working driver outlasts it unseen.
+DRIVER_QUIET_SECONDS = 6 * 3600
+NOT_INSPECTED = 'idle threshold alone; no checks configured'
 LESSON_FIELDS = ('target', 'change', 'added', 'evidence', 'commit', 'checkout', 'branch', 'delivery', 'attempts',
                  'default_branch', 'note', 'lesson_branch', 'local_commit', 'pull_request', 'surfaces')
 
@@ -393,7 +399,7 @@ def store_lock():
 
 def read_open_sessions(path):
     if path is None:
-        return {'session_ids': [], 'method': 'idle threshold alone; no checks configured'}
+        return {'session_ids': [], 'method': NOT_INSPECTED}
     data = json.loads(path.read_text())
     if (not isinstance(data, dict) or not isinstance(data.get('session_ids'), list)
             or not all(isinstance(s, str) and s for s in data['session_ids'])
@@ -421,7 +427,7 @@ def open_session_checks(config, evidence):
         result['results'].append(row)
     result['session_ids'] = sorted(sessions)
     if config['open_session_checks']:
-        result['method'] = 'configured commands' + (' and ' + evidence['method'] if evidence['method'] != 'idle threshold alone; no checks configured' else '')
+        result['method'] = 'configured commands' + (' and ' + evidence['method'] if evidence['method'] != NOT_INSPECTED else '')
     return result
 
 
@@ -594,9 +600,10 @@ def record_judged(report, discovery, record, decisions):
     return {'judged': judged, 'offers': offers}
 
 
-def forget_restored(config, report):
+def forget_restored(config, report, before_write=None):
     """Items of handoffs an undo restored are judged afresh: drop them from the re-offer record."""
     record = read_judged(config)
+    changed = False
     for row in report['items']:
         if row['kind'] != 'handoff' or row['outcome'] != 'reversed':
             continue
@@ -607,9 +614,12 @@ def forget_restored(config, report):
         except (OSError, ValueError, TypeError, AttributeError):
             continue
         for item in items:
-            record['judged'].pop(identity_key(item['identity']), None)
-            record['offers'].pop(identity_key(item['identity']), None)
-    save_judged(config, record)
+            for part in ('judged', 'offers'):
+                changed |= record[part].pop(identity_key(item['identity']), None) is not None
+    if changed:
+        if before_write:
+            before_write()
+        save_judged(config, record)
 
 
 def read_decisions(path, discovery):
@@ -1082,7 +1092,66 @@ def pending_path():
 
 def require_idle():
     if pending_path().exists() or pending_path().is_symlink():
-        raise RuntimeError('sweep already running: incomplete plan; complete the reserved run first')
+        raise RuntimeError('sweep already running: incomplete plan; complete the reserved run first '
+                           '(inspect names it and its recovery step)')
+
+
+def driver_state(report, journal, checks, now):
+    """Whether a planned act run's driver is `leftover`, `live` or `unknown`, and why."""
+    driver = report.get('driver_session_id')
+    if not driver:
+        return 'unknown', 'the journal names no driver session'
+    if checks['failed']:
+        return 'unknown', 'an open-session check failed'
+    if checks['method'] == NOT_INSPECTED:
+        return 'unknown', 'open sessions were not inspected; inspect again with --open-sessions'
+    if driver in checks['session_ids']:
+        return 'live', f'driver session {driver} is open'
+    try:
+        transcripts = transcript_index(os.path.expanduser('~'),
+                                       os.path.expanduser(os.environ.get('CODEX_HOME', '~/.codex'))).get(driver)
+        if not transcripts:
+            return 'unknown', f'no transcript found for driver session {driver}'
+        quiet = int(now - max(path.stat().st_mtime for path in [journal, *transcripts]))
+    except (OSError, ValueError, pickup.SourceError) as exc:
+        return 'unknown', f'driver activity cannot be read: {exc}'
+    reason = f'driver session {driver} and its journal were last written {quiet} seconds ago'
+    return ('leftover' if quiet > DRIVER_QUIET_SECONDS else 'live'), reason
+
+
+def held_reservation(checks, now):
+    """The held store reservation as inspect reports it; only a leftover run gets a recovery step."""
+    try:
+        reservation = read_reservation()
+        run_id, mode = reservation['run_id'], reservation['mode']
+        path, report = reserved_operation(run_id, mode)
+        journal = journal_path(path)
+        started = timestamp(report['started_at']) if 'started_at' in report else journal.stat().st_mtime
+        pending = (sum(row.get('outcome') == 'intent' for row in report['work']) if mode == 'act'
+                   else len(report['work']) if report['phase'] == 'planned' else 0)
+        if report['phase'] == 'completed':
+            state, reason = 'leftover', 'the run completed but its reservation was not released'
+        elif mode == 'undo':
+            state, reason = 'unknown', 'a user-started undo; only the user finishes it, with complete-undo'
+        else:
+            state, reason = driver_state(report, journal, checks, now)
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        return dict(state='unknown', reason=str(exc), recovery=None)
+    recovery = None
+    if state == 'leftover':
+        verb = 'complete' if mode == 'act' else 'complete-undo'
+        step = (f'python3 {shlex.quote(str(HERE / "sweep.py"))} {verb} --run-id {run_id} '
+                '--results <results-file>')
+        if report['phase'] == 'completed':
+            recovery = f'Write [] to a results file, then run: {step}'
+        else:
+            recovery = (f'Before judging or running a new sweep, and writing nothing: for each intent in '
+                        f'payload.work of {journal}, look up its identity; report written or already_written only with a real receipt, '
+                        'failed with the reason where no write occurred and uncertain where one cannot be ruled out. '
+                        f'Inspect the open sessions again, then run: {step} --open-sessions <evidence-file> . '
+                        'Repeat for new intents until phase is completed, then inspect again.')
+    return dict(run_id=run_id, mode=mode, phase=report['phase'], age_seconds=int(now - started),
+                pending=pending, journal=str(journal), state=state, reason=reason, recovery=recovery)
 
 
 def save_act(path, report):
@@ -1351,7 +1420,9 @@ def plan_act(report, discovery, ask, config, path, persist=None):
     """Journal intents only. The driving agent performs all profile bindings."""
     for candidate in discovery['candidates']:
         candidate['planned_source'] = True
+        candidate.pop('items', None)  # Judged into filing_outcomes; completion never reads them.
     report.update(mode='act', phase='planned', work=[], undo_items=[],
+                  driver_session_id=handoff.ambient_session_id(),
                   discovery=discovery, ask_bound=ask is not None, ask_binding=ask)
     if report.get('auto_apply'):
         report['persist_binding'] = persist
@@ -1359,7 +1430,6 @@ def plan_act(report, discovery, ask, config, path, persist=None):
     created = 0
     tripwires = {}
     for directory, section in report['directories'].items():
-        section['unfiled_items'] = []
         section['worktrees_removed'] = []
         section['worktrees_kept'] = []
         section['handoffs_archived'] = []
@@ -1414,8 +1484,6 @@ def plan_act(report, discovery, ask, config, path, persist=None):
         row = section['asks_raised'][-1]
         if ask:
             add_intent(report, row, directory, 'ask')
-    for section in report['directories'].values():
-        section['unfiled_items'] = [row for row in section['filing_outcomes'] if row['outcome'] != 'dropped']
     save_act(path, report)
 
 
@@ -1625,7 +1693,7 @@ def raise_item_ask(report, row, item, settles, reason):
     section = report['directories'][row['directory']]
     ask = checklist.ask_payload(item, {'session_id': row['ledger_session'], 'working_directory': row['directory']}, report['ask_binding'])
     followup = {key: value for key, value in row.items()
-                if key not in ('write_id', 'native_step', 'command', 'operation')}
+                if key not in ('write_id', 'native_step', 'command', 'operation', 'applying')}
     followup.update(binding='ask', destination='ask', outcome='dry run' if report['ask_bound'] else 'unbound',
                     settles=settles, reason=reason,
                     ask=dict(ask, identity=row['identity']))
@@ -1698,7 +1766,7 @@ def apply_assessed(report, row, result, profile):
     """Whatever one assessment raises fails only its own item; the others still apply."""
     try:
         recorded = outcome_for(ledger_item(row), ledger_outcomes(row['item_kind'], row['ledger_session']))
-        if recorded and is_settled(row['item_kind'], recorded):
+        if recorded and is_settled(row['item_kind'], recorded) and not row.get('applying'):
             # Another handoff in this run carried the item and got there first.
             settle_prior(row, recorded)
         elif row['operation'] == 'apply_lesson':
@@ -1712,14 +1780,25 @@ def apply_assessed(report, row, result, profile):
         landed(row, exc)
 
 
+def mark_applying(row):
+    """Committed with the intent: an outcome a retry then finds is this run's own work."""
+    try:
+        recorded = outcome_for(ledger_item(row), ledger_outcomes(row['item_kind'], row['ledger_session']))
+    except Exception:
+        return  # An unreadable ledger fails the item when it is applied.
+    if not (recorded and is_settled(row['item_kind'], recorded)):
+        row['applying'] = True
+
+
 def record_delivered_ask(row):
     """Keep the delivery beside the outcome, so a later run never raises the same ask."""
     module = module_for(row['settles'])
     try:
         outcome = outcome_for(ledger_item(row), ledger_outcomes(row['settles'], row['ledger_session']))
-        if outcome:
+        receipt = row.get('receipt')
+        if outcome and not (outcome.get('ask_delivered') and outcome.get('receipt') == receipt):
             handoff.append_ledger(row['ledger_session'], {'kind': module.OUTCOME, 'outcome': {
-                **outcome, 'ask_delivered': True, 'receipt': row.get('receipt')}})
+                **outcome, 'ask_delivered': True, 'receipt': receipt}})
     except Exception as exc:
         row['warning'] = 'Ask delivered, but its ledger was not updated: ' + error_text(exc)
 
@@ -1773,7 +1852,7 @@ def raise_lesson_ask(report, row):
     journal_ask(report, followup)
 
 
-def advance_lessons(report, protected):
+def advance_lessons(report, protected, save):
     """Move applied lessons toward delivery; true while new work awaits the driving agent.
 
     Worktree and archive checks wait for this, so they see delivered commits. A commit whose
@@ -1797,7 +1876,9 @@ def advance_lessons(report, protected):
         if persist and persist['outcome'] not in ('written', 'already_written'):
             not_pushed(rows, 'persist did not confirm (' + persist['outcome'] + '): ' + (persist.get('error') or 'no error given'))
         else:
+            save()
             deliver_lessons(report, rows)
+            save()
     # Only a delivered commit raises its ask; a commit not pushed keeps the handoff and asks later.
     for row in lesson_rows(report, 'written', 'already_written'):
         if row.get('ask_required') and not protected(row):
@@ -1860,6 +1941,8 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
             if row.get('outcome') in ('written', 'already_written') or row.get('ask_status') == 'filed':
                 checklist.require_ask_receipt(report['ask_binding'], row.get('receipt'), row['ask'])
     rehydrate(report)
+    for section in report['directories'].values():
+        section.pop('unfiled_items', None)  # A copy an earlier package journaled; never refreshed.
     resume_cleanup(report)
     # Before any early return: a later call may omit it, and a live session must stay protected.
     discovery = report['discovery']
@@ -1883,6 +1966,7 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
         elif not candidate['abandoned']:
             originals[candidate['path']]['abandoned'] = False
     for candidate in discovery['candidates']:
+        candidate.pop('items', None)
         if discovery_failed or checks['failed'] or candidate['session_id'] in checks['session_ids']:
             candidate['abandoned'] = False
     # Open producers and ledger owners may have no handoff in discovery.
@@ -1897,11 +1981,26 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
     results = load_results(results_path, report['work'],
                            ('written', 'already_written', 'failed', 'uncertain', 'carried', 'nothing', 'not configured', 'declined', 'assessed'),
                            report['ask_binding'])
+
+    def save():
+        save_act(path, report)
+
+    # The journal is committed only around an external effect and once as the call ends. A row with no
+    # effect stays uncommitted until then, so an interrupted call is retried with the same results file.
     for row in list(report['work']):
         if row['outcome'] != 'intent':
             continue
         result = results.get(row['write_id'], dict(status='uncertain', error='missing result'))
         target = row.get('destination')
+        applies = result['status'] == 'assessed' and not protected(row)
+        confirmed = result['status'] in ('written', 'already_written')
+        owes_ask = bool(row.get('files_ask')) and row['operation'] != 'ask' and (
+            confirmed or result['status'] == 'uncertain')
+        effect = applies or owes_ask or confirmed and bool(row.get('settles') or row.get('owed_for'))
+        if applies:
+            mark_applying(row)
+        if effect:
+            save()  # Before the row changes: a retry must still find its intent.
         row.update(outcome=result['status'])
         for key in ('receipt', 'destination', 'error'):
             if key in result:
@@ -1918,8 +2017,8 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
                 row.update(outcome='carried', reason=OPEN_SESSION + '; the sweep applies nothing from it')
             else:
                 apply_assessed(report, row, result, knowledge_profile)
-        if (row.get('files_ask') and row['operation'] != 'ask'
-                and row['outcome'] in ('written', 'already_written', 'uncertain')):
+        row.pop('applying', None)
+        if owes_ask:
             # The item as carried, which is what a later R1 or R6 judgment is checked with.
             checklist.note_owed_ask_due(row['item'], target, row.get('destination'))
             if row['outcome'] != 'uncertain':
@@ -1938,19 +2037,20 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
             section['asks_raised'].append(followup)
             if report['ask_bound']:
                 add_intent(report, followup, row['directory'], 'ask')
-        save_act(path, report)
-    advancing = report.get('auto_apply') and advance_lessons(report, protected)
+        if effect:
+            save()
+    advancing = report.get('auto_apply') and advance_lessons(report, protected, save)
     # An owed item's ask is new work for the driving agent, like a lesson's delivery.
     if advancing or any(row['outcome'] == 'intent' for row in report['work']):
-        save_act(path, report)
+        save()
         return path, report
     history_config = dict(config, report_location=str(path.parent))
     history = read_ask_history(history_config)
+    recorded_history = dict(history)
     for section in report['directories'].values():
         for key in ('new_tickets', 'comments_added', 'documents_changed', 'items_dropped',
                     *(key for key, _ in APPLY_SECTIONS if report.get('auto_apply'))):
             section[key] = []
-        section['unfiled_items'] = []
         section['handoffs_kept'] = []
         for row in section['filing_outcomes']:
             if row.get('already_settled') and row['outcome'] in ('already_written', 'dropped'):
@@ -1966,12 +2066,11 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
             # A ticket or comment written before its owed ask failed is still reported.
             if row.get('record_outcome', row['outcome']) == 'written' and row['rule'] in ('R2', 'R5', 'R7'):
                 section[{'R2': 'comments_added', 'R5': 'new_tickets', 'R7': 'documents_changed'}[row['rule']]].append(row)
-            if row['outcome'] not in ('written', 'already_written'):
-                section['unfiled_items'].append(row)
         for row in section['asks_raised']:
             if row.get('open_session') and row['outcome'] in ('written', 'already_written'):
                 history[row['identity']['session_id']] = row['activity_at']
-    if history:
+    if history != recorded_history:
+        save()
         save_ask_history(history_config, history)
     for candidate in discovery['candidates']:
         if candidate.get('planned_source') and not candidate['abandoned']:
@@ -1983,9 +2082,6 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
         if check['outcome'] == 'failed' and check not in report['errors']:
             report['errors'].append(dict(check, reason='open-session check failed; no session counts as abandoned'))
     ask = report['ask_binding']
-
-    def save():
-        save_act(path, report)
 
     def send_ask(row):
         previous = next((old for old in report['work'] if old['operation'] == 'ask'
@@ -2084,7 +2180,6 @@ def finish_act(report, discovery, ask, path, save, send_ask):
                     failure['directory'] = directory
                     section['asks_raised'].append(failure)
                     send_ask(failure)
-                    save()
                 continue
             row = proposed
             try:
@@ -2116,7 +2211,8 @@ def finish_act(report, discovery, ask, path, save, send_ask):
                 save()
             except (ValueError, OSError) as exc:
                 row.update(outcome='kept', reason=str(exc))
-                if row in section['worktrees_removed']:
+                attempted = row in section['worktrees_removed']
+                if attempted:
                     section['worktrees_removed'].remove(row)
                 section['worktrees_kept'].append(row)
                 temporary = {'asks_raised': []}
@@ -2126,7 +2222,8 @@ def finish_act(report, discovery, ask, path, save, send_ask):
                 failure['directory'] = directory
                 section['asks_raised'].append(failure)
                 send_ask(failure)
-                save()
+                if attempted:
+                    save()
     if any(row['outcome'] == 'intent' for row in report['work']):
         save()
         return
@@ -2182,14 +2279,15 @@ def finish_act(report, discovery, ask, path, save, send_ask):
                     check_handoff_source(candidate)
                     original.rename(target)
                     row.update(outcome='archived', reason='every item filed or dropped')
+                    save()
                 except (ValueError, OSError) as exc:
                     row.update(outcome='kept', error=str(exc))
+                    section['handoffs_kept'].append(row)
                     if row in section['handoffs_archived']:
                         section['handoffs_archived'].remove(row)
-                    section['handoffs_kept'].append(row)
+                        save()
             else:
                 section['handoffs_kept'].append(row)
-            save()
     report['phase'] = 'completed'
     save()
 
@@ -2312,7 +2410,12 @@ def render_report(report, journal=None, revision=None):
     return '\n'.join(lines) + '\n'
 
 
+def file_signature(status):
+    return status.st_ino, status.st_size, status.st_mtime_ns
+
+
 def atomic_write(path, text):
+    """Replace ``path`` with ``text``; return the written file's signature."""
     if path.is_symlink():
         raise ValueError(str(path) + ' is a symbolic link')
     temporary = path.with_name(path.name + '.' + uuid.uuid4().hex + '.tmp')
@@ -2321,15 +2424,21 @@ def atomic_write(path, text):
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
+            signature = file_signature(os.fstat(handle.fileno()))
         if path.is_symlink():
             raise ValueError(str(path) + ' is a symbolic link')
         temporary.replace(path)
+        return signature
     finally:
         temporary.unlink(missing_ok=True)
 
 
 def journal_path(path):
     return path.with_suffix('.journal.json')
+
+
+# Journal path -> (revision, file signature) as this process last read or wrote it.
+known_journals = {}
 
 
 def read_journal(path):
@@ -2342,7 +2451,9 @@ def read_journal(path):
                 if any(line.rstrip() == '```json' for line in handle):
                     raise ValueError(OLD_FORMAT)
         raise ValueError('sweep journal is missing: ' + str(path))
-    envelope = json.loads(path.read_text())
+    with path.open() as handle:
+        signature = file_signature(os.fstat(handle.fileno()))
+        envelope = json.loads(handle.read())
     if not isinstance(envelope, dict) or envelope.get('format') != JOURNAL_FORMAT:
         raise ValueError('unsupported sweep journal format: ' + str(path))
     report = envelope.get('payload')
@@ -2383,6 +2494,7 @@ def read_journal(path):
         for key in ('items', 'archive_restorations'):
             if not isinstance(report.get(key), list) or not all(isinstance(row, dict) for row in report[key]):
                 raise ValueError('invalid undo journal state')
+    known_journals[str(path)] = envelope['revision'], signature
     return envelope
 
 
@@ -2410,14 +2522,23 @@ def save_operation(path, report):
         for target in (path, journal):
             if target.is_symlink():
                 raise ValueError(str(target) + ' is a symbolic link')
-        revision = read_journal(journal)['revision'] + 1 if journal.exists() else 1
+        key, revision = str(journal), 1
+        if key not in known_journals and journal.exists():
+            read_journal(journal)
+        if key in known_journals:
+            previous, signature = known_journals[key]
+            if file_signature(journal.stat()) != signature:
+                raise ValueError('journal was changed or replaced by another process')
+            revision = previous + 1
         if pending_path().exists() or pending_path().is_symlink():
             reservation = read_reservation()
             if reservation != dict(run_id=report['run_id'], mode=report['mode'], journal=str(journal)):
                 raise ValueError('journal does not own the store reservation')
-        atomic_write(journal, json.dumps(dict(format=JOURNAL_FORMAT, report=str(path),
-                                             revision=revision, payload=report), indent=2, ensure_ascii=False) + '\n')
+        signature = atomic_write(journal, json.dumps(dict(format=JOURNAL_FORMAT, report=str(path),
+                                                          revision=revision, payload=report),
+                                                     separators=(',', ':'), ensure_ascii=False) + '\n')
         committed = True
+        known_journals[key] = revision, signature
         reserve(journal, report)
         publish_report(path, report, revision)
     except (OSError, ValueError, TypeError, KeyError) as exc:
@@ -2506,7 +2627,6 @@ def complete_undo(config, run_id, results_path):
             continue
         result = results.get(row['write_id'], dict(status='failed', error='missing reversal result'))
         row.update(outcome=result['status'], reason=result.get('reason') or result.get('error') or result['status'])
-        save_operation(path, report)
     store = Path(handoff.state_dir()).resolve()
     archive = store / 'archive'
     for row in report['items']:
@@ -2548,7 +2668,8 @@ def complete_undo(config, run_id, results_path):
         except (OSError, ValueError) as exc:
             row.update(outcome='failed', reason=str(exc))
         save_operation(path, report)
-    forget_restored(dict(config, report_location=str(path.parent)), report)
+    forget_restored(dict(config, report_location=str(path.parent)), report,
+                    lambda: save_operation(path, report))
     report['phase'] = 'completed'
     save_operation(path, report)
     pending_path().unlink()
@@ -2594,9 +2715,73 @@ def execute_retention(config, now, save=None):
     return report
 
 
+# What prune-reports owns: retention reports, the judged-items and open-session-ask stores and other names stay.
+RUN_FILE = re.compile(r'([0-9a-f]{32})(?:\.md|\.md\.gz|\.journal\.json|\.undo\.md|\.undo\.journal\.json)')
+
+
+def run_hold(files, reserved):
+    """The file that keeps a whole old run, with the reason; None when all of them may be deleted."""
+    journals = [path for path in files if path.name.endswith('.journal.json')]
+    if reserved:
+        return (journals or list(files))[-1], 'reserved by the store reservation'
+    for path, status in files.items():
+        if not stat.S_ISREG(status.st_mode):
+            return path, 'not a regular file'
+    for path in journals:
+        try:
+            if read_journal(path)['payload']['phase'] != 'completed':
+                return path, 'unfinished sweep run'
+        except (OSError, ValueError, TypeError, KeyError, RecursionError) as exc:
+            return path, f'unreadable journal: {exc}'
+    return None
+
+
+def prune_reports(config, now, days, apply):
+    """Delete the reports and journals of runs untouched for ``days``; a dry run unless ``apply``.
+
+    The caller holds the store lock, so no sweep starts, completes or reserves a run meanwhile.
+    """
+    if days < 1:
+        raise ValueError('prune-reports: --days must be a positive integer')
+    result = dict(applied=apply, days=days, files=0, bytes=0, kept=[], errors=[])
+    directory = report_directory(config)
+    if not directory.exists():
+        return result
+    reserved = read_reservation()['run_id'] if pending_path().exists() or pending_path().is_symlink() else None
+    runs = {}
+    for path in sorted(directory.iterdir()):
+        match = RUN_FILE.fullmatch(path.name)
+        if match:
+            runs.setdefault(match[1], []).append(path)
+    cutoff = now.timestamp() - days * 86400
+    for run_id, paths in runs.items():
+        try:
+            files = {path: path.lstat() for path in paths}
+        except OSError as exc:
+            result['errors'].append(dict(path=str(exc.filename), reason=str(exc)))
+            continue
+        if any(status.st_mtime >= cutoff for status in files.values()):
+            continue
+        held = run_hold(files, run_id == reserved)
+        if held:
+            result['kept'].append(dict(path=str(held[0]), reason=held[1]))
+            continue
+        # Journals last, and stop at a failure: a report is never left without its journal.
+        for path in sorted(files, key=lambda path: path.name.endswith('.journal.json')):
+            if apply:
+                try:
+                    path.unlink()
+                except OSError as exc:
+                    result['errors'].append(dict(path=str(path), reason=str(exc)))
+                    break
+            result['files'] += 1
+            result['bytes'] += files[path].st_size
+    return result
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=('inspect', 'resolve-destination', 'run', 'complete', 'verify-complete', 'undo', 'complete-undo', 'retention'))
+    parser.add_argument('command', choices=('inspect', 'resolve-destination', 'run', 'complete', 'verify-complete', 'undo', 'complete-undo', 'retention', 'prune-reports'))
     parser.add_argument('--scope', help='all or a directory')
     parser.add_argument('--decisions', type=Path)
     parser.add_argument('--user-profile', type=Path)
@@ -2608,6 +2793,8 @@ def main(argv=None):
     parser.add_argument('--user-started', action='store_true')
     parser.add_argument('--knowledge-profile', type=Path,
                         help='complete: the knowledge profile (default ~/.config/hippocampus/profile.md)')
+    parser.add_argument('--days', type=int, default=7, help='prune-reports: keep runs modified within this window')
+    parser.add_argument('--apply', action='store_true', help='prune-reports: delete; without it, a dry run')
     args = parser.parse_args(argv)
     try:
         if args.command == 'verify-complete':
@@ -2623,6 +2810,11 @@ def main(argv=None):
                 return 1
             return 0
         config = settings()
+        if args.command == 'prune-reports':
+            with store_lock():
+                result = prune_reports(config, datetime.now(timezone.utc), args.days, args.apply)
+            print(json.dumps(result))
+            return 1 if result['errors'] else 0
         if args.command in ('complete', 'undo', 'complete-undo', 'retention'):
             with store_lock():
                 if args.command in ('complete', 'complete-undo'):
@@ -2666,9 +2858,15 @@ def main(argv=None):
                         path, saved = reserved_operation(reservation['run_id'], 'act')
                         envelope = read_journal(journal_path(path))
                         expected = render_report(saved, journal_path(path), envelope['revision'])
-                        if (saved['scope'] == args.scope and not path.is_symlink()
-                                and (not path.exists() or path.read_text() != expected)):
+                        repair = (saved['scope'] == args.scope and not path.is_symlink()
+                                  and (not path.exists() or path.read_text() != expected))
+                        # A completed run has nothing left to reserve the store for, once published.
+                        completed = saved['phase'] == 'completed'
+                        if repair or completed:
                             publish_committed(path, saved)
+                        if completed:
+                            pending_path().unlink()
+                        if repair:
                             print(json.dumps(dict(report=str(path), journal=str(journal_path(path)),
                                 run_id=saved['run_id'], phase=saved['phase'], work=saved['work'])))
                             return 0
@@ -2691,6 +2889,9 @@ def main(argv=None):
             offer(discovery, record, config['batch_size'])
             discovery['batch']['apply_limit'] = config['apply_limit']
             if args.command == 'inspect':
+                # First in the output, so a driver reads it before judging anything.
+                if pending_path().exists() or pending_path().is_symlink():
+                    discovery = {'reservation': held_reservation(checks, started.timestamp()), **discovery}
                 print(json.dumps(discovery, indent=2))
                 return 0
             if args.command == 'resolve-destination':

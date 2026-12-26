@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from test_sweep import command, sandbox, source, act_profile, read_run  # noqa: F401
+from test_sweep import command, sandbox, source, act_profile, read_run, unfiled  # noqa: F401
 
 
 def checkout(path, remotes):
@@ -397,7 +397,7 @@ def test_selected_comment_survives_plan_write_retry_and_completion(sandbox, prov
     done = read_run(payload['report'])
     section = done['directories'][work['directory']]
     row, = section['filing_outcomes']
-    assert row['outcome'] == status and not section['unfiled_items']
+    assert row['outcome'] == status and not unfiled(section)
     assert len(section['comments_added']) == (1 if status == 'written' else 0)
     assert row['identity'] == judgment['identity'] and row['destination'] == target
     assert row['receipt'] == retry['receipt'] and not path.exists()
@@ -419,7 +419,7 @@ def test_comment_write_failure_keeps_source(sandbox, failure, expected):
     payload = json.loads(command(sandbox, 'complete', '--run-id', run['run_id'], '--results', str(results)).stdout)
     section = read_run(payload['report'])['directories'][work['directory']]
     assert path.exists() and not section['comments_added'] and not section['new_tickets']
-    assert section['unfiled_items'][0]['error']
+    assert unfiled(section)[0]['error']
     sent = [json.loads(line) for line in requests.read_text().splitlines()]
     assert [r['operation'] for r in sent] == (['lookup'] if failure == 'lookup' else ['lookup', 'write'])
 
@@ -444,7 +444,7 @@ def test_incomplete_comment_fails_alone_without_creation_fallback(sandbox, targe
     done = complete(sandbox, run)
     section = done['directories'][str(sandbox[0])]
     assert path.exists() and not section['new_tickets']
-    assert len(section['comments_added']) == 1 and len(section['unfiled_items']) == 1
+    assert len(section['comments_added']) == 1 and len(unfiled(section)) == 1
 
 
 def test_unbound_comment_writer_keeps_source(sandbox):
@@ -457,7 +457,7 @@ def test_unbound_comment_writer_keeps_source(sandbox):
     assert not run['work']
     done = complete(sandbox, run, [])
     section = done['directories'][str(sandbox[0] / 'source-repo')]
-    assert path.exists() and section['unfiled_items'][0]['outcome'] == 'unbound'
+    assert path.exists() and unfiled(section)[0]['outcome'] == 'unbound'
     assert not section['comments_added'] and not section['new_tickets']
 
 

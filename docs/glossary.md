@@ -193,7 +193,7 @@ _Avoid_: source cleanup
 A package-owned checklist step: knowledge capture runs knowledge-capture and lessons run improve-harness. They are not configurable slots. Lesson destinations remain configurable through the lesson routing. A carried item is removed only after its step returns a receipt.
 
 **Ledger**:
-The per-session list of what one session touched: one entry for each file it changed and each artifact it published, plus its history entries, close outcomes, touched tickets, retained session items, and resumed-chain records. Checkpoint reads the ledger to list uncommitted files and pending artifacts, so neither depends on the session remembering them. A publishing tool records an artifact through the package's one ledger command.
+The per-session list of what one session touched: one entry for each file it changed and each artifact it published, plus its history entries, close outcomes, touched tickets, retained session items, and resumed-chain records. Checkpoint reads the ledger to list uncommitted files and pending artifacts, so neither depends on the session remembering them. A publishing tool records an artifact through the package's one ledger command. It also holds **repository snapshots** (a repository's HEAD and remote tips as a tool call saw them), which `ledger-prune` removes once old.
 _Avoid_: log, history
 
 **Open loop**:
@@ -282,6 +282,14 @@ _Avoid_: cleanup, reconcile, prune (prune is pickup's move of dead handoffs into
 The items one sweep run offers for judgment: the oldest unjudged items of abandoned sessions, at most `sweep.batch_size` of them, default 50. An item left out keeps its handoff for a later run.
 _Avoid_: chunk, page
 
+**Driver session**:
+The agent session that planned an act run and performs its bindings. The sweep journal records its session id as `driver_session_id`.
+_Avoid_: owner, runner
+
+**Leftover run**:
+A run that still holds the store reservation although its driver has stopped: an act run whose driver session an open-session inspection does not report and, with its journal, has been quiet for more than 6 hours, or a completed run whose reservation was not released. A run that may be live, or whose state is unknown, is not a leftover run.
+_Avoid_: stale run, orphan, stuck run
+
 **Re-offer record**:
 The file beside the sweep reports that keeps each judged item's decision by item identity. A judged item is never offered for judgment again; later runs plan its recorded decision until its handoff is archived. Only act mode writes it.
 _Avoid_: cursor, checkpoint (a checkpoint is a session's handoff write)
@@ -350,6 +358,10 @@ _Avoid_: digest, summary
 **Sweep journal**:
 The complete authoritative JSON recovery state of one act or undo sweep run, including discovery, intents, results, receipts and undo records. It is committed atomically before its derived sweep report. Scoped to sweep, distinct from the slim-harness edit journal; watch-only and retention have no sweep journal.
 _Avoid_: recovery report, embedded state
+
+**Report pruning**:
+`sweep.py prune-reports`: deletion of the sweep reports and sweep journals of runs older than a window, when the user or their scheduler runs it. A reserved, unfinished or unreadable run is kept. A run whose journal is pruned can no longer be undone. Distinct from retention, which deletes archived handoffs.
+_Avoid_: retention, cleanup, report rotation
 
 ## Touched repository
 

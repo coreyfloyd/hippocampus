@@ -286,8 +286,8 @@ the reservation, at planning, each pre-removal/archive/restore save and completi
 end. Re-run the same command: a plan retry republishes a missing or stale report
 and returns the reserved work without replanning; completion retries refresh the
 report before releasing a completed reservation, without repeating confirmed
-writes. Otherwise complete the reserved run with known receipts and `uncertain`
-for unknown act writes. Do not discard reservations or intents. Restoring an
+writes; `run` over a completed act journal releases it too. Otherwise complete
+the reserved run as [Act mode](#act-mode) describes. Do not discard reservations or intents. Restoring an
 arbitrary older same-run journal copy is not authenticated rollback: no external
 revision authority detects every manually substituted old copy.
 
@@ -451,9 +451,14 @@ A failed identity lookup blocks writing.
 
 Completion takes an array of write ids and results: `written` or
 `already_written` (receipt and destination), `failed` (error, no write occurred),
-or `uncertain`. Missing results are uncertain. It flushes each result, rechecks
+or `uncertain`. Missing results are uncertain. It records the results, rechecks
 sources and repository/session protections, attempts worktree removals, and
-archives only fully handled sources. If a slot leaves work pending, report
+archives only fully handled sources. Completion commits the journal before and
+after each effect outside it (a lesson or knowledge write, an ask ledger or ask
+history write, a lesson push, a worktree removal, an archive) and once as the
+call ends, not once per result. **After an interrupted call, run `complete` again
+with the same results file**: a result that caused no effect may not be in the
+journal yet, and a result you leave out is recorded `uncertain`. If a slot leaves work pending, report
 `failed` with `pending: true` and its error. Completion journals the follow-up
 ask. Worktree-retention and open-idle-session asks are deferred until completion
 rechecks eligibility, current open sessions and activity after filing; initial
@@ -467,14 +472,24 @@ completes the same run again. `phase: "completed"` ends the run.
 Every command takes the store lock. Between act planning and completion a
 durable journal pointer beside the store (`.<store-name>.sweep-pending.json`)
 reserves that entire store. Later runs, undo and retention exit `already running`
-even if report configuration changes. Inspect remains available. Recover by
-completing the reserved run with known results and uncertain for unknowns; do
-not delete its intents or reservation. The reservation is released only after
+even if report configuration changes. Inspect remains available and names a held
+reservation first: run id, phase, age, pending count, whether it is `leftover`,
+`live` or `unknown`, why, and for a leftover run the recovery step. No planned
+run is `leftover` without an open-session inspection. The skill recovers a
+leftover run before sweeping: it writes nothing, completes the run with fresh
+open-session evidence, real receipts where a lookup finds them, `failed` where no
+write occurred and `uncertain` where one cannot be ruled out, and keeps those
+items for a later sweep. A run that may be live is left alone. The rule that tells them apart is in the
+[plan/results contract](../INTERFACE.md#store-reservation-and-completion-safeguards).
+`run` over a completed act run releases the reservation after publishing its report.
+Do not delete intents or the reservation. The reservation is released only after
 finalization and successful report publication. This prevents a second run from filing the same planned item or
 archiving it before the first run's results arrive.
 
 In the act journal, `new_tickets` is **new this run**, with priority and reason; `comments_added`
-names matching tickets; `unfiled_items` names retained work and errors. The
+names matching tickets. Retained work and errors are the `filing_outcomes` rows
+whose outcome is not `written`, `already_written` or `dropped`. A save refuses a
+journal another process changed or replaced since this one read it. The
 default new-ticket limit is 10 across the entire run. Each planned creation
 reserves capacity, conservatively including failures, unknown results and
 identities later found to exist. One tripwire ask names affected directories
@@ -517,6 +532,11 @@ listed session.
 
 ## Undo and retention
 
+Act and watch-only reports and journals stay until you prune them:
+`python3 scripts/lib/sweep.py prune-reports` shows what is older than seven days and
+`--apply` deletes it. A sweep can no longer be undone once its journal is pruned. The
+package schedules nothing; see [report pruning](../INTERFACE.md#report-and-sweep-journal).
+
 Only an explicit user request starts undo, in either Claude Code or Codex:
 
 ```bash
@@ -549,8 +569,10 @@ separate: a change made **between them is not detected**. An atomic check and
 reverse binding is not required.
 
 The agent supplies `write_id` and `status` (`reversed`, `conflict`, `failed`)
-plus a reason/error when needed. Missing results are failed. Completion flushes
-each result and restores archives under the conflict rules. Both commands
+plus a reason/error when needed. Missing results are failed. Completion records
+the results and restores archives under the conflict rules, committing before and
+after each restore; after an interrupted call, run `complete-undo` again with the
+same results file. Both commands
 acquire the handoff-store lock. Undo also reserves the store between steps,
 using the same durable journal pointer as act; repeating an incomplete undo
 returns its original work list. Retention remains separate and never runs
@@ -564,7 +586,7 @@ records, delivered asks, remote branches, or unrelated record writes.
 
 Undo writes `<run-id>.undo.md` and `<run-id>.undo.journal.json` beside the original report. The journal payload's `items`
 list gives each record write and archive the outcome `reversed`, `conflict`, or
-`failed` and a reason when needed. Each outcome is flushed atomically; retries
+`failed` and a reason when needed. Each commit is atomic; retries
 use the same reversal key (run id and receipt), so the binding must acknowledge
 `reversed` for an already completed reversal even after a lost response.
 Running undo again retries only failed items. Conflicts and successful reversals

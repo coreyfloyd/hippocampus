@@ -425,6 +425,7 @@ returned, so a broken hook never blocks a session.
 | `ledger-ticket --ticket T --session-id ID` | Record a ticket the session read, changed, or closed. |
 | `ledger-file PATH --cwd D --session-id ID` | Record a file a shell-driven edit changed. |
 | `ledger-artifact --location L --disposition keep\|remove [--status pending\|recorded\|removed] --session-id ID --cwd D` | Record, link, or retire a published artifact. The one command any publishing tool calls. |
+| `ledger-prune [--days N] [--apply]` | Remove old repository snapshots from the session ledgers ([ledger pruning](#ledger-pruning)). |
 | `settle-identity --receipts FILE` | Record settlement receipts, one JSON object per line: `identity` (`session_id`, `produced_at`, `type`, a session-item type, and `text`, the item's `context`; or a catch-up `receipt_identity` with type `untyped_loop` or `empty_loop`), `disposition` (`captured`, `dropped`, `filed`, `applied`, `recorded` or `done`; only `dropped` for `untyped_loop` and `empty_loop`), a one-line `reason`, `destination` (a string or `null`), `settled_at` (with timezone) and `settled_by` (a session id); no other fields. Validates every row, then appends the valid rows whose identity has no receipt yet under an exclusive lock, in one write that is synced to disk and starts on a new line even after a torn last row, so a retry adds nothing twice. Prints `{"written": N, "skipped": N, "invalid": [{"line": L, "error": E}]}`; exit 1 when any row is invalid, which is never written. |
 | `is-interactive [JSON]` | Exit 0 for an interactive session, 1 for a headless entry point or a subagent (`agent_id` in the payload). |
 | `state-dir`, `config-get KEY` | Where handoffs are stored, and one configured value. |
@@ -623,6 +624,26 @@ records into the successor ledger immediately. Checkpoint restores them from tha
 through compaction; `wrap-check` names every missing history entry or close outcome
 in the final handoff. Only pickup, native same-session resume, and compaction
 continue the chain. A brief or pasted prompt alone starts a new chain.
+
+### Ledger pruning
+
+`ledger-prune` covers every ledger in the ledger directory, from both tools. Without
+`--apply` it is a dry run and writes nothing. The package creates no timer; run it from
+your own scheduler to keep old snapshots removed.
+
+A row is removed only when all of these hold: it is a repository snapshot (`repo_root`,
+`head`, `remote_heads`) older than `--days` (default 7, at least 1) by its `ts`; it records
+no `commit`; it is not the last snapshot for its repository in that ledger; and the ledger
+was not modified within the same window. One such row also stays when nothing else kept
+holds a time as early, so the ledger's earliest time never changes. Every other line,
+unparseable ones included, stays byte for byte and in order.
+
+A pruned ledger is replaced atomically and keeps its permissions and modification time.
+The prune and every ledger writer take the same file lock, so a row appended during a run
+is kept. It prints one JSON object: `applied`, `days`, `ledgers_read` (every ledger opened,
+recent ones included), `ledgers_to_change`, `rows`, `bytes` (with `--apply`, what was
+removed) and `errors` (`path`, `reason`). A ledger that cannot be read, or with `--apply`
+written, is listed in `errors`, the others are still handled, and the exit status is 1.
 
 ## 4. Pickup: `scripts/pickup.sh`
 
@@ -1326,7 +1347,8 @@ receipts, errors, retained-source reasons and their committed journal revision;
 they omit unoffered rows, empty sections and embedded machine data. Watch-only
 and retention have reports only, with no journal or recovery reader.
 
-Every save commits the journal atomically before publishing the report. After
+Every save commits the journal atomically before publishing the report, and
+refuses a journal another process changed or replaced since this one read it. After
 commit, a report failure exits nonzero before another effect, names the journal
 and retains or publishes the reservation. Retry the same command to publish the
 committed report and resume; even completed state retains its reservation until
@@ -1352,6 +1374,30 @@ never discard intents/reservations. See [previous-format recovery](docs/sweep.md
 for old completion and completed-run undo, including the original report location.
 The old CLI handles a new reservation as a missing `report` key and exits nonzero;
 concurrent mixed-version writers are unsupported.
+
+**Report pruning.** `python3 scripts/lib/sweep.py prune-reports [--days N] [--apply]`
+deletes old sweep reports and journals, for runs from either tool. Without `--apply`
+it is a dry run and deletes nothing. The package creates no timer; run it from your
+own scheduler. **A sweep can no longer be undone once its journal is pruned.**
+
+It deletes only regular files (never symbolic links) directly inside the configured
+`sweep.report_location`, named `<run-id>` (32 hexadecimal characters) plus `.md`,
+`.md.gz`, `.journal.json`, `.undo.md` or `.undo.journal.json`. A run's files are
+deleted or kept together: all must have been modified more than `--days` (default 7,
+at least 1) ago, the run must not be the one the store reservation names, and each of
+its journals must be a readable, completed act or undo journal. Retention reports, the
+judged-items and open-session ask stores and every other file stay.
+
+It prints one JSON object: `applied`, `days`, `files`, `bytes` (with `--apply`, what
+was deleted), `kept` (`path`, `reason`: each old run held back by the reservation, an
+unfinished or unreadable journal, or a file that is not regular) and `errors` (`path`,
+`reason`). A file that cannot be deleted is listed in `errors`, other runs are still
+handled, and the exit status is 1. A run's reports are deleted before its journals
+and it stops at the first failure, so a stuck report keeps its journal; a stuck
+journal can be left without its report. A missing report
+directory or nothing old exits 0. An invalid reservation deletes nothing and exits 1.
+The command holds the store lock: a sweep started while it runs exits 2 as already
+running, and so does the prune while a sweep holds the lock.
 
 ### Plan, perform, complete
 
@@ -1462,8 +1508,9 @@ receipt fields unchanged in results, reports, and undo requests. Ask and persist
 receipts remain nonempty strings.
 
 A missing result is `uncertain`. Missing or malformed acknowledgements and
-lost replies must never be reported as failed. The engine flushes each result
-into the sweep journal before post-filing work. Failed and uncertain items keep their
+lost replies must never be reported as failed. `complete` commits the sweep journal
+before and after each effect outside it and once as the call ends, so after an
+interrupted call submit the same results file again. Failed and uncertain items keep their
 handoffs. Results cannot overwrite already recorded outcomes. A later run
 resolves uncertain writes through identity lookup. `already_written` does not
 count as new this run and does not belong to this run's undo journal.
@@ -1568,8 +1615,27 @@ change of configured report location. A later `run`, undo or retention exits
 with `already running` until the reserved run completes; `inspect` remains
 read-only. `complete` follows that pointer and accepts only its owning run id.
 After recording all results, finalizing the run and publishing its report it releases the reservation. The reservation keys are exactly `run_id`, `mode`, `journal`.
-To recover an interrupted plan, complete that run with known receipts and
-`uncertain` for unknown writes. Do not discard its reservation or intents.
+`run` over a completed act journal publishes its report and releases the
+reservation; a publication failure keeps it.
+To recover an interrupted plan, complete that run with known receipts. For a
+leftover run every other intent is `failed` with the reason where no write
+occurred and `uncertain` where one cannot be ruled out, and each completing call
+passes fresh `--open-sessions` evidence. Do not discard its reservation or
+intents.
+
+While a reservation is held, `inspect` output starts with `reservation`:
+`run_id`, `mode`, `phase`, `age_seconds`, `pending`, `journal`, `state`
+(`leftover`, `live` or `unknown`), `reason` and `recovery` (the recovery step,
+null unless `leftover`). An unreadable reservation or journal gives only
+`state: "unknown"`, `reason` and `recovery: null`. An act plan records the
+planning tool's session id as `driver_session_id` in the journal payload. A
+planned act run is `leftover` only when an open-session inspection (configured
+checks or `--open-sessions` evidence) does not report that session and its
+transcript and journal have both been quiet for more than 6 hours; `live` when it
+is open or either is newer; `unknown` without a recorded session, transcript or
+inspection, or when an open-session check failed. A planned undo is `unknown`:
+only the user finishes it. A completed run still reserved is `leftover`. `inspect` changes
+nothing and runs no record write or ask binding.
 
 Completion rechecks handoff byte/file snapshots, current repository status,
 open-session checks, and newly discovered sibling handoffs. Recorded dirty
@@ -1610,7 +1676,7 @@ detected**. Bindings need not check and reverse atomically.
 Reversal results are an array of `write_id`, `status` (`reversed`, `conflict`
 or `failed`), and a reason/error when needed. Missing results are failed.
 Undo also reserves the store between plan and completion; repeating a pending
-undo returns that same work list. Completion flushes results and exclusively
+undo returns that same work list. Completion records results and exclusively
 restores archive snapshots, never
 overwriting a newer handoff or a changed archive. The undo report is
 `<run-id>.undo.md` and its sweep journal is `<run-id>.undo.journal.json`; rerunning undo retries only failed items. Reversals use

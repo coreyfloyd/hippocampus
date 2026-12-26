@@ -1,0 +1,715 @@
+{
+ "unfinished": {
+  "handoffs": {
+   "filed.json": "{\"schema_version\": 2, \"written_at\": \"2026-10-01T00:00:00Z\", \"trigger\": \"checkpoint\", \"subject\": {\"working_directory\": \"{SANDBOX}\", \"session_id\": \"filed\"}, \"git\": {\"repository_root\": \"\", \"branch\": \"main\", \"head\": \"\"}, \"resume\": {\"headline\": \"[REDACTED HEADLINE]\", \"next_action\": \"[REDACTED NEXT ACTION]\", \"open_loops\": [{\"context\": \"Optional observation\", \"disposition\": \"consider\"}], \"session_history\": [{\"session_id\": \"filed\", \"produced_at\": \"2026-10-01T00:00:00Z\", \"summary\": \"Captured commitments and progress for review.\"}]}, \"spawned_processes\": [], \"uncommitted_files\": []}",
+   "clean.json": "{\"schema_version\": 2, \"written_at\": \"2026-10-01T00:00:00Z\", \"trigger\": \"checkpoint\", \"subject\": {\"working_directory\": \"{SANDBOX}\", \"session_id\": \"clean\"}, \"git\": {\"repository_root\": \"\", \"branch\": \"main\", \"head\": \"\"}, \"resume\": {\"headline\": \"[REDACTED HEADLINE]\", \"next_action\": \"[REDACTED NEXT ACTION]\", \"open_loops\": [], \"session_history\": [{\"session_id\": \"clean\", \"produced_at\": \"2026-10-01T00:00:00Z\", \"summary\": \"Captured commitments and progress for review.\"}]}, \"spawned_processes\": [], \"uncommitted_files\": []}"
+  },
+  "journal": {
+   "format": "hippocampus-sweep-journal-v1",
+   "report": "{SANDBOX}/reports/e58713a4415b43919bb04a3cf5e9368c.md",
+   "revision": 1,
+   "payload": {
+    "run_id": "e58713a4415b43919bb04a3cf5e9368c",
+    "host": "fixture-host",
+    "started_at": "2026-12-26T17:17:55.198548+00:00",
+    "scope": "all",
+    "mode": "act",
+    "interactive": false,
+    "ask_binding": {
+     "command": "sh {SANDBOX}/binding.sh"
+    },
+    "open_session_checks": [
+     {
+      "session_ids": [],
+      "method": "idle threshold alone; no checks configured",
+      "results": [],
+      "failed": false
+     }
+    ],
+    "errors": [],
+    "directories": {
+     "{SANDBOX}": {
+      "asks_raised": [],
+      "open_sessions": [],
+      "new_tickets": [
+       {
+        "identity": {
+         "session_id": "filed",
+         "produced_at": "2026-10-01T00:00:00Z",
+         "text": "Optional observation"
+        },
+        "source_handoff": "{SANDBOX}/handoffs/filed.json",
+        "item": {
+         "context": "Optional observation",
+         "disposition": "consider"
+        },
+        "rule": "R5",
+        "destination": "new ticket",
+        "read_status": "ok",
+        "priority": "p2",
+        "priority_reason": "Stated outcome",
+        "binding": "tickets",
+        "command": "sh {SANDBOX}/binding.sh",
+        "outcome": "intent",
+        "directory": "{SANDBOX}",
+        "operation": "create_ticket",
+        "run_id": "e58713a4415b43919bb04a3cf5e9368c",
+        "session_id": "filed",
+        "text": "Optional observation",
+        "write_id": "ab0625449234421d8245fad3c3056e639232929d1684b1d4bb58ea3aadcda290"
+       }
+      ],
+      "comments_added": [],
+      "documents_changed": [],
+      "items_dropped": [],
+      "worktrees_removed": [],
+      "handoffs_archived": [],
+      "filing_outcomes": [
+       {
+        "identity": {
+         "session_id": "filed",
+         "produced_at": "2026-10-01T00:00:00Z",
+         "text": "Optional observation"
+        },
+        "source_handoff": "{SANDBOX}/handoffs/filed.json",
+        "item": {
+         "context": "Optional observation",
+         "disposition": "consider"
+        },
+        "rule": "R5",
+        "destination": "new ticket",
+        "read_status": "ok",
+        "priority": "p2",
+        "priority_reason": "Stated outcome",
+        "binding": "tickets",
+        "command": "sh {SANDBOX}/binding.sh",
+        "outcome": "intent",
+        "directory": "{SANDBOX}",
+        "operation": "create_ticket",
+        "run_id": "e58713a4415b43919bb04a3cf5e9368c",
+        "session_id": "filed",
+        "text": "Optional observation",
+        "write_id": "ab0625449234421d8245fad3c3056e639232929d1684b1d4bb58ea3aadcda290"
+       }
+      ],
+      "worktrees_kept": [],
+      "handoffs_kept": [],
+      "handoff_warnings": [],
+      "unfiled_items": [
+       {
+        "identity": {
+         "session_id": "filed",
+         "produced_at": "2026-10-01T00:00:00Z",
+         "text": "Optional observation"
+        },
+        "source_handoff": "{SANDBOX}/handoffs/filed.json",
+        "item": {
+         "context": "Optional observation",
+         "disposition": "consider"
+        },
+        "rule": "R5",
+        "destination": "new ticket",
+        "read_status": "ok",
+        "priority": "p2",
+        "priority_reason": "Stated outcome",
+        "binding": "tickets",
+        "command": "sh {SANDBOX}/binding.sh",
+        "outcome": "intent",
+        "directory": "{SANDBOX}",
+        "operation": "create_ticket",
+        "run_id": "e58713a4415b43919bb04a3cf5e9368c",
+        "session_id": "filed",
+        "text": "Optional observation",
+        "write_id": "ab0625449234421d8245fad3c3056e639232929d1684b1d4bb58ea3aadcda290"
+       }
+      ]
+     }
+    },
+    "batch": {
+     "batch_size": 50,
+     "items_offered": 1,
+     "copies_offered": 0,
+     "items_judged_earlier": 0,
+     "apply_limit": 10,
+     "items_left": 0,
+     "decisions_left": 0,
+     "apply_limit_reached": false,
+     "items_over_limit": 0,
+     "lessons_over_limit": 0
+    },
+    "nothing_to_do": false,
+    "phase": "planned",
+    "work": [
+     {
+      "identity": {
+       "session_id": "filed",
+       "produced_at": "2026-10-01T00:00:00Z",
+       "text": "Optional observation"
+      },
+      "source_handoff": "{SANDBOX}/handoffs/filed.json",
+      "item": {
+       "context": "Optional observation",
+       "disposition": "consider"
+      },
+      "rule": "R5",
+      "destination": "new ticket",
+      "read_status": "ok",
+      "priority": "p2",
+      "priority_reason": "Stated outcome",
+      "binding": "tickets",
+      "command": "sh {SANDBOX}/binding.sh",
+      "outcome": "intent",
+      "directory": "{SANDBOX}",
+      "operation": "create_ticket",
+      "run_id": "e58713a4415b43919bb04a3cf5e9368c",
+      "session_id": "filed",
+      "text": "Optional observation",
+      "write_id": "ab0625449234421d8245fad3c3056e639232929d1684b1d4bb58ea3aadcda290"
+     }
+    ],
+    "undo_items": [],
+    "discovery": {
+     "scope": "all",
+     "candidates": [
+      {
+       "path": "{SANDBOX}/handoffs/clean.json",
+       "directory": "{SANDBOX}",
+       "session_id": "clean",
+       "activity_at": 1797873474.0,
+       "idle_seconds": 432001.19854807854,
+       "abandoned": true,
+       "items": [],
+       "settled_loops": 0,
+       "terminal_closed": [],
+       "handoff": {
+        "schema_version": 2,
+        "written_at": "2026-10-01T00:00:00Z",
+        "trigger": "checkpoint",
+        "subject": {
+         "working_directory": "{SANDBOX}",
+         "session_id": "clean"
+        },
+        "git": {
+         "repository_root": "",
+         "branch": "main",
+         "head": ""
+        },
+        "resume": {
+         "headline": "[REDACTED HEADLINE]",
+         "next_action": "[REDACTED NEXT ACTION]",
+         "open_loops": [],
+         "session_history": [
+          {
+           "session_id": "clean",
+           "produced_at": "2026-10-01T00:00:00Z",
+           "summary": "Captured commitments and progress for review."
+          }
+         ]
+        },
+        "spawned_processes": [],
+        "uncommitted_files": []
+       },
+       "source_snapshot": {
+        "sha256": "c3f8cfcfd027cf6fdcce04c39221caa92edacf0fd41db02a3deec8505d2050b8",
+        "st_dev": 16777231,
+        "st_ino": 2851214565,
+        "st_size": 699,
+        "st_mtime_ns": 1797873474000000000,
+        "st_ctime_ns": 1798305474673748816
+       },
+       "warnings": [],
+       "archive_worktree_check": null,
+       "planned_source": true
+      },
+      {
+       "path": "{SANDBOX}/handoffs/filed.json",
+       "directory": "{SANDBOX}",
+       "session_id": "filed",
+       "activity_at": 1797873474.0,
+       "idle_seconds": 432001.19854807854,
+       "abandoned": true,
+       "items": [
+        {
+         "item": {
+          "context": "Optional observation",
+          "disposition": "consider"
+         },
+         "identity": {
+          "session_id": "filed",
+          "produced_at": "2026-10-01T00:00:00Z",
+          "text": "Optional observation"
+         },
+         "identity_occurrences": 1,
+         "offered": true,
+         "judged": false,
+         "offer_attempts": 0
+        }
+       ],
+       "settled_loops": 0,
+       "terminal_closed": [],
+       "handoff": {
+        "schema_version": 2,
+        "written_at": "2026-10-01T00:00:00Z",
+        "trigger": "checkpoint",
+        "subject": {
+         "working_directory": "{SANDBOX}",
+         "session_id": "filed"
+        },
+        "git": {
+         "repository_root": "",
+         "branch": "main",
+         "head": ""
+        },
+        "resume": {
+         "headline": "[REDACTED HEADLINE]",
+         "next_action": "[REDACTED NEXT ACTION]",
+         "open_loops": [
+          {
+           "context": "Optional observation",
+           "disposition": "consider"
+          }
+         ],
+         "session_history": [
+          {
+           "session_id": "filed",
+           "produced_at": "2026-10-01T00:00:00Z",
+           "summary": "Captured commitments and progress for review."
+          }
+         ]
+        },
+        "spawned_processes": [],
+        "uncommitted_files": []
+       },
+       "source_snapshot": {
+        "sha256": "94a13f5d92ee4aa10931bb150572ee6a3522a1923d37b85b8d74bfa8710df8b6",
+        "st_dev": 16777231,
+        "st_ino": 2851214564,
+        "st_size": 761,
+        "st_mtime_ns": 1797873474000000000,
+        "st_ctime_ns": 1798305474673624817
+       },
+       "warnings": [],
+       "archive_worktree_check": null,
+       "planned_source": true
+      }
+     ],
+     "errors": [],
+     "idle_days": 2,
+     "open_session_checks": {
+      "session_ids": [],
+      "method": "idle threshold alone; no checks configured",
+      "results": [],
+      "failed": false
+     },
+     "open_session_evidence": {
+      "session_ids": [],
+      "method": "idle threshold alone; no checks configured"
+     },
+     "batch": {
+      "batch_size": 50,
+      "items_offered": 1,
+      "copies_offered": 0,
+      "items_judged_earlier": 0,
+      "apply_limit": 10
+     }
+    },
+    "ask_bound": true
+   }
+  }
+ },
+ "completed": {
+  "handoffs": {
+   "filed.json": "{\"schema_version\": 2, \"written_at\": \"2026-10-01T00:00:00Z\", \"trigger\": \"checkpoint\", \"subject\": {\"working_directory\": \"{SANDBOX}\", \"session_id\": \"filed\"}, \"git\": {\"repository_root\": \"\", \"branch\": \"main\", \"head\": \"\"}, \"resume\": {\"headline\": \"[REDACTED HEADLINE]\", \"next_action\": \"[REDACTED NEXT ACTION]\", \"open_loops\": [{\"context\": \"Optional observation\", \"disposition\": \"consider\"}], \"session_history\": [{\"session_id\": \"filed\", \"produced_at\": \"2026-10-01T00:00:00Z\", \"summary\": \"Captured commitments and progress for review.\"}]}, \"spawned_processes\": [], \"uncommitted_files\": []}",
+   "clean.json": "{\"schema_version\": 2, \"written_at\": \"2026-10-01T00:00:00Z\", \"trigger\": \"checkpoint\", \"subject\": {\"working_directory\": \"{SANDBOX}\", \"session_id\": \"clean\"}, \"git\": {\"repository_root\": \"\", \"branch\": \"main\", \"head\": \"\"}, \"resume\": {\"headline\": \"[REDACTED HEADLINE]\", \"next_action\": \"[REDACTED NEXT ACTION]\", \"open_loops\": [], \"session_history\": [{\"session_id\": \"clean\", \"produced_at\": \"2026-10-01T00:00:00Z\", \"summary\": \"Captured commitments and progress for review.\"}]}, \"spawned_processes\": [], \"uncommitted_files\": []}"
+  },
+  "journal": {
+   "format": "hippocampus-sweep-journal-v1",
+   "report": "{SANDBOX}/reports/8e0bb848e14a4ebc8755e975c9397c14.md",
+   "revision": 7,
+   "payload": {
+    "run_id": "8e0bb848e14a4ebc8755e975c9397c14",
+    "host": "fixture-host",
+    "started_at": "2026-12-26T17:17:56.166590+00:00",
+    "scope": "all",
+    "mode": "act",
+    "interactive": false,
+    "ask_binding": {
+     "command": "sh {SANDBOX}/binding.sh"
+    },
+    "open_session_checks": [
+     {
+      "session_ids": [],
+      "method": "idle threshold alone; no checks configured",
+      "results": [],
+      "failed": false
+     }
+    ],
+    "errors": [],
+    "directories": {
+     "{SANDBOX}": {
+      "asks_raised": [],
+      "open_sessions": [],
+      "new_tickets": [
+       {
+        "identity": {
+         "session_id": "filed",
+         "produced_at": "2026-10-01T00:00:00Z",
+         "text": "Optional observation"
+        },
+        "source_handoff": "{SANDBOX}/handoffs/filed.json",
+        "item": {
+         "context": "Optional observation",
+         "disposition": "consider"
+        },
+        "rule": "R5",
+        "destination": "record:created",
+        "read_status": "ok",
+        "priority": "p2",
+        "priority_reason": "Stated outcome",
+        "binding": "tickets",
+        "command": "sh {SANDBOX}/binding.sh",
+        "outcome": "written",
+        "directory": "{SANDBOX}",
+        "operation": "create_ticket",
+        "run_id": "8e0bb848e14a4ebc8755e975c9397c14",
+        "session_id": "filed",
+        "text": "Optional observation",
+        "write_id": "8f7fba9f051c45e0fac4022c4b7d42f8875dbaf164beb49c05278ba2c798aa01",
+        "receipt": {
+         "identity": {
+          "session_id": "filed",
+          "produced_at": "2026-10-01T00:00:00Z",
+          "text": "Optional observation"
+         },
+         "destination": "record:created"
+        }
+       }
+      ],
+      "comments_added": [],
+      "documents_changed": [],
+      "items_dropped": [],
+      "worktrees_removed": [],
+      "handoffs_archived": [
+       {
+        "path": "{SANDBOX}/handoffs/clean.json",
+        "outcome": "archived",
+        "worktree_check": null,
+        "reason": "every item filed or dropped",
+        "destination": "{SANDBOX}/handoffs/archive/clean.json"
+       },
+       {
+        "path": "{SANDBOX}/handoffs/filed.json",
+        "outcome": "archived",
+        "worktree_check": null,
+        "reason": "every item filed or dropped",
+        "destination": "{SANDBOX}/handoffs/archive/filed.json"
+       }
+      ],
+      "filing_outcomes": [
+       {
+        "identity": {
+         "session_id": "filed",
+         "produced_at": "2026-10-01T00:00:00Z",
+         "text": "Optional observation"
+        },
+        "source_handoff": "{SANDBOX}/handoffs/filed.json",
+        "item": {
+         "context": "Optional observation",
+         "disposition": "consider"
+        },
+        "rule": "R5",
+        "destination": "record:created",
+        "read_status": "ok",
+        "priority": "p2",
+        "priority_reason": "Stated outcome",
+        "binding": "tickets",
+        "command": "sh {SANDBOX}/binding.sh",
+        "outcome": "written",
+        "directory": "{SANDBOX}",
+        "operation": "create_ticket",
+        "run_id": "8e0bb848e14a4ebc8755e975c9397c14",
+        "session_id": "filed",
+        "text": "Optional observation",
+        "write_id": "8f7fba9f051c45e0fac4022c4b7d42f8875dbaf164beb49c05278ba2c798aa01",
+        "receipt": {
+         "identity": {
+          "session_id": "filed",
+          "produced_at": "2026-10-01T00:00:00Z",
+          "text": "Optional observation"
+         },
+         "destination": "record:created"
+        }
+       }
+      ],
+      "worktrees_kept": [],
+      "handoffs_kept": [],
+      "handoff_warnings": [],
+      "unfiled_items": []
+     }
+    },
+    "batch": {
+     "batch_size": 50,
+     "items_offered": 1,
+     "copies_offered": 0,
+     "items_judged_earlier": 0,
+     "apply_limit": 10,
+     "items_left": 0,
+     "decisions_left": 0,
+     "apply_limit_reached": false,
+     "items_over_limit": 0,
+     "lessons_over_limit": 0
+    },
+    "nothing_to_do": false,
+    "phase": "completed",
+    "work": [
+     {
+      "identity": {
+       "session_id": "filed",
+       "produced_at": "2026-10-01T00:00:00Z",
+       "text": "Optional observation"
+      },
+      "source_handoff": "{SANDBOX}/handoffs/filed.json",
+      "item": {
+       "context": "Optional observation",
+       "disposition": "consider"
+      },
+      "rule": "R5",
+      "destination": "record:created",
+      "read_status": "ok",
+      "priority": "p2",
+      "priority_reason": "Stated outcome",
+      "binding": "tickets",
+      "command": "sh {SANDBOX}/binding.sh",
+      "outcome": "written",
+      "directory": "{SANDBOX}",
+      "operation": "create_ticket",
+      "run_id": "8e0bb848e14a4ebc8755e975c9397c14",
+      "session_id": "filed",
+      "text": "Optional observation",
+      "write_id": "8f7fba9f051c45e0fac4022c4b7d42f8875dbaf164beb49c05278ba2c798aa01",
+      "receipt": {
+       "identity": {
+        "session_id": "filed",
+        "produced_at": "2026-10-01T00:00:00Z",
+        "text": "Optional observation"
+       },
+       "destination": "record:created"
+      }
+     }
+    ],
+    "undo_items": [
+     {
+      "identity": {
+       "session_id": "filed",
+       "produced_at": "2026-10-01T00:00:00Z",
+       "text": "Optional observation"
+      },
+      "source_handoff": "{SANDBOX}/handoffs/filed.json",
+      "item": {
+       "context": "Optional observation",
+       "disposition": "consider"
+      },
+      "rule": "R5",
+      "destination": "record:created",
+      "read_status": "ok",
+      "priority": "p2",
+      "priority_reason": "Stated outcome",
+      "binding": "tickets",
+      "command": "sh {SANDBOX}/binding.sh",
+      "outcome": "written",
+      "directory": "{SANDBOX}",
+      "operation": "create_ticket",
+      "run_id": "8e0bb848e14a4ebc8755e975c9397c14",
+      "session_id": "filed",
+      "text": "Optional observation",
+      "write_id": "8f7fba9f051c45e0fac4022c4b7d42f8875dbaf164beb49c05278ba2c798aa01",
+      "receipt": {
+       "identity": {
+        "session_id": "filed",
+        "produced_at": "2026-10-01T00:00:00Z",
+        "text": "Optional observation"
+       },
+       "destination": "record:created"
+      },
+      "kind": "record",
+      "write_operation": "create_ticket",
+      "write_outcome": "written"
+     },
+     {
+      "kind": "handoff",
+      "path": "{SANDBOX}/handoffs/clean.json",
+      "archive": "{SANDBOX}/handoffs/archive/clean.json",
+      "snapshot": {
+       "sha256": "9287899d62f69a2a2e19f9e04a235a0bc41ee38d40524bafed5ec2bd184dc04f",
+       "st_dev": 16777231,
+       "st_ino": 2851214645,
+       "st_size": 698,
+       "st_mtime_ns": 1797873475000000000,
+       "st_ctime_ns": 1798305475426698113
+      }
+     },
+     {
+      "kind": "handoff",
+      "path": "{SANDBOX}/handoffs/filed.json",
+      "archive": "{SANDBOX}/handoffs/archive/filed.json",
+      "snapshot": {
+       "sha256": "81c8ae7f167f0943dd7cb5705d4a04abf14d7a7aa62ac9900f47ab382798dbce",
+       "st_dev": 16777231,
+       "st_ino": 2851214644,
+       "st_size": 760,
+       "st_mtime_ns": 1797873475000000000,
+       "st_ctime_ns": 1798305475426357990
+      }
+     }
+    ],
+    "discovery": {
+     "scope": "all",
+     "candidates": [
+      {
+       "path": "{SANDBOX}/handoffs/clean.json",
+       "directory": "{SANDBOX}",
+       "session_id": "clean",
+       "activity_at": 1797873475.0,
+       "idle_seconds": 432001.16658997536,
+       "abandoned": true,
+       "items": [],
+       "settled_loops": 0,
+       "terminal_closed": [],
+       "handoff": {
+        "schema_version": 2,
+        "written_at": "2026-10-01T00:00:00Z",
+        "trigger": "checkpoint",
+        "subject": {
+         "working_directory": "{SANDBOX}",
+         "session_id": "clean"
+        },
+        "git": {
+         "repository_root": "",
+         "branch": "main",
+         "head": ""
+        },
+        "resume": {
+         "headline": "[REDACTED HEADLINE]",
+         "next_action": "[REDACTED NEXT ACTION]",
+         "open_loops": [],
+         "session_history": [
+          {
+           "session_id": "clean",
+           "produced_at": "2026-10-01T00:00:00Z",
+           "summary": "Captured commitments and progress for review."
+          }
+         ]
+        },
+        "spawned_processes": [],
+        "uncommitted_files": []
+       },
+       "source_snapshot": {
+        "sha256": "9287899d62f69a2a2e19f9e04a235a0bc41ee38d40524bafed5ec2bd184dc04f",
+        "st_dev": 16777231,
+        "st_ino": 2851214645,
+        "st_size": 698,
+        "st_mtime_ns": 1797873475000000000,
+        "st_ctime_ns": 1798305475426698113
+       },
+       "warnings": [],
+       "archive_worktree_check": null,
+       "planned_source": true
+      },
+      {
+       "path": "{SANDBOX}/handoffs/filed.json",
+       "directory": "{SANDBOX}",
+       "session_id": "filed",
+       "activity_at": 1797873475.0,
+       "idle_seconds": 432001.16658997536,
+       "abandoned": true,
+       "items": [
+        {
+         "item": {
+          "context": "Optional observation",
+          "disposition": "consider"
+         },
+         "identity": {
+          "session_id": "filed",
+          "produced_at": "2026-10-01T00:00:00Z",
+          "text": "Optional observation"
+         },
+         "identity_occurrences": 1,
+         "offered": true,
+         "judged": false,
+         "offer_attempts": 0
+        }
+       ],
+       "settled_loops": 0,
+       "terminal_closed": [],
+       "handoff": {
+        "schema_version": 2,
+        "written_at": "2026-10-01T00:00:00Z",
+        "trigger": "checkpoint",
+        "subject": {
+         "working_directory": "{SANDBOX}",
+         "session_id": "filed"
+        },
+        "git": {
+         "repository_root": "",
+         "branch": "main",
+         "head": ""
+        },
+        "resume": {
+         "headline": "[REDACTED HEADLINE]",
+         "next_action": "[REDACTED NEXT ACTION]",
+         "open_loops": [
+          {
+           "context": "Optional observation",
+           "disposition": "consider"
+          }
+         ],
+         "session_history": [
+          {
+           "session_id": "filed",
+           "produced_at": "2026-10-01T00:00:00Z",
+           "summary": "Captured commitments and progress for review."
+          }
+         ]
+        },
+        "spawned_processes": [],
+        "uncommitted_files": []
+       },
+       "source_snapshot": {
+        "sha256": "81c8ae7f167f0943dd7cb5705d4a04abf14d7a7aa62ac9900f47ab382798dbce",
+        "st_dev": 16777231,
+        "st_ino": 2851214644,
+        "st_size": 760,
+        "st_mtime_ns": 1797873475000000000,
+        "st_ctime_ns": 1798305475426357990
+       },
+       "warnings": [],
+       "archive_worktree_check": null,
+       "planned_source": true
+      }
+     ],
+     "errors": [],
+     "idle_days": 2,
+     "open_session_checks": {
+      "session_ids": [],
+      "method": "idle threshold alone; no checks configured",
+      "results": [],
+      "failed": false
+     },
+     "open_session_evidence": {
+      "session_ids": [],
+      "method": "idle threshold alone; no checks configured"
+     },
+     "batch": {
+      "batch_size": 50,
+      "items_offered": 1,
+      "copies_offered": 0,
+      "items_judged_earlier": 0,
+      "apply_limit": 10
+     }
+    },
+    "ask_bound": true,
+    "ended_at": "2026-12-26T17:17:56.806417+00:00"
+   }
+  }
+ }
+}

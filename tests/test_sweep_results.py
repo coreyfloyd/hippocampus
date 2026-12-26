@@ -9,7 +9,7 @@ from test_record_writes import record_write
 
 import pytest
 from test_sweep import (sandbox, source, command, decisions, bound_profile,
-                        outside_report_snapshot, write_receipt, FIXTURE, archive_test_repository, assert_readable_report, read_run)
+                        outside_report_snapshot, write_receipt, FIXTURE, archive_test_repository, assert_readable_report, read_run, unfiled)
 
 
 def rewrite_run(path, run):
@@ -135,7 +135,7 @@ def test_tripwire_is_global_and_retains_excess_sources(sandbox):
     asks = [w for w in run['work'] if w['operation'] == 'ask']
     assert len(asks) == 1 and 'limit reached' in asks[0]['text']
     done = complete(sandbox, run)
-    assert sum(len(s['unfiled_items']) for s in done['directories'].values()) == 2
+    assert sum(len(unfiled(s)) for s in done['directories'].values()) == 2
     assert len(list(sandbox[1].glob('*.json'))) == 2
 
 
@@ -163,10 +163,10 @@ def test_all_operations_are_planned_and_no_binding_executes(sandbox, rule, opera
     if rule == 'R4':
         assert run['work'][0]['native_step'] == 'knowledge'
         done = complete(sandbox, run, ['carried'])
-        assert done['directories'][str(sandbox[0])]['unfiled_items']
+        assert unfiled(done['directories'][str(sandbox[0])])
         return
     done = complete(sandbox, run)
-    assert not done['directories'][str(sandbox[0])]['unfiled_items']
+    assert not unfiled(done['directories'][str(sandbox[0])])
     undo = json.loads(command(sandbox, 'undo', '--run-id', done['run_id'], '--user-started').stdout)
     reversal = read_run(undo['report'])
     if rule != 'R3':
@@ -628,7 +628,7 @@ def test_sweep_native_steps_are_unattended_carry_only(sandbox, destination):
     assert work['command'] == '/hippocampus:' + ('knowledge-capture' if destination == 'knowledge' else 'improve-harness')
     done = complete(sandbox, run, ['carried'])
     assert path.exists()
-    assert done['directories'][str(sandbox[0])]['unfiled_items']
+    assert unfiled(done['directories'][str(sandbox[0])])
     assert not any(row['kind'] == 'record' for row in done['undo_items'])
 
 
@@ -653,7 +653,7 @@ def test_native_r4_ask_is_delivered_but_never_consumes_sweep_item(sandbox, kind)
     assert work['ask']['text'] == item['context']
     done = complete(sandbox, run, ['written'])
     assert path.exists()
-    assert done['directories'][str(sandbox[0])]['unfiled_items']
+    assert unfiled(done['directories'][str(sandbox[0])])
     assert done['directories'][str(sandbox[0])]['asks_raised'][0]['receipt']
 
 
@@ -820,3 +820,90 @@ def test_work_entries_exclude_carry_bookkeeping(sandbox, provider, rule):
     assert path.read_bytes() == original
     inspected = json.loads(command(sandbox, 'inspect', '--scope', 'all').stdout)
     assert inspected['candidates'][0]['items'][0]['item'] == item
+
+
+def drive_as(sandbox, session):
+    """Make the sandbox's commands come from one driver session, never the test runner's."""
+    env = sandbox[3]
+    for name in ('CODEX_THREAD_ID', 'CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID'):
+        env.pop(name, None)
+    if session:
+        env['CLAUDE_CODE_SESSION_ID'] = session
+
+
+def quiet(path, seconds=86400):
+    then = os.stat(path).st_mtime - seconds
+    os.utime(path, (then, then))
+
+
+def planned_run(sandbox, session='driver', transcript=True):
+    drive_as(sandbox, session)
+    run = act(sandbox)
+    drive_as(sandbox, 'next-driver')
+    journal = sandbox[0] / 'reports' / (run['run_id'] + '.journal.json')
+    log = sandbox[0] / 'home/.claude/projects/project/driver.jsonl'
+    if transcript:
+        log.parent.mkdir(parents=True)
+        log.write_text('{}\n')
+    return run, journal, log
+
+
+def inspect(sandbox, open_sessions=()):
+    """Inspect with evidence naming ``open_sessions``; None means no inspection was made."""
+    args = []
+    if open_sessions is not None:
+        evidence = sandbox[0] / 'open.json'
+        evidence.write_text(json.dumps({'session_ids': list(open_sessions), 'method': 'test'}))
+        args = ['--open-sessions', str(evidence)]
+    return json.loads(command(sandbox, 'inspect', '--scope', 'all', *args).stdout)
+
+
+def test_leftover_run_is_named_completed_and_a_new_sweep_runs(sandbox):
+    path = source(sandbox)
+    run, journal, log = planned_run(sandbox)
+    quiet(journal)
+    quiet(log)
+    found = inspect(sandbox)
+    assert next(iter(found)) == 'reservation'
+    held = found['reservation']
+    assert (held['run_id'], held['phase'], held['pending'], held['state']) == (run['run_id'], 'planned', 1, 'leftover')
+    assert held['age_seconds'] >= 0 and 'complete --run-id ' + run['run_id'] in held['recovery']
+    assert '--open-sessions' in held['recovery']
+    finished = complete(sandbox, run, ['failed'])
+    assert finished['phase'] == 'completed' and not finished['undo_items']
+    assert path.exists()
+    assert 'reservation' not in inspect(sandbox)
+    retry = act(sandbox)
+    assert retry['run_id'] != run['run_id'] and retry['work'][0]['identity'] == run['work'][0]['identity']
+
+
+@pytest.mark.parametrize('case,state', [
+    ('transcript active', 'live'), ('journal active', 'live'), ('session open', 'live'),
+    ('no session recorded', 'unknown'), ('no transcript', 'unknown'), ('check failed', 'unknown'),
+    ('not inspected', 'unknown')])
+def test_run_that_may_be_live_is_left_alone_with_its_reason(sandbox, case, state):
+    source(sandbox)
+    run, journal, log = planned_run(sandbox, session=None if case == 'no session recorded' else 'driver',
+                                    transcript=case != 'no transcript')
+    if case != 'journal active':
+        quiet(journal)
+    if log.exists() and case != 'transcript active':
+        quiet(log)
+    open_sessions = {'session open': ['driver'], 'not inspected': None}.get(case, [])
+    if case == 'check failed':
+        cfg = json.loads(sandbox[2].read_text())
+        cfg['sweep']['open_session_checks'] = ['false']
+        sandbox[2].write_text(json.dumps(cfg))
+    before = journal.read_bytes()
+    held = inspect(sandbox, open_sessions)['reservation']
+    assert held['state'] == state and held['reason'] and held['recovery'] is None
+    command(sandbox, 'run', '--scope', 'all', code=2)
+    assert journal.read_bytes() == before
+
+
+def test_unreadable_reserved_journal_is_reported_not_recovered(sandbox):
+    source(sandbox)
+    _, journal, _ = planned_run(sandbox)
+    journal.write_text('{}')
+    held = inspect(sandbox)['reservation']
+    assert held['state'] == 'unknown' and held['recovery'] is None and 'journal' in held['reason']

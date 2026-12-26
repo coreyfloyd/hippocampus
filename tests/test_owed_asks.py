@@ -281,7 +281,7 @@ def test_sweep_settles_an_owed_item_only_with_both_receipts(sandbox):
     assert failed['phase'] == 'completed' and path.exists()
     assert filed_row(sandbox, failed)['outcome'] == 'failed'
     section = failed['directories'][str(sandbox[0])]
-    assert len(section['comments_added']) == 1 and len(section['unfiled_items']) == 1
+    assert len(section['comments_added']) == 1 and not section['items_dropped']
     retry = sweep_run(sandbox, owed=True)
     assert [work['operation'] for work in retry['work']] == ['comment']
     retry = complete(sandbox, retry, ['already_written'])
