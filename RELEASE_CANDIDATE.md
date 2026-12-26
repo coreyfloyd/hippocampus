@@ -2,13 +2,14 @@
 
 ## Scope
 
-Prepare a patch package for Claude Code and Codex from the complete range since v0.22.0, plus the `ledger-prune` command ([issue 680](https://github.com/coreyfloyd/hippocampus/issues/680)). The candidate is frozen only from a commit that holds that command. It is a patch version: callers have nothing to change, and the only addition is a maintenance command. This is preparation, not publication or an announcement of the Public launch milestone.
+Prepare a patch package for Claude Code and Codex from the complete range since v0.22.0, plus the `ledger-prune` command ([issue 680](https://github.com/coreyfloyd/hippocampus/issues/680)). The candidate is frozen only from a commit that holds that command. It is a patch version: callers have nothing to change, and the only additions are two maintenance commands. This is preparation, not publication or an announcement of the Public launch milestone.
 
 ## Included
 
 - The session ledger no longer repeats a repository snapshot: the tool hook appends one only when HEAD or the remote tips differ from the latest snapshot for that repository ([PR 677](https://github.com/coreyfloyd/hippocampus/pull/677)). On one machine, 24 hours of activity added about 260 MB of snapshot rows; with this fix the same activity would have written about 15 MB.
 - A `ledger-prune` command removes old repository snapshot rows from session ledgers and keeps carried items and all other facts ([issue 680](https://github.com/coreyfloyd/hippocampus/issues/680)). It is a dry run unless given `--apply`, and the default age is seven days. It keeps commit rows and the latest snapshot for each repository, and leaves a ledger modified within that window alone. Hippocampus creates no timer. See the [interface document](INTERFACE.md).
-- [Decision record](docs/decisions/index.md) 0032: fixing idle-session checkpoints during a usage pause and releasing the fix.
+- A `prune-reports` command in `scripts/lib/sweep.py` deletes sweep reports and journals older than seven days ([issue 683](https://github.com/coreyfloyd/hippocampus/issues/683)). It is a dry run unless given `--apply`. It keeps a run that is reserved, unfinished or unreadable. A sweep can no longer be undone once its journal is pruned.
+- This repository's own project decision records are no longer in the package. Recording decisions in your own repositories works as before ([PR 693](https://github.com/coreyfloyd/hippocampus/pull/693)).
 - Documentation corrections: the README approval statements, the overview image and its descriptions name the exceptions to approval before a change: record filing, clearly stated decisions and `auto_apply` ([issue 668](https://github.com/coreyfloyd/hippocampus/issues/668)), and the 0.22.0 migration notes are corrected below ([issue 667](https://github.com/coreyfloyd/hippocampus/issues/667)).
 
 ## Migration
@@ -43,7 +44,14 @@ python3 ~/.local/share/hippocampus/current/scripts/lib/handoff.py ledger-prune
 python3 ~/.local/share/hippocampus/current/scripts/lib/handoff.py ledger-prune --apply
 ```
 
-Hippocampus creates no timer; run the command from your own scheduler to keep old rows removed.
+A second new command deletes old sweep reports and journals, also seven days by default and also a dry run unless you pass `--apply`. A sweep can no longer be undone once its journal is deleted:
+
+```bash
+python3 ~/.local/share/hippocampus/current/scripts/lib/sweep.py prune-reports
+python3 ~/.local/share/hippocampus/current/scripts/lib/sweep.py prune-reports --apply
+```
+
+Hippocampus creates no timer; run both commands from your own scheduler to keep old records removed.
 
 Known limit: a session that alternates between linked worktrees of one repository still writes a row on each switch ([issue 674](https://github.com/coreyfloyd/hippocampus/issues/674)).
 
