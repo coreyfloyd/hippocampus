@@ -4,8 +4,6 @@
 
 Prepare the next minor package for Claude Code and Codex from the complete range since v0.21.0, plus the fix for [issue 660](https://github.com/coreyfloyd/hippocampus/issues/660). It is a minor version because decision capture behaves differently for callers. This is preparation, not publication or an announcement of the Public launch milestone.
 
-The issue 660 fix was not on `main` when these notes were prepared. It must merge before the candidate is frozen; if it does not, remove it from these notes.
-
 ## Included
 
 - An idle session no longer gets repeat durable checkpoints after a compaction: the skill-load notice Claude Code writes after compaction no longer counts as activity inside a scheduled pass ([issue 660](https://github.com/coreyfloyd/hippocampus/issues/660)).
@@ -38,7 +36,18 @@ Claude Code and Codex share these changes. This change prepares metadata and doc
 
 ## Publication verification
 
-Not published. No release tag, signed assets or publication verification is claimed by this candidate.
+[Hippocampus 0.22.0](https://github.com/coreyfloyd/hippocampus/releases/tag/v0.22.0) was published on 2026-12-26 after [main CI](https://github.com/coreyfloyd/hippocampus/actions/runs/51907786944) passed. The remote annotated tag `v0.22.0` resolves to `25e10e4c58af7eaf5cfd88b895f572f8c23b7748`.
+
+All six assets were downloaded from the public release.
+
+- `hippocampus-0.22.0.tar.gz`
+- `hippocampus-0.22.0.tar.gz.sha256`
+- `hippocampus-0.22.0.tar.gz.asc`
+- `hippocampus-release.asc`
+- `install-release.sh`
+- `verify-release.sh`
+
+The downloaded key and both scripts matched the tagged files byte for byte. The verifier accepted the checksum signature against the pinned fingerprint and verified the archive SHA-256 `53a7af95031df153e113153c5cd9f3ffa339b1e54bc8601c46af78e606941f91`. Installed-client checks are tracked separately.
 
 ## Release notes
 
