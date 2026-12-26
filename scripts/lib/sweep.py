@@ -1464,7 +1464,7 @@ def reserved_operation(run_id, mode):
     return Path(envelope['report']), report
 
 
-def load_results(path, work, statuses):
+def load_results(path, work, statuses, ask_binding=None):
     rows = json.loads(path.read_text())
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         raise ValueError('results must be an array of objects')
@@ -1494,8 +1494,9 @@ def load_results(path, work, statuses):
                 receipt = checklist.record_write.receipt(row, original['identity'])
                 if row.get('destination') != receipt['destination']:
                     raise ValueError('confirmed write destination must match its receipt')
-            elif original.get('operation') == 'ask' and original.get('ask', {}).get('owner_agent'):
-                checklist.require_ask_receipt(None, row.get('receipt'), original['ask'])
+            elif original.get('operation') == 'ask' and (original.get('ask', {}).get('owner_agent')
+                                                         or (ask_binding or {}).get('routed_owner')):
+                checklist.require_ask_receipt(ask_binding, row.get('receipt'), original['ask'])
                 if not isinstance(row.get('destination'), str) or not row['destination'].strip():
                     raise ValueError('confirmed asks require destination')
             elif not all(isinstance(row.get(k), str) and row[k].strip()
@@ -1639,12 +1640,13 @@ def raise_item_ask(report, row, item, settles, reason):
 
 def raise_owed_ask(report, row, target):
     """Owed work's record write is confirmed; the item stays unfiled until its ask is too."""
+    identity = row['identity']
+    item = dict(row['item'], session_id=identity['session_id'], produced_at=identity['produced_at'])
+    checklist.note_owed_ask_due(item)
     if not report['ask_bound']:
         row.update(outcome='unbound', missing_binding='ask', error='missing ask binding',
                    reason='Record written; missing ask binding; the item stays carried')
         return
-    identity = row['identity']
-    item = dict(row['item'], session_id=identity['session_id'], produced_at=identity['produced_at'])
     try:
         ask = checklist.owed_ask_payload(row['rule'], row['binding'], item,
                                          {'working_directory': row['directory']}, report['ask_binding'],
@@ -1652,10 +1654,11 @@ def raise_owed_ask(report, row, target):
     except ValueError as error:
         row.update(outcome='failed', error='ask: ' + str(error))
         return
+    asked_as = checklist.owed_ask_identity(identity)
     followup = dict(rule=row['rule'], binding='ask', destination='ask', outcome='dry run',
                     reason='Owed work: file its ask', source_handoff=row['source_handoff'],
-                    identity=identity, directory=row['directory'], item=row['item'],
-                    ask=dict(ask, identity=identity), owed_for=row['write_id'])
+                    identity=asked_as, directory=row['directory'], item=row['item'],
+                    ask=dict(ask, identity=asked_as), owed_for=row['write_id'])
     row.update(record_outcome=row['outcome'], outcome='ask pending')
     report['directories'][row['directory']]['asks_raised'].append(followup)
     add_intent(report, followup, row['directory'], 'ask')
@@ -1891,7 +1894,8 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
                 or row.get('handoff_session') in live or row.get('ledger_session') in live)
 
     results = load_results(results_path, report['work'],
-                           ('written', 'already_written', 'failed', 'uncertain', 'carried', 'nothing', 'not configured', 'declined', 'assessed'))
+                           ('written', 'already_written', 'failed', 'uncertain', 'carried', 'nothing', 'not configured', 'declined', 'assessed'),
+                           report['ask_binding'])
     for row in list(report['work']):
         if row['outcome'] != 'intent':
             continue

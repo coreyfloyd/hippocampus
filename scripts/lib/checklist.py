@@ -281,8 +281,40 @@ def owed_ask_payload(rule: str, kind: str, item: Mapping[str, Any], subject: Map
     return ask
 
 
+def owed_ask_identity(key: Mapping[str, str]) -> dict[str, str]:
+    """The owed ask's own identity. Another question about the item, such as a writer's scope ask,
+    has the item's identity, so its receipt must never pass for this ask's."""
+    return {**key, "text": "Owed work: " + key["text"]}
+
+
+def _owed_asks_record(item: Mapping[str, Any]) -> tuple[str, dict[str, Any] | None]:
+    """The machine's list of owed items, and this item's line in it (None without an identity)."""
+    path = os.path.join(_load_handoff_module().ledger_dir(), "owed-asks.jsonl")
+    try:
+        return path, {"identity": record_write.identity(item)}
+    except ValueError:
+        return path, None
+
+
+def owed_ask_due(item: Mapping[str, Any]) -> bool:
+    """A confirmed record write once made this item owe an ask, so no drop rule may settle it."""
+    path, record = _owed_asks_record(item)
+    return record is not None and record in _load_handoff_module()._ledger_records(path)
+
+
+def note_owed_ask_due(item: Mapping[str, Any]) -> None:
+    """Saved before the ask is tried: a later session or sweep sees the record, not the missing ask."""
+    path, record = _owed_asks_record(item)
+    if record is None or owed_ask_due(item):
+        return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record, separators=(",", ":")) + "\n")
+
+
 def file_owed_ask(row: Mapping[str, Any], kind: str, item: Mapping[str, Any], subject: Mapping[str, Any],
-                  binding: Mapping[str, str] | None, target: str | None = None) -> dict[str, Any]:
+                  binding: Mapping[str, str] | None, target: str | None = None, *,
+                  required_owner: bool = False) -> dict[str, Any]:
     """An owed item settles only with both receipts: its record write's, then its ask's.
 
     The ask goes through the ask binding's lookup/write protocol, so a retry finds the record
@@ -291,12 +323,16 @@ def file_owed_ask(row: Mapping[str, Any], kind: str, item: Mapping[str, Any], su
     row = dict(row)
     if not row.get("files_ask") or row.get("status") != "filed":
         return row
+    note_owed_ask_due(item)
     if not binding:
         return {**row, "status": "unbound", "missing_binding": "ask", "error": "missing ask binding"}
     try:
         payload = owed_ask_payload(row["rule"], kind, item, subject, binding, row["destination"], target)
         row["ask"] = payload
-        result = record_write.execute(binding, "asks", payload, row)
+        if required_owner and not (payload.get("owner_agent") or has_ask_owner(binding)):
+            raise ValueError("durable asks require a configured or carried owner_agent, or routed_owner")
+        result = record_write.execute(binding, "asks", payload, row,
+                                      key=owed_ask_identity(record_write.identity(payload)))
         if result["status"] != "filed":
             return {**row, "status": result["status"], "error": "ask: " + result["error"]}
         require_ask_receipt(binding, result["receipt"], payload)
@@ -608,7 +644,7 @@ def explicit_retention(row: Mapping[str, Any]) -> bool:
 def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
                outcomes: Sequence[Mapping[str, Any]], ask: Mapping[str, str] | None = None,
                *, execute_writes: bool = True, reread_tickets: bool = False,
-               unattended: bool = False, wrap: bool = False) -> dict[str, Any]:
+               unattended: bool = False, wrap: bool = False, required_owner: bool = False) -> dict[str, Any]:
     """Apply filing judgments and execute record writes with identity lookup.
 
     The skill supplies one row per remaining loop and unrecorded current item.
@@ -617,6 +653,7 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
     mid-session and at wrap; native steps and asks retain their receipt protocol.
     Sweep uses execute_writes=False to validate a preview without saving anything.
     Only the wrap replaces resume.next_action; other callers keep the supplied one.
+    ``required_owner`` is the durable pass's rule that an ask it files has an agent owner.
     """
     loops = handoff.get("resume", {}).get("open_loops", [])
     current = handoff.get("session_items", [])
@@ -744,6 +781,14 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
                 item = {**item, "ask_text": lessons.ask_text(lesson_outcome), "commit": lesson_outcome.get("commit")}
         if rule not in ("R1", "R3", "R4", "R7", "R2", "R5", "R6"):
             raise ValueError(f"filing: unknown rule {rule!r}")
+        if rule in ("R1", "R6") and record_step.get("owed_asks") and owed_ask_due(item):
+            # Its record is already there, which reads as "already recorded"; the ask may not be.
+            error = "owed work whose ask may be unfiled: judge it R2 or R5 with its owed field, not " + rule
+            report["items"].append({**copy.deepcopy(dict(row)), "item": copy.deepcopy(item), "binding": None,
+                                    "status": "failed", "error": error})
+            report["failures"].append(f"{item.get('context', str(item))}: {error}")
+            kept.append(copy.deepcopy(item))
+            continue
         if status not in ("filed", "dropped", "pending", "failed", "read failed", "uncertain", *NATIVE_STATUSES):
             raise ValueError(f"filing: unknown status {status!r}")
         binding = filing_binding(rule, item, row)
@@ -877,7 +922,8 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
                     except (ValueError, TypeError) as error:
                         row.update(status="failed", error=f"ticket facts: {error}")
                         entry.update(row)
-                row = file_owed_ask(row, binding, item, handoff.get("subject", {}), ask, target)
+                row = file_owed_ask(row, binding, item, handoff.get("subject", {}), ask, target,
+                                    required_owner=required_owner)
                 entry.update(row)
                 if row.get("missing_binding"):
                     report["warnings"].append(f"{label}: record written; missing ask binding; kept in handoff")
@@ -939,8 +985,8 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
         result["resume"].update(ticket_module.ticket_facts(result["resume"], session_id))
         for link in links if session_id else []:
             ticket_module.append_ledger(session_id, {"kind": "ask_link", "link": link})
-        ask_links = ticket_module.ask_links(
-            {"ask_links": [*result["resume"].get("ask_links", []), *links]}, session_id)
+        ask_links = ticket_module.ask_links(result["resume"], session_id)
+        ask_links += [link for link in links if link not in ask_links]
         if ask_links:
             result["resume"]["ask_links"] = ask_links
     return result

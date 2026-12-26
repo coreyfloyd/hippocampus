@@ -218,6 +218,7 @@ directory it installs it into, never by importing it: every entry point is a com
 | Handoffs | `~/.local/state/hippocampus/handoffs/` | `HANDOFF_STATE_DIR`, else `handoff_dir` in the configuration |
 | Ledger (one file per session) | the parent of the handoff directory | `HANDOFF_LEDGER_DIR` |
 | Settled-identity store (`settled-identities.jsonl`, one per machine) | beside the ledgers | `HANDOFF_LEDGER_DIR` |
+| Owed-ask list (`owed-asks.jsonl`, one per machine; [owed work](#owed-work-asks)) | beside the ledgers | `HANDOFF_LEDGER_DIR` |
 | Keep-warm state | `timed-checkpoints/` beside the handoff directory | `HANDOFF_TIMER_DIR` |
 | Pre-compaction backups | `~/.local/state/hippocampus/compact-state/` | `HANDOFF_COMPACT_STATE_DIR` |
 | Checklist state (the unattended-wrap marker) | `~/.local/state/hippocampus/checklist/` | `CHECKLIST_STATE_DIR`, else `checklist_state_dir` in the configuration |
@@ -617,8 +618,8 @@ the session ledger, and every later checkpoint of that session restores it.
 
 `resume.resumed_chain[]` retains each selected `handoff` path, its producing
 `session_id`, and timezone-qualified `resumed_at`, plus `written_at` and `skeleton`.
-Pickup copies history entries, close outcomes, touched tickets, and these records
-into the successor ledger immediately. Checkpoint restores them from that ledger
+Pickup copies history entries, close outcomes, touched tickets, ask links, and these
+records into the successor ledger immediately. Checkpoint restores them from that ledger
 through compaction; `wrap-check` names every missing history entry or close outcome
 in the final handoff. Only pickup, native same-session resume, and compaction
 continue the chain. A brief or pasted prompt alone starts a new chain.
@@ -1019,11 +1020,20 @@ unchanged and no row needs `owed`. With it on, the `record` step in `plan` has
   to that context, `owed: true`, the linked `ticket`, and `choices` (the item's,
   else `done` and `drop`). `owed_by`, when the item names who owes it, goes with it.
   The ticket is the commented one for R2 and the new one for R5. Owner rules are
-  those of the ask binding.
+  those of the ask binding; a durable checkpoint and catch-up also require an agent
+  owner (the item's or the binding's `owner_agent`, or `routed_owner`), as for their
+  other asks, and keep the item carried without one.
+- The `identity` of this ask's lookup and write has `text` set to `Owed work: ` plus
+  the item's context, so a receipt for another question about the item, such as a
+  writer's scope ask, never counts as this one.
 - The item is settled only with both receipts. The row then has `ask_status: "filed"`
   and `ask_receipt`, the item leaves `resume.open_loops`, and `resume.ask_links`
   links the ask. A failed or uncertain ask keeps the item carried and fails wrap; the
   next attempt finds the record receipt and files only the ask.
+- Once the record write of an owed item is confirmed, the machine's owed-ask list
+  names the item, and while the setting is on an R1 or R6 row for it fails: the record
+  that is already there is no reason to drop it. Judge it R2 or R5 again with `owed`
+  (`false` when the work is no longer owed).
 - With no ask binding the record write still runs, the row is `unbound` with
   `missing_binding: "ask"`, and the item stays carried with a warning.
 
@@ -1278,6 +1288,8 @@ The agent executes record writes as described in `skills/record/SKILL.md`; the p
 With `owed_asks` on, an R2 or R5 decision says `owed`; one that does not is `failed`,
 naming the field. When `complete` confirms the comment or new ticket of an owed item,
 it returns `phase: "planned"` with an `ask` intent carrying the [owed-work ask](#owed-work-asks).
+Look that ask up and write it under the intent's `identity`, whose `text` starts `Owed work: `.
+With `ask.routed_owner`, every ask result's `receipt` is an object naming `owner_agent`.
 The agent files it as any ask and completes the same run again. Only a confirmed ask
 leaves the item `written` or `already_written` with `ask_status: "filed"`; otherwise
 the handoff is kept, and a later run finds the record write and files only the ask.

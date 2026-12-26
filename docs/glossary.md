@@ -262,6 +262,10 @@ _Avoid_: loose end, follow-up, action item
 `owed_asks` in the user checklist profile, default off; a repository profile cannot set it. When on, an owed item filed as a ticket comment or new ticket is also filed as an ask, and is settled only when both receipts exist.
 _Avoid_: ask mode, auto-ask
 
+**Owed-ask list**:
+The machine's list of owed items whose comment or new ticket was confirmed. While the owed-asks setting is on, no drop rule settles an item on it.
+_Avoid_: pending asks, ask queue
+
 **Ask link**:
 The handoff's pointer to an ask filed for owed work: the ask's destination and its ticket, in place of the item's text.
 _Avoid_: ask pointer, ask copy

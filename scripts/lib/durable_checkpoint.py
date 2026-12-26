@@ -292,7 +292,7 @@ def run(module, supplied, args):
                 except (OSError, ValueError, TypeError, KeyError) as error:
                     row.update(status='failed', error=str(error))
         try:
-            filed = checklist.file_items(plan, data, rows, ask,
+            filed = checklist.file_items(plan, data, rows, ask, required_owner=True,
                                          unattended=checklist.session_unattended(args.session_id))
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
             deliveries = []

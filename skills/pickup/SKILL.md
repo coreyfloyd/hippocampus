@@ -291,7 +291,7 @@ is absent or terminal; a present `status` that is not terminal keeps it carried;
 resume, and compaction continue a session; a written brief or pasted prompt
 without pickup starts its own chain. Do not copy earlier history in by hand.
 
-The session running pickup is the **successor**; the session whose handoff it selected is the **resumed session**. Keep carried items' original session identity. Session-bound contracts such as pending approvals, pending replies, granted scopes, and any other record keyed by session id may also need transfer. Pickup makes no record writes; any transfer of session-bound contracts is left to the user's own tools. Listing candidates does not select a session.
+The session running pickup is the **successor**; the session whose handoff it selected is the **resumed session**. Keep carried items' original session identity. Session-bound contracts such as pending approvals, pending replies, granted scopes, and any other record keyed by session id may also need transfer. Apart from what a `commitments` read files, pickup makes no record writes; any transfer of session-bound contracts is left to the user's own tools. Listing candidates does not select a session.
 
 ## Distinct from `/hippocampus:wip`
 

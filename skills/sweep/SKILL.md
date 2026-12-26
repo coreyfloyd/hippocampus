@@ -165,6 +165,8 @@ progress note or finished work is not owed). A decision without it is `failed`.
 For an owed item, `complete` returns an `ask` intent after its comment or new ticket
 is confirmed: file it like any ask and complete the same run again. The item stays
 unfiled until both are confirmed, and a missing ask binding is reported on its row.
+Judge an item whose ask failed R2 or R5 again, never R1 or R6, though its comment or
+ticket already exists; an R1 or R6 decision for it is `failed`.
 An item a pickup settled from a read's `settlements` is not carried, so it is not
 swept.
 
@@ -226,7 +228,8 @@ writer must store the durable agent as owner, never the user, in both Claude
 Code and Codex. If the writer cannot save agent ownership, report a failed
 write and retain the ask. For configured ownership, `receipt` must be a JSON
 object with matching `owner_agent`, obtained by reading the saved ask; never
-substitute a request echo or an opaque acknowledgement. Even a direct
+substitute a request echo or an opaque acknowledgement. With `routed_owner`, `receipt`
+is likewise an object whose `owner_agent` names the owner the writer routed to. Even a direct
 presentation needs this saved-owner proof when the ask binding configures it.
 An act journal missing `ask_binding` fails before settlement and keeps pending
 work; never treat that missing field as permission for ownerless delivery.
@@ -247,7 +250,7 @@ Write a caller-owned results JSON array, one result per write id:
 For per-kind record writes, copy the entire receipt object returned by the
 command, including any extra fields. Its identity must match the work item and
 its destination must match the result. Keep it unchanged through undo. Ask and
-persist receipts are nonempty strings. Configured agent-owned ask receipts are JSON objects with matching `owner_agent`.
+persist receipts are nonempty strings. Agent-owned ask receipts, configured or routed, are JSON objects naming `owner_agent`.
 
 Use `written` only for confirmed writes, `already_written` for identities found
 before writing, `failed` with `error` only when no write occurred, or `uncertain`

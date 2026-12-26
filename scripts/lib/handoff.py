@@ -1007,7 +1007,11 @@ def record_pickup(path: str, data: Mapping[str, Any], session_id: str) -> int:
     receipts, closed = closing_receipts([*loops, *carried, *unsupplied_retained(predecessor, loops)],
                                         session_id, store)
     store |= {receipt_key(receipt["identity"]) for receipt in receipts}
+    links = ask_links(data["resume"], predecessor)
     if predecessor == session_id:
+        for link in links:
+            if link not in ask_links({}, session_id):
+                append_ledger(session_id, {"kind": "ask_link", "link": link})
         retain_session_facts(data["resume"], session_id)
         retain_session_items(carried, session_id, foreign=True, store=store)
         if receipts:
@@ -1033,6 +1037,7 @@ def record_pickup(path: str, data: Mapping[str, Any], session_id: str) -> int:
             items.setdefault(identity, []).append(dict(item))
     rows += [{"kind": "session_item", "identity": list(identity), "items": _distinct(copies)}
              for identity, copies in items.items()]
+    rows += [{"kind": "ask_link", "link": link} for link in links]
     rows += [{"kind": "resumed_chain", "record": record} for record in chain]
     rows.append({"kind": "resumed_handoff", "handoff": selected, "data": data})
     existing = _ledger_records(ledger_path(session_id))
