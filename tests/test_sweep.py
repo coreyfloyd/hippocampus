@@ -1564,3 +1564,50 @@ def test_a_decision_the_handoff_claims_was_filed_needs_a_decisions_record_hit(sa
     requests = [json.loads(line) for line in (sandbox[0] / 'decision-store.requests.jsonl').read_text().splitlines()]
     assert [r['operation'] for r in requests] == ['lookup']
     assert 'keep_record' not in json.dumps(requests)
+
+
+@pytest.mark.parametrize('provider', ['claude', 'codex'])
+@pytest.mark.parametrize('receipt_time,kept', [('2026-12-20T00:00:00Z', False),
+                                               ('2020-01-01T00:00:00Z', True)])
+def test_typed_receipt_skips_exact_item_and_names_earlier_kept_copy(sandbox, provider, receipt_time, kept):
+    sandbox[3]['HIPPOCAMPUS_HARNESS'] = provider
+    item = {'type': 'progress', 'context': 'Completed task', 'session_id': 'source',
+            'produced_at': '2026-01-01T00:00:00Z', 'disposition': 'consider'}
+    other = dict(item, produced_at='2026-01-02T00:00:00Z')
+    source(sandbox, loops=[item, other])
+    store = Path(sandbox[3].get('HANDOFF_LEDGER_DIR') or sandbox[1].parent) / 'settled-identities.jsonl'
+    store.parent.mkdir(parents=True, exist_ok=True)
+    store.write_text(json.dumps({'identity': {'session_id': 'source', 'produced_at': item['produced_at'],
+                                             'type': 'progress', 'text': item['context']},
+                                 'disposition': 'done', 'reason': 'finished', 'destination': None,
+                                 'settled_at': receipt_time, 'settled_by': 'maintainer'}) + '\n')
+    discovery = json.loads(command(sandbox, 'inspect', '--scope', 'all').stdout)
+    candidate, = discovery['candidates']
+    assert [row['item']['produced_at'] for row in candidate['items']] == [other['produced_at']]
+    assert candidate['settled_loops'] == 1
+    assert bool(candidate['kept_open']) is kept
+    _, result = report(sandbox)
+    section = result['directories'][str(sandbox[0])]
+    row, = section['handoffs_kept']
+    assert bool(row['kept_open']) is kept
+
+
+@pytest.mark.parametrize('kept', [False, True])
+def test_receipted_typed_handoff_archives_unless_written_open_after_receipt(sandbox, kept):
+    item = {'type': 'progress', 'context': 'Completed task', 'session_id': 'source',
+            'produced_at': '2026-01-01T00:00:00Z', 'disposition': 'consider'}
+    source(sandbox, loops=[item])
+    store = Path(sandbox[3].get('HANDOFF_LEDGER_DIR') or sandbox[1].parent) / 'settled-identities.jsonl'
+    store.parent.mkdir(parents=True, exist_ok=True)
+    store.write_text(json.dumps({'identity': {'session_id': 'source', 'produced_at': item['produced_at'],
+                                             'type': 'progress', 'text': item['context']},
+                                 'disposition': 'done', 'reason': 'finished', 'destination': None,
+                                 'settled_at': '2020-01-01T00:00:00Z' if kept else '2026-12-20T00:00:00Z',
+                                 'settled_by': 'maintainer'}) + '\n')
+    act_profile(sandbox)
+    text, result = report(sandbox)
+    section = result['directories'][str(sandbox[0])]
+    row, = section['handoffs_kept' if kept else 'handoffs_archived']
+    assert row['settled_loops'] == 1
+    if kept:
+        assert item['context'] in text

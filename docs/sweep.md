@@ -652,3 +652,5 @@ remain conflicts. Retention deletes eligible archive handoffs only, never report
 or journals. A new-format reserved run needs its matching new package and journal;
 reverting the package alone does not convert state. Do not test recovery commands
 against live data.
+
+Sweep skips exact typed and untyped identities with settlement receipts, counting them in the handoff report, including spilled items. A written typed copy kept open after an earlier receipt is named and prevents archival. With auto-apply enabled, a settled lesson or knowledge ledger entry is not offered and its delivery is completed through its native apply step.
