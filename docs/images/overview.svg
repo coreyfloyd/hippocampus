@@ -144,5 +144,5 @@
     <path d="M1010,418 L1010,456 L20,456 L20,181 L40,181" class="edge"/>
     <text x="40" y="478" class="skill" data-skill="pickup">pickup</text><text x="100" y="478" class="small">the next session resumes from its handoff, under the improved rules, with the wiki to read</text>
   </g>
-  <text data-approval-note="true" x="40" y="504" class="small">Every change is proposed first and runs only once approved.</text>
+  <text data-approval-note="true" x="40" y="504" class="small">Changes are proposed first and run once approved, except a clearly stated decision's record and opt-in auto_apply.</text>
 </svg>
