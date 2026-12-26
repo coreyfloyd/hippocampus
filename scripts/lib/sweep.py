@@ -355,7 +355,7 @@ def discover(scope, config, now):
                 ledger = indexes.get(kind)
                 recorded = ledger and any(is_settled(kind, outcome) for _, outcome in
                     ledger['found'].get(handoff.session_item_identity(raw), []))
-                if key in settled and handoff.carry_identity(raw) and any(
+                if key in settled and not handoff.terminal_disposition(raw) and handoff.carry_identity(raw) and any(
                         handoff.carry_identity(row) == key for row in written):
                     try:
                         kept = timestamp(receipts[key].get('settled_at')) < timestamp(data.get('written_at'))
@@ -370,8 +370,11 @@ def discover(scope, config, now):
                     skipped += 1
                 else:
                     items.append(item)
+            hidden = hidden_items(data, path, carried)
+            skipped += sum(1 for copy in hidden if handoff.terminal_disposition(copy['item'])
+                           and handoff.carry_identity(copy['item']) in settled)
             closing = [dict(copy, type=copy['item']['type'], **values)
-                       for copy in hidden_items(data, path, carried)
+                       for copy in hidden
                        if (values := closing_values(copy['item']))
                        and handoff.session_item_identity(copy['item']) not in settled]
             occurrences = Counter(identity_key(item['identity']) for item in items)
