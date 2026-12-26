@@ -11,6 +11,11 @@ from pathlib import Path
 import pytest
 
 
+# Remove caller credentials before any test setup copies the environment.
+for _key in list(os.environ):
+    if _key.endswith(("_TOKEN", "_KEY", "_SECRET", "_PASSWORD")):
+        del os.environ[_key]
+
 # Capture only path identities, never read the caller's state or backups.
 _STATE_GUARD_DIR = Path(__file__).parent / "state_guard"
 sys.path.insert(0, str(_STATE_GUARD_DIR))
