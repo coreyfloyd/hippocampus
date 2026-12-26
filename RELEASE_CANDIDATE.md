@@ -1,26 +1,40 @@
-# Release candidate: 0.21.0
+# Release candidate: 0.22.0
 
 ## Scope
 
-Prepare the next minor package for Claude Code and Codex from the complete range since v0.20.0. This is preparation, not publication or an announcement of the Public launch milestone.
+Prepare the next minor package for Claude Code and Codex from the complete range since v0.21.0, plus the fix for [issue 660](https://github.com/coreyfloyd/hippocampus/issues/660). It is a minor version because decision capture behaves differently for callers. This is preparation, not publication or an announcement of the Public launch milestone.
+
+The issue 660 fix was not on `main` when these notes were prepared. It must merge before the candidate is frozen; if it does not, remove it from these notes.
 
 ## Included
 
-- Durable checkpoints enforce dated keeps, overdue items and the carry limit. Waits on a person and acknowledged delivered asks are exempt from overdue judgment ([PR 626](https://github.com/coreyfloyd/hippocampus/pull/626), [PR 635](https://github.com/coreyfloyd/hippocampus/pull/635)). Failure reports identify overdue items ([PR 628](https://github.com/coreyfloyd/hippocampus/pull/628)). An acknowledged delivered ask is recorded even when a later filing row fails ([PR 645](https://github.com/coreyfloyd/hippocampus/pull/645)).
-- Answered asks settle waiting items. Terminal values settle carried items with receipts, including hidden spilled copies in sweep and catch-up; open items remain carried ([PR 586](https://github.com/coreyfloyd/hippocampus/pull/586), [PR 622](https://github.com/coreyfloyd/hippocampus/pull/622), [PR 627](https://github.com/coreyfloyd/hippocampus/pull/627), [PR 639](https://github.com/coreyfloyd/hippocampus/pull/639)). An unfinished act sweep reports incomplete ([PR 642](https://github.com/coreyfloyd/hippocampus/pull/642)).
-- A profile browser route supports signed-in page reads ([PR 608](https://github.com/coreyfloyd/hippocampus/pull/608)). Record and wrap receipts, rules guard, absorb source closure, installation checks, test isolation and documentation were repaired; decision records and process maps were updated.
+- An idle session no longer gets repeat durable checkpoints after a compaction: the skill-load notice Claude Code writes after compaction no longer counts as activity inside a scheduled pass ([issue 660](https://github.com/coreyfloyd/hippocampus/issues/660)).
+- A user's clearly stated decision files with its source as the approval, attended or unattended, without a confirmation ask. Attended replies list what was recorded, and pickup filing no longer needs an ask owner for inherited decisions ([PR 658](https://github.com/coreyfloyd/hippocampus/pull/658)).
+- An untyped item keeps its delivered ask through pickup ([PR 654](https://github.com/coreyfloyd/hippocampus/pull/654)).
+- A scoped sweep checks open copies in other directories before it settles an item. An unreadable handoff holds back settling hidden copies by their own values, in both the sweep and catch-up ([PR 651](https://github.com/coreyfloyd/hippocampus/pull/651), [PR 652](https://github.com/coreyfloyd/hippocampus/pull/652)).
+- A failed durable pass names its unsuccessful filing rows ([PR 649](https://github.com/coreyfloyd/hippocampus/pull/649), [PR 653](https://github.com/coreyfloyd/hippocampus/pull/653)).
+- Sweep work entries leave out the keep record, delivered ask and earlier writer ask ([PR 650](https://github.com/coreyfloyd/hippocampus/pull/650)).
+- [Decision records](docs/decisions/index.md) 0028 to 0031: deterministic filing before compaction, avoiding unnecessary agent wakes, settling linked handoff items on ask answers, and advancing ready work during an outage.
 
 ## Migration
 
-Durable checkpoint callers must supply a nonempty reason and `due` calendar date on each no-rule pending keep row. The due date must be at most seven days after the item was first kept; keeping it again does not reset that first date. A wait on a person with exactly one ask or thread anchor still needs a due date but is outside that window and never overdue. An acknowledged delivered ask is also exempt from overdue judgment. See the [durable checkpoint contract](INTERFACE.md#durable-checkpoint-and-file-4h).
+Callers of decision capture, the sweep and the durable checkpoint must adopt these changes.
 
-Handle exit 1 when any carried item is overdue, the carry size including spilled items exceeds the configured limit, or the limit or mode cannot be read. An item first kept more than seven days ago remains overdue until filed or dropped, unless it has a delivered ask or qualifies as a wait on a person. A due date equal to the pass's UTC date is on time. The handoff is still written and filing receipts are preserved. Check the report's `overdue`, `carry_size` and `errors` rather than assuming a written handoff means a successful pass. `carry_limit: false` disables the size limit.
+- **Supply the user's words and their source.** A user decision item needs `user_statement` (the user's exact words) and `location` (a link or message reference to them). A paraphrase, relay or inference does not count. This includes decision items carried from 0.21.0, such as one waiting on an approve or decline ask. An item missing either field fails its filing row, which names the field, and stays carried; a durable pass then exits 1.
+- **Stop asking for approval of a clear statement.** File it under R7 through the `decisions` record write. The filing pass sets `answer: "approve"` and sets `approval_source` to `location`, replacing any supplied value. A `decisions` record write adapter must accept the statement's source as the approval.
+- **Do not rely on unattended mode to hold a user decision back.** A clear, sourced decision is written with or without the user. Filing no longer raises approve or decline asks, and reports no longer carry `ask_source: "unattended"`. For an unclear statement or a question, the agent files one R3 ask whose `ask_text` quotes it, says what is unclear and gives choices.
+- **Expect a sweep to file a decision that has no record.** When a user decision judged R1 is not found in the decision records, the sweep routes it to the `decisions` record write instead of raising a "file the decision record" or "drop it" ask.
+- **Send each sweep work entry's item unchanged.** It no longer holds `keep_record`, `delivered_ask` or `writer_ask`, in the item or in its prepared ask.
+- **Do not treat a listed hidden copy as closed.** Under `terminal_closed`, a sweep in act mode and a catch-up `run` can leave a row `dry run` with a `reason` naming an unreadable handoff. Repair that handoff and run again; the sweep keeps the row's handoff until then.
+- **Expect one more entry in a failed durable pass's `errors`.** It gives the number of unsuccessful filing rows and each row's item text and status. Update anything that counts or matches `errors` exactly.
 
-For waits on a person, read the exact ask or thread sources through the configured `record_read` command and pass its `waiting_status` response to checkpoint. Preserve each item's identity and anchor; an answer settles the wait, not any resulting work. See [waiting-source reads](INTERFACE.md#waiting-source-reads). Scheduled act-sweep callers must also run `sweep.py verify-complete` on the journal to verify completion; a report path alone does not establish it.
+See the [record step contract](skills/record/SKILL.md#decision-records) and the [interface document](INTERFACE.md).
+
+**Upgrading from 0.20.0:** the [0.21.0](https://github.com/coreyfloyd/hippocampus/releases/tag/v0.21.0) keep-row `due` date rule also applies. Each no-rule pending keep row in a durable checkpoint needs a nonempty reason and a `due` calendar date at most seven days after the item was first kept; keeping it again does not reset that first date. A wait on a person with exactly one ask or thread anchor still needs a date but is outside that window and never overdue, and an acknowledged delivered ask is exempt from overdue judgment. A durable pass exits 1 when a carried item is overdue. See the [durable checkpoint contract](INTERFACE.md#durable-checkpoint-and-file-4h) and the rest of the 0.21.0 migration notes.
 
 ## Compatibility and operational boundaries
 
-Claude Code and Codex share these checkpoint rules. Ordinary checkpoint preservation remains separate from durable filing. This change prepares metadata and documentation only; signing, tagging, publication, installation and approval messages are outside its scope. The release owner verifies full CI and freezes the unsigned candidate from the clean merged commit.
+Claude Code and Codex share these changes. This change prepares metadata and documentation only; signing, tagging, publication, installation and approval messages are outside its scope. The release owner verifies full CI and freezes the unsigned candidate from the clean merged commit.
 
 ## Publication verification
 
@@ -28,6 +42,10 @@ Not published. No release tag, signed assets or publication verification is clai
 
 ## Release notes
 
-Hippocampus 0.21.0 adds dated keep judgments and carry-limit enforcement to durable checkpoints for Claude Code and Codex. Callers must supply a reason and due date for each no-rule pending keep, within seven days of the first keep except for waits on a person. Durable passes return failure for overdue items, an exceeded carry limit or unreadable limit settings while preserving the handoff and filing receipts. Acknowledged delivered asks and qualifying waits on a person are not overdue.
+Hippocampus 0.22.0 changes how decision capture behaves for Claude Code and Codex. A decision you state clearly now files with its source as the approval, whether or not you are present, without a confirmation ask. Callers must supply your exact words and their source on each user decision, including decisions carried from earlier versions; an item missing either stays carried and the pass names the missing field.
 
-Answered asks settle waiting items; terminal values close carried items with receipts, including hidden spilled copies. Incomplete act sweeps are reported. A profile browser route supports signed-in page reads. This release also repairs record and wrap receipts, rules guard, absorb closure, installation checks and test isolation. This preparation does not announce the Public launch.
+An idle session no longer gets repeat durable checkpoints after a compaction. An untyped item keeps its delivered ask through pickup. A scoped sweep checks open copies in other directories before it settles an item, and an unreadable handoff holds back settling hidden copies. A failed durable pass names its unsuccessful filing rows, and sweep work entries no longer include carry bookkeeping.
+
+If you upgrade from 0.20.0, the 0.21.0 rule also applies: each no-rule pending keep row in a durable checkpoint needs a reason and a `due` date within seven days of the first keep, except for waits on a person.
+
+This preparation does not announce the Public launch.
