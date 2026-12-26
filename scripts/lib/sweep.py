@@ -284,7 +284,13 @@ def discover(scope, config, now):
     if not store.exists():
         return result
     # The settled-identity store beside this handoff store, as catch-up reads it.
-    settled = handoff.settled_identities(handoff.settled_store_path(str(store)))
+    receipt_path = handoff.settled_store_path(str(store))
+    settled = handoff.settled_identities(receipt_path)
+    receipts = {handoff.settlement_key(row): row for row in handoff._ledger_records(receipt_path)
+                if handoff.settlement_key(row)}
+    auto_apply = checklist.partial_auto_apply_state()
+    indexes = {kind: ledger_index(kind, []) for binding, kind in ITEM_TYPES.items()
+               if auto_apply and auto_apply.get(binding) == 'apply'}
     unread_open = set()
     unreadable = []
     for path in sorted(store.glob('*.json')):
@@ -338,11 +344,32 @@ def discover(scope, config, now):
             for transcript in transcripts.get(session, []):
                 activity = max(activity, transcript.stat().st_mtime)
             idle = max(0, now.timestamp() - activity)
-            # An untyped or empty loop settled by its dropped receipt is never filed again; the
-            # handoff's report row counts the loops skipped so.
-            carried = carried_items(data, path)
-            items = [item for index, item in enumerate(carried)
-                     if handoff.receipt_key(handoff.loop_receipt_identity(item['item'], data, index)) not in settled]
+            carried = carried_items(data, path, settled=set())
+            written = data.get('resume', {}).get('open_loops', [])
+            items, kept_open, skipped = [], [], 0
+            for index, item in enumerate(carried):
+                raw = item['item']
+                key = handoff.carry_identity(raw) or handoff.receipt_key(
+                    handoff.loop_receipt_identity(raw, data, index))
+                kind = raw.get('type')
+                ledger = indexes.get(kind)
+                recorded = ledger and any(is_settled(kind, outcome) for _, outcome in
+                    ledger['found'].get(handoff.session_item_identity(raw), []))
+                if key in settled and handoff.carry_identity(raw) and any(
+                        handoff.carry_identity(row) == key for row in written):
+                    try:
+                        kept = timestamp(receipts[key].get('settled_at')) < timestamp(data.get('written_at'))
+                    except (ValueError, TypeError, KeyError):
+                        kept = True
+                    if kept:
+                        kept_open.append(raw)
+                if recorded:
+                    item['settled_apply'] = True
+                    items.append(item)
+                elif key in settled:
+                    skipped += 1
+                else:
+                    items.append(item)
             closing = [dict(copy, type=copy['item']['type'], **values)
                        for copy in hidden_items(data, path, carried)
                        if (values := closing_values(copy['item']))
@@ -353,7 +380,7 @@ def discover(scope, config, now):
             result['candidates'].append({'path': str(path), 'directory': directory or 'unknown directory',
                 'session_id': session or path.stem, 'activity_at': activity, 'idle_seconds': idle,
                 'abandoned': idle > config['idle_days'] * 86400,
-                'items': items, 'settled_loops': len(carried) - len(items), 'terminal_closed': closing,
+                'items': items, 'settled_loops': skipped, 'kept_open': kept_open, 'terminal_closed': closing,
                 'handoff': data, 'source_snapshot': source_snapshot, 'warnings': warnings})
         except (OSError, ValueError, TypeError, AttributeError) as exc:
             result['errors'].append({'path': str(path), 'reason': str(exc)})
@@ -521,7 +548,7 @@ def offer(discovery, record, size):
     for candidate in discovery['candidates']:
         for item in candidate['items']:
             item['offered'] = item['judged'] = False
-            if not candidate['abandoned'] or item['identity_occurrences'] > 1:
+            if item.get('settled_apply') or not candidate['abandoned'] or item['identity_occurrences'] > 1:
                 continue
             key = identity_key(item['identity'])
             if key in judged:
@@ -829,7 +856,7 @@ def worktree_protection(discovery, report, checks, act=False):
             reasons.add('another open or active session uses this worktree')
         if candidate['handoff'].get('uncommitted_files'):
             reasons.add('handoff lists uncommitted files: ' + candidate['path'])
-        if candidate['path'] in retained:
+        if candidate['path'] in retained or candidate.get('kept_open'):
             reasons.add('handoff is kept: ' + candidate['path'])
         if candidate.get('worktree_retention_reason'):
             reasons.add(candidate['worktree_retention_reason'])
@@ -954,6 +981,8 @@ def build_report(discovery, decisions, plan, ask, checks, interactive, started, 
         outcomes = []
         for item in candidate['items']:
             decision = decisions.get((candidate['path'], identity_key(item['identity'])))
+            if item.get('settled_apply'):
+                decision = {'rule': 'R4', 'destination': {'lesson': 'lessons', 'knowledge': 'knowledge'}[item['item']['type']]}
             try:
                 if decision is None and item.get('offered') is False and item['identity_occurrences'] == 1:
                     row = dict(identity=item['identity'], source_handoff=candidate['path'], item=item['item'],
@@ -992,7 +1021,7 @@ def build_report(discovery, decisions, plan, ask, checks, interactive, started, 
                     ['keep work', 'review files'], 'handoff lists uncommitted files', ask)
         clean_check = archive_worktree_check(candidate)
         candidate['archive_worktree_check'] = clean_check
-        archive = (not dirty and not any(row.get('reason') for row in candidate.get('terminal_closed', []))
+        archive = (not candidate.get('kept_open') and not dirty and not any(row.get('reason') for row in candidate.get('terminal_closed', []))
                    and (clean_check is None or clean_check['clean']) and
                    not any(row.get('native_step') in checklist.NATIVE for row in outcomes) and
                    all(row['outcome'] == 'dry run' or
@@ -1003,7 +1032,7 @@ def build_report(discovery, decisions, plan, ask, checks, interactive, started, 
             'worktree_check': clean_check,
             'destination': str(Path(candidate['path']).parent / 'archive' / Path(candidate['path']).name),
             'reason': 'all items would be filed or dropped' if archive else 'unfiled items, unbound ask, or uncommitted files',
-            **handled_counts(candidate)})
+            'kept_open': candidate.get('kept_open', []), **handled_counts(candidate)})
     # The oldest items, lessons and knowledge alike, are applied first; the rest wait for a later run.
     # Copies of one item in several handoffs share one slot: its shared ledger settles them together.
     applying.sort(key=lambda entry: (produced(entry[1]['identity']), entry[1]['source_handoff']))
@@ -2187,11 +2216,12 @@ def finish_act(report, discovery, ask, path, save, send_ask):
             live_check = (initial_check if any(Path(directory) == Path(root) or Path(root) in Path(directory).parents
                                               for root in removed_paths) else archive_worktree_check(candidate))
             clean = all(check is None or check['clean'] for check in (initial_check, live_check))
-            archived = (clean and not unclosed and not candidate['handoff'].get('uncommitted_files') and
+            archived = (not candidate.get('kept_open') and clean and not unclosed and not candidate['handoff'].get('uncommitted_files') and
                         all(r['outcome'] in ('written', 'already_written', 'dropped') for r in outcomes) and
                         all(r['outcome'] in ('written', 'already_written') for r in asks))
             row = dict(path=source, outcome='kept', worktree_check=live_check,
-                       reason='unfiled items, asks, or uncommitted files', **handled_counts(candidate))
+                       reason='unfiled items, asks, or uncommitted files', kept_open=candidate.get('kept_open', []),
+                       **handled_counts(candidate))
             if unclosed:
                 row['reason'] = 'a settlement receipt was not written'
             unpushed = [r for r in outcomes if r['outcome'] == 'not pushed']
