@@ -594,9 +594,10 @@ def record_judged(report, discovery, record, decisions):
     return {'judged': judged, 'offers': offers}
 
 
-def forget_restored(config, report):
+def forget_restored(config, report, before_write=None):
     """Items of handoffs an undo restored are judged afresh: drop them from the re-offer record."""
     record = read_judged(config)
+    changed = False
     for row in report['items']:
         if row['kind'] != 'handoff' or row['outcome'] != 'reversed':
             continue
@@ -607,9 +608,12 @@ def forget_restored(config, report):
         except (OSError, ValueError, TypeError, AttributeError):
             continue
         for item in items:
-            record['judged'].pop(identity_key(item['identity']), None)
-            record['offers'].pop(identity_key(item['identity']), None)
-    save_judged(config, record)
+            for part in ('judged', 'offers'):
+                changed |= record[part].pop(identity_key(item['identity']), None) is not None
+    if changed:
+        if before_write:
+            before_write()
+        save_judged(config, record)
 
 
 def read_decisions(path, discovery):
@@ -1351,6 +1355,7 @@ def plan_act(report, discovery, ask, config, path, persist=None):
     """Journal intents only. The driving agent performs all profile bindings."""
     for candidate in discovery['candidates']:
         candidate['planned_source'] = True
+        candidate.pop('items', None)  # Judged into filing_outcomes; completion never reads them.
     report.update(mode='act', phase='planned', work=[], undo_items=[],
                   discovery=discovery, ask_bound=ask is not None, ask_binding=ask)
     if report.get('auto_apply'):
@@ -1359,7 +1364,6 @@ def plan_act(report, discovery, ask, config, path, persist=None):
     created = 0
     tripwires = {}
     for directory, section in report['directories'].items():
-        section['unfiled_items'] = []
         section['worktrees_removed'] = []
         section['worktrees_kept'] = []
         section['handoffs_archived'] = []
@@ -1414,8 +1418,6 @@ def plan_act(report, discovery, ask, config, path, persist=None):
         row = section['asks_raised'][-1]
         if ask:
             add_intent(report, row, directory, 'ask')
-    for section in report['directories'].values():
-        section['unfiled_items'] = [row for row in section['filing_outcomes'] if row['outcome'] != 'dropped']
     save_act(path, report)
 
 
@@ -1624,7 +1626,7 @@ def raise_item_ask(report, row, item, settles, reason):
     section = report['directories'][row['directory']]
     ask = checklist.ask_payload(item, {'session_id': row['ledger_session'], 'working_directory': row['directory']}, report['ask_binding'])
     followup = {key: value for key, value in row.items()
-                if key not in ('write_id', 'native_step', 'command', 'operation')}
+                if key not in ('write_id', 'native_step', 'command', 'operation', 'applying')}
     followup.update(binding='ask', destination='ask', outcome='dry run' if report['ask_bound'] else 'unbound',
                     settles=settles, reason=reason,
                     ask=dict(ask, identity=row['identity']))
@@ -1656,7 +1658,7 @@ def apply_assessed(report, row, result, profile):
     """Whatever one assessment raises fails only its own item; the others still apply."""
     try:
         recorded = outcome_for(ledger_item(row), ledger_outcomes(row['item_kind'], row['ledger_session']))
-        if recorded and is_settled(row['item_kind'], recorded):
+        if recorded and is_settled(row['item_kind'], recorded) and not row.get('applying'):
             # Another handoff in this run carried the item and got there first.
             settle_prior(row, recorded)
         elif row['operation'] == 'apply_lesson':
@@ -1670,14 +1672,25 @@ def apply_assessed(report, row, result, profile):
         landed(row, exc)
 
 
+def mark_applying(row):
+    """Committed with the intent: an outcome a retry then finds is this run's own work."""
+    try:
+        recorded = outcome_for(ledger_item(row), ledger_outcomes(row['item_kind'], row['ledger_session']))
+    except Exception:
+        return  # An unreadable ledger fails the item when it is applied.
+    if not (recorded and is_settled(row['item_kind'], recorded)):
+        row['applying'] = True
+
+
 def record_delivered_ask(row):
     """Keep the delivery beside the outcome, so a later run never raises the same ask."""
     module = module_for(row['settles'])
     try:
         outcome = outcome_for(ledger_item(row), ledger_outcomes(row['settles'], row['ledger_session']))
-        if outcome:
+        receipt = row.get('receipt')
+        if outcome and not (outcome.get('ask_delivered') and outcome.get('receipt') == receipt):
             handoff.append_ledger(row['ledger_session'], {'kind': module.OUTCOME, 'outcome': {
-                **outcome, 'ask_delivered': True, 'receipt': row.get('receipt')}})
+                **outcome, 'ask_delivered': True, 'receipt': receipt}})
     except Exception as exc:
         row['warning'] = 'Ask delivered, but its ledger was not updated: ' + error_text(exc)
 
@@ -1731,7 +1744,7 @@ def raise_lesson_ask(report, row):
     journal_ask(report, followup)
 
 
-def advance_lessons(report, protected):
+def advance_lessons(report, protected, save):
     """Move applied lessons toward delivery; true while new work awaits the driving agent.
 
     Worktree and archive checks wait for this, so they see delivered commits. A commit whose
@@ -1755,7 +1768,9 @@ def advance_lessons(report, protected):
         if persist and persist['outcome'] not in ('written', 'already_written'):
             not_pushed(rows, 'persist did not confirm (' + persist['outcome'] + '): ' + (persist.get('error') or 'no error given'))
         else:
+            save()
             deliver_lessons(report, rows)
+            save()
     # Only a delivered commit raises its ask; a commit not pushed keeps the handoff and asks later.
     for row in lesson_rows(report, 'written', 'already_written'):
         if row.get('ask_required') and not protected(row):
@@ -1818,6 +1833,8 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
             if row.get('outcome') in ('written', 'already_written') or row.get('ask_status') == 'filed':
                 checklist.require_ask_receipt(report['ask_binding'], row.get('receipt'), row['ask'])
     rehydrate(report)
+    for section in report['directories'].values():
+        section.pop('unfiled_items', None)  # A copy an earlier package journaled; never refreshed.
     resume_cleanup(report)
     # Before any early return: a later call may omit it, and a live session must stay protected.
     discovery = report['discovery']
@@ -1841,6 +1858,7 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
         elif not candidate['abandoned']:
             originals[candidate['path']]['abandoned'] = False
     for candidate in discovery['candidates']:
+        candidate.pop('items', None)
         if discovery_failed or checks['failed'] or candidate['session_id'] in checks['session_ids']:
             candidate['abandoned'] = False
     # Open producers and ledger owners may have no handoff in discovery.
@@ -1854,10 +1872,22 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
 
     results = load_results(results_path, report['work'],
                            ('written', 'already_written', 'failed', 'uncertain', 'carried', 'nothing', 'not configured', 'declined', 'assessed'))
+
+    def save():
+        save_act(path, report)
+
+    # The journal is committed only around an external effect and once as the call ends. A row with no
+    # effect stays uncommitted until then, so an interrupted call is retried with the same results file.
     for row in list(report['work']):
         if row['outcome'] != 'intent':
             continue
         result = results.get(row['write_id'], dict(status='uncertain', error='missing result'))
+        applies = result['status'] == 'assessed' and not protected(row)
+        effect = applies or bool(row.get('settles')) and result['status'] in ('written', 'already_written')
+        if applies:
+            mark_applying(row)
+        if effect:
+            save()  # Before the row changes: a retry must still find its intent.
         row.update(outcome=result['status'])
         for key in ('receipt', 'destination', 'error'):
             if key in result:
@@ -1874,6 +1904,7 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
                 row.update(outcome='carried', reason=OPEN_SESSION + '; the sweep applies nothing from it')
             else:
                 apply_assessed(report, row, result, knowledge_profile)
+        row.pop('applying', None)
         if row['operation'] == 'ask':
             settle_shared_asks(report, row)
         if row.get('settles') and row['outcome'] in ('written', 'already_written'):
@@ -1886,17 +1917,18 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
             section['asks_raised'].append(followup)
             if report['ask_bound']:
                 add_intent(report, followup, row['directory'], 'ask')
-        save_act(path, report)
-    if report.get('auto_apply') and advance_lessons(report, protected):
-        save_act(path, report)
+        if effect:
+            save()
+    if report.get('auto_apply') and advance_lessons(report, protected, save):
+        save()
         return path, report
     history_config = dict(config, report_location=str(path.parent))
     history = read_ask_history(history_config)
+    recorded_history = dict(history)
     for section in report['directories'].values():
         for key in ('new_tickets', 'comments_added', 'documents_changed', 'items_dropped',
                     *(key for key, _ in APPLY_SECTIONS if report.get('auto_apply'))):
             section[key] = []
-        section['unfiled_items'] = []
         section['handoffs_kept'] = []
         for row in section['filing_outcomes']:
             if row.get('already_settled') and row['outcome'] in ('already_written', 'dropped'):
@@ -1910,12 +1942,11 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
                 section['items_dropped'].append(row)
             elif row['outcome'] == 'written' and row['rule'] in ('R2', 'R5', 'R7'):
                 section[{'R2': 'comments_added', 'R5': 'new_tickets', 'R7': 'documents_changed'}[row['rule']]].append(row)
-            elif row['outcome'] not in ('written', 'already_written'):
-                section['unfiled_items'].append(row)
         for row in section['asks_raised']:
             if row.get('open_session') and row['outcome'] in ('written', 'already_written'):
                 history[row['identity']['session_id']] = row['activity_at']
-    if history:
+    if history != recorded_history:
+        save()
         save_ask_history(history_config, history)
     for candidate in discovery['candidates']:
         if candidate.get('planned_source') and not candidate['abandoned']:
@@ -1927,9 +1958,6 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
         if check['outcome'] == 'failed' and check not in report['errors']:
             report['errors'].append(dict(check, reason='open-session check failed; no session counts as abandoned'))
     ask = report['ask_binding']
-
-    def save():
-        save_act(path, report)
 
     def send_ask(row):
         previous = next((old for old in report['work'] if old['operation'] == 'ask'
@@ -2028,7 +2056,6 @@ def finish_act(report, discovery, ask, path, save, send_ask):
                     failure['directory'] = directory
                     section['asks_raised'].append(failure)
                     send_ask(failure)
-                    save()
                 continue
             row = proposed
             try:
@@ -2060,7 +2087,8 @@ def finish_act(report, discovery, ask, path, save, send_ask):
                 save()
             except (ValueError, OSError) as exc:
                 row.update(outcome='kept', reason=str(exc))
-                if row in section['worktrees_removed']:
+                attempted = row in section['worktrees_removed']
+                if attempted:
                     section['worktrees_removed'].remove(row)
                 section['worktrees_kept'].append(row)
                 temporary = {'asks_raised': []}
@@ -2070,7 +2098,8 @@ def finish_act(report, discovery, ask, path, save, send_ask):
                 failure['directory'] = directory
                 section['asks_raised'].append(failure)
                 send_ask(failure)
-                save()
+                if attempted:
+                    save()
     if any(row['outcome'] == 'intent' for row in report['work']):
         save()
         return
@@ -2126,14 +2155,15 @@ def finish_act(report, discovery, ask, path, save, send_ask):
                     check_handoff_source(candidate)
                     original.rename(target)
                     row.update(outcome='archived', reason='every item filed or dropped')
+                    save()
                 except (ValueError, OSError) as exc:
                     row.update(outcome='kept', error=str(exc))
+                    section['handoffs_kept'].append(row)
                     if row in section['handoffs_archived']:
                         section['handoffs_archived'].remove(row)
-                    section['handoffs_kept'].append(row)
+                        save()
             else:
                 section['handoffs_kept'].append(row)
-            save()
     report['phase'] = 'completed'
     save()
 
@@ -2256,7 +2286,12 @@ def render_report(report, journal=None, revision=None):
     return '\n'.join(lines) + '\n'
 
 
+def file_signature(status):
+    return status.st_ino, status.st_size, status.st_mtime_ns
+
+
 def atomic_write(path, text):
+    """Replace ``path`` with ``text``; return the written file's signature."""
     if path.is_symlink():
         raise ValueError(str(path) + ' is a symbolic link')
     temporary = path.with_name(path.name + '.' + uuid.uuid4().hex + '.tmp')
@@ -2265,15 +2300,21 @@ def atomic_write(path, text):
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
+            signature = file_signature(os.fstat(handle.fileno()))
         if path.is_symlink():
             raise ValueError(str(path) + ' is a symbolic link')
         temporary.replace(path)
+        return signature
     finally:
         temporary.unlink(missing_ok=True)
 
 
 def journal_path(path):
     return path.with_suffix('.journal.json')
+
+
+# Journal path -> (revision, file signature) as this process last read or wrote it.
+known_journals = {}
 
 
 def read_journal(path):
@@ -2286,7 +2327,9 @@ def read_journal(path):
                 if any(line.rstrip() == '```json' for line in handle):
                     raise ValueError(OLD_FORMAT)
         raise ValueError('sweep journal is missing: ' + str(path))
-    envelope = json.loads(path.read_text())
+    with path.open() as handle:
+        signature = file_signature(os.fstat(handle.fileno()))
+        envelope = json.loads(handle.read())
     if not isinstance(envelope, dict) or envelope.get('format') != JOURNAL_FORMAT:
         raise ValueError('unsupported sweep journal format: ' + str(path))
     report = envelope.get('payload')
@@ -2327,6 +2370,7 @@ def read_journal(path):
         for key in ('items', 'archive_restorations'):
             if not isinstance(report.get(key), list) or not all(isinstance(row, dict) for row in report[key]):
                 raise ValueError('invalid undo journal state')
+    known_journals[str(path)] = envelope['revision'], signature
     return envelope
 
 
@@ -2354,14 +2398,23 @@ def save_operation(path, report):
         for target in (path, journal):
             if target.is_symlink():
                 raise ValueError(str(target) + ' is a symbolic link')
-        revision = read_journal(journal)['revision'] + 1 if journal.exists() else 1
+        key, revision = str(journal), 1
+        if key not in known_journals and journal.exists():
+            read_journal(journal)
+        if key in known_journals:
+            previous, signature = known_journals[key]
+            if file_signature(journal.stat()) != signature:
+                raise ValueError('journal was changed or replaced by another process')
+            revision = previous + 1
         if pending_path().exists() or pending_path().is_symlink():
             reservation = read_reservation()
             if reservation != dict(run_id=report['run_id'], mode=report['mode'], journal=str(journal)):
                 raise ValueError('journal does not own the store reservation')
-        atomic_write(journal, json.dumps(dict(format=JOURNAL_FORMAT, report=str(path),
-                                             revision=revision, payload=report), indent=2, ensure_ascii=False) + '\n')
+        signature = atomic_write(journal, json.dumps(dict(format=JOURNAL_FORMAT, report=str(path),
+                                                          revision=revision, payload=report),
+                                                     separators=(',', ':'), ensure_ascii=False) + '\n')
         committed = True
+        known_journals[key] = revision, signature
         reserve(journal, report)
         publish_report(path, report, revision)
     except (OSError, ValueError, TypeError, KeyError) as exc:
@@ -2450,7 +2503,6 @@ def complete_undo(config, run_id, results_path):
             continue
         result = results.get(row['write_id'], dict(status='failed', error='missing reversal result'))
         row.update(outcome=result['status'], reason=result.get('reason') or result.get('error') or result['status'])
-        save_operation(path, report)
     store = Path(handoff.state_dir()).resolve()
     archive = store / 'archive'
     for row in report['items']:
@@ -2492,7 +2544,8 @@ def complete_undo(config, run_id, results_path):
         except (OSError, ValueError) as exc:
             row.update(outcome='failed', reason=str(exc))
         save_operation(path, report)
-    forget_restored(dict(config, report_location=str(path.parent)), report)
+    forget_restored(dict(config, report_location=str(path.parent)), report,
+                    lambda: save_operation(path, report))
     report['phase'] = 'completed'
     save_operation(path, report)
     pending_path().unlink()

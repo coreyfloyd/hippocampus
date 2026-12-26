@@ -12,3 +12,12 @@ The sweep command tests copy this captured structure into isolated stores and
 vary individual contract fields, including deriving schema-version-1 and
 untyped legacy cases. Dates, paths, and sessions in those variations are test
 controls, not claims about the captured session.
+
+# Sweep journals written by 0.22.0
+
+`sweep-journals-0.22.0.json` holds the handoffs and act journals one planned and
+one completed run of the `v0.22.0` sweep engine wrote, recorded on 2026-12-26
+from handoffs derived from the fixture above, in isolated stores. The sandbox
+root is written `{SANDBOX}` and the host `fixture-host`. The test writes each
+handoff again and takes its file snapshot afresh, since file identity cannot be
+recorded.

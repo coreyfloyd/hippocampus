@@ -1227,7 +1227,8 @@ receipts, errors, retained-source reasons and their committed journal revision;
 they omit unoffered rows, empty sections and embedded machine data. Watch-only
 and retention have reports only, with no journal or recovery reader.
 
-Every save commits the journal atomically before publishing the report. After
+Every save commits the journal atomically before publishing the report, and
+refuses a journal another process changed or replaced since this one read it. After
 commit, a report failure exits nonzero before another effect, names the journal
 and retains or publishes the reservation. Retry the same command to publish the
 committed report and resume; even completed state retains its reservation until
@@ -1363,8 +1364,9 @@ receipt fields unchanged in results, reports, and undo requests. Ask and persist
 receipts remain nonempty strings.
 
 A missing result is `uncertain`. Missing or malformed acknowledgements and
-lost replies must never be reported as failed. The engine flushes each result
-into the sweep journal before post-filing work. Failed and uncertain items keep their
+lost replies must never be reported as failed. `complete` commits the sweep journal
+before and after each effect outside it and once as the call ends, so after an
+interrupted call submit the same results file again. Failed and uncertain items keep their
 handoffs. Results cannot overwrite already recorded outcomes. A later run
 resolves uncertain writes through identity lookup. `already_written` does not
 count as new this run and does not belong to this run's undo journal.
@@ -1511,7 +1513,7 @@ detected**. Bindings need not check and reverse atomically.
 Reversal results are an array of `write_id`, `status` (`reversed`, `conflict`
 or `failed`), and a reason/error when needed. Missing results are failed.
 Undo also reserves the store between plan and completion; repeating a pending
-undo returns that same work list. Completion flushes results and exclusively
+undo returns that same work list. Completion records results and exclusively
 restores archive snapshots, never
 overwriting a newer handoff or a changed archive. The undo report is
 `<run-id>.undo.md` and its sweep journal is `<run-id>.undo.journal.json`; rerunning undo retries only failed items. Reversals use

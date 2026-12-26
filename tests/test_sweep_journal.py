@@ -52,7 +52,6 @@ def test_report_size_ignores_unoffered_text_and_rows(sandbox, monkeypatch, mode)
                      identity={'text': 'UNJUDGED' * length}) for _ in range(count)]
         target = next(iter(variant['directories'].values()))
         target['filing_outcomes'].extend(rows)
-        target['unfiled_items'].extend(rows)
         rendered = engine.render_report(variant)
         assert rendered == baseline
         assert 'UNJUDGED' not in rendered
