@@ -397,7 +397,9 @@ Return only the specified JSON response fields. Use the record's actual state
 and progress; an empty successful read and an unavailable read differ. Return
 `{"kind": "error", "reason": "<actual reason>"}` for access or tool failures.
 Require read-only operations: never create, update, transfer, or close work.
-Writing belongs to the per-kind record writes. Use the actual discovered skill
+The one exception is `commitments`, which may file asks and report them in
+`settlements` (interface section 9) if the user wants that.
+Writing otherwise belongs to the per-kind record writes. Use the actual discovered skill
 invocation in `record_read.command`, with the same behavior in both tools.
 
 ## Prove the read before binding it

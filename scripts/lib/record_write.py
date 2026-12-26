@@ -232,12 +232,16 @@ def lookup_request(kind: str, key: Mapping[str, str], item: Mapping[str, Any],
 
 
 def execute(binding: Mapping[str, Any], kind: str, item: Mapping[str, Any], row: Mapping[str, Any],
-            *, context: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """A failed lookup blocks writes. Missing write acknowledgement is uncertain."""
+            *, context: Mapping[str, Any] | None = None,
+            key: Mapping[str, str] | None = None) -> dict[str, Any]:
+    """A failed lookup blocks writes. Missing write acknowledgement is uncertain.
+
+    ``key`` replaces the item's own identity, for a second write about the same item.
+    """
     output = copy.deepcopy(dict(row))
     phase = 'lookup'
     try:
-        key = identity(item)
+        key = dict(key) if key else identity(item)
         check_request(kind, item, row)
         request = lookup_request(kind, key, item, row)
         if context is not None:

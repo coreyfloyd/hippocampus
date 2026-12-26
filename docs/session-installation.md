@@ -458,7 +458,8 @@ their line numbers and instructions to delete those blocks manually. Setup does
 not convert or remove them automatically.
 
 Setup also asks which tool you track work in. The agent writes your own
-read-only record-read skill outside the installed package, using tools you
+record-read skill outside the installed package (read-only, except that its
+`commitments` read may file asks if you want that), using tools you
 already have. It runs that skill with a real request and shows the package
 validator's verdict before binding it, then checks the written profile with
 the profile composer. No particular work-tracking tool is required or supplied.

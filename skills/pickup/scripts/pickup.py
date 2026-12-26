@@ -308,6 +308,9 @@ def handoff_briefing(path, no_commitments=False):
         ] * bool(resume.get("session_summary")) + [
             {"line": ("Commitments from handoff: " if isinstance(loop, dict) and loop.get("type") == "commitment" else "") + json.dumps(loop, ensure_ascii=False), "provenance": "inferred: handoff open loop"}
             for loop in loops
+        ] + [
+            {"line": "Ask from handoff: " + json.dumps(link, ensure_ascii=False), "provenance": "inferred: handoff resume block"}
+            for link in (resume.get("ask_links") if isinstance(resume.get("ask_links"), list) else [])
         ],
     }
 

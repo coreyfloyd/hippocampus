@@ -292,7 +292,7 @@ def run(module, supplied, args):
                 except (OSError, ValueError, TypeError, KeyError) as error:
                     row.update(status='failed', error=str(error))
         try:
-            filed = checklist.file_items(plan, data, rows, ask,
+            filed = checklist.file_items(plan, data, rows, ask, required_owner=True,
                                          unattended=checklist.session_unattended(args.session_id))
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
             deliveries = []
@@ -343,6 +343,7 @@ def run(module, supplied, args):
     if unsuccessful:
         lines = [f"- {row['item'].get('context')}: {row.get('status')}"
                  + (f" (ask: {row['ask_status']})" if row.get('ask_status') else '')
+                 + (f" (missing {row['missing_binding']} binding)" if row.get('missing_binding') else '')
                  for row in unsuccessful]
         report['errors'].append('\n'.join([f'unsuccessful filing rows: {len(unsuccessful)}', *lines]))
     report['publication_status'] = ('pending' if reporting is not None else

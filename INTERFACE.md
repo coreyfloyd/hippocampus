@@ -218,6 +218,7 @@ directory it installs it into, never by importing it: every entry point is a com
 | Handoffs | `~/.local/state/hippocampus/handoffs/` | `HANDOFF_STATE_DIR`, else `handoff_dir` in the configuration |
 | Ledger (one file per session) | the parent of the handoff directory | `HANDOFF_LEDGER_DIR` |
 | Settled-identity store (`settled-identities.jsonl`, one per machine) | beside the ledgers | `HANDOFF_LEDGER_DIR` |
+| Owed-ask list (`owed-asks.jsonl`, one per machine; [owed work](#owed-work-asks)) | beside the ledgers | `HANDOFF_LEDGER_DIR` |
 | Keep-warm state | `timed-checkpoints/` beside the handoff directory | `HANDOFF_TIMER_DIR` |
 | Pre-compaction backups | `~/.local/state/hippocampus/compact-state/` | `HANDOFF_COMPACT_STATE_DIR` |
 | Checklist state (the unattended-wrap marker) | `~/.local/state/hippocampus/checklist/` | `CHECKLIST_STATE_DIR`, else `checklist_state_dir` in the configuration |
@@ -612,10 +613,14 @@ including the wrap-only read of exactly these tickets, is defined in
 [record](skills/record/SKILL.md#ticket-reads-and-close-outcomes).
 Checklist report emits `outcome_line` first, built only from these stored facts.
 
+`resume.ask_links[]` holds one `{"ask": <ask receipt destination>, "ticket": <ticket>}`
+for each ask filed for [owed work](#owed-work-asks). The filing pass records each link in
+the session ledger, and every later checkpoint of that session restores it.
+
 `resume.resumed_chain[]` retains each selected `handoff` path, its producing
 `session_id`, and timezone-qualified `resumed_at`, plus `written_at` and `skeleton`.
-Pickup copies history entries, close outcomes, touched tickets, and these records
-into the successor ledger immediately. Checkpoint restores them from that ledger
+Pickup copies history entries, close outcomes, touched tickets, ask links, and these
+records into the successor ledger immediately. Checkpoint restores them from that ledger
 through compaction; `wrap-check` names every missing history entry or close outcome
 in the final handoff. Only pickup, native same-session resume, and compaction
 continue the chain. A brief or pasted prompt alone starts a new chain.
@@ -684,7 +689,11 @@ Codex store returns `session_store_unavailable` before archiving.
 
 Other settings: `PICKUP_TRUNK` selects the comparison branch and
 `PICKUP_PRUNE_DAYS` sets the archive age threshold. A selected handoff preserves
-record pointers and carried commitments labeled "from handoff". With no user
+record pointers and carried commitments labeled "from handoff", and shows each
+`resume.ask_links` entry as "Ask from handoff". An item with a settlement receipt
+is left out of the briefing, the handoff's open loops, filing rows and the wrap's
+`Unfiled items:` next action, both record-read requests and `inherited_to_file`
+(the next action reads `Session finished.` when no item is left in it). With no user
 binding it states that no record read is bound. With a binding it adds
 `record_read.command` and `record_read.requests` for the agent to run; it never
 executes the skill. Requests use the resumed session identity and full handoff.
@@ -708,8 +717,24 @@ handoff-derived sections. Successful rows also appear in `record_read.results`;
 failed requests have no results entry and say `record read unavailable: <reason>`.
 Only a validated empty response renders as none. Commitments from the binding
 are labeled "from record". This helper reads stdin, profiles and response files;
-it performs no record writes and never starts a checklist or writes a ledger
-marker. It also accepts `--no-commitments` when preparing a report directly.
+it performs no record writes and never starts a checklist. It also accepts
+`--no-commitments` when preparing a report directly.
+
+A validated `commitments` response may carry [`settlements`](#commitments). For each
+row whose identity matches an item of the handoff that was read, spilled items
+included, the helper writes a settlement receipt under the current session id, marks
+the item settled in that session's ledger and leaves it out of the report. A `filed`
+or `done` receipt keeps `destination`; a `dropped` receipt keeps the reason in
+`reason`. A row that matches nothing is reported and changes nothing. A failed or
+invalid response, or no current session id, settles nothing. An untyped loop settles
+only as `dropped`.
+
+One row does not settle: a `filed` row for an [owed item](#owed-work-asks) whose ask
+has no receipt, when its `destination` is a ticket reference the owed-ask list holds
+for the item (the item's own ticket, the filing row's destination or the write's
+receipt destination, matched exactly). The item stays carried, the row is reported,
+and the next filing attempt files the ask. A `filed` row with any other destination,
+taken as naming an ask, or a `done` row, settles it.
 
 ## 5. Hooks
 
@@ -918,7 +943,7 @@ The binding and validator contract below is identical for Claude Code and Codex.
 
 **Binding commands.** The package itself runs these commands, each without a shell:
 per-kind record writes, the ask binding (durable checkpoint and catch-up deliver
-requested asks), the ticket read, `--scheduled-report`, `--adapter`, sweep
+requested asks, and the filing pass and catch-up file [owed work](#owed-work-asks)), the ticket read, `--scheduled-report`, `--adapter`, sweep
 `open_session_checks`, absorb's `close_source`, and the knowledge profile's
 `lesson-pull-request-command`.
 A string is split with shell quoting. Then, in each argument, only a leading
@@ -1005,6 +1030,50 @@ complete, otherwise the retained items are named there; `record` keeps the
 caller's `resume.next_action`. The wrap check fails on bound carried items
 and, with nothing carried, on any other `resume.next_action` than `Session finished.`
 whatever the report's `operation`, but warns and passes for unbound destinations. Checkpoint behavior is unchanged.
+
+#### Owed-work asks
+
+The user profile's optional `owed_asks` (`true` or `false`, default `false`) makes
+each owed item also an ask. Repository profiles cannot set it. With it off, filing is
+unchanged and no row needs `owed`. With it on, the `record` step in `plan` has
+`owed_asks: true`, and:
+
+- A row under R2 or R5 that would be written (status `pending` or `filed`) must say
+  `owed: true` or `owed: false`. Without a boolean the row fails, naming the field,
+  and its item stays carried. `owed: false` (a progress note, or finished work)
+  files no ask.
+- After the record write of an owed item returns its receipt, the pass files an ask
+  through the ask binding, run as a binding command with the record-write protocol
+  (`kind: "asks"`: `lookup`, then `write` only when not found). The ask holds the
+  item as filed, so its `session_id`, `produced_at` and full `context`, `text` equal
+  to that context, `owed: true`, the linked `ticket`, and `choices` (the item's,
+  else `done` and `drop`). `owed_by`, when the item names who owes it, goes with it.
+  The ticket is the commented one for R2 and the new one for R5. Owner rules are
+  those of the ask binding; a durable checkpoint and catch-up also require an agent
+  owner (the item's or the binding's `owner_agent`, or `routed_owner`), as for their
+  other asks, and keep the item carried without one.
+- The `identity` of this ask's lookup and write has `text` set to `Owed work: ` plus
+  the item's context, so a receipt for another ask about the item, such as a
+  writer's scope ask, never counts as this one.
+- The item is settled only with both receipts. The row then has `ask_status: "filed"`
+  and `ask_receipt`, the item leaves `resume.open_loops`, and `resume.ask_links`
+  links the ask. A failed or uncertain ask keeps the item carried and fails wrap; the
+  next attempt finds the record receipt and files only the ask.
+- Once the record write of an owed item is confirmed or may have happened (an
+  `uncertain` write), the machine's owed-ask list names the item and the ticket
+  references known for it. Until its ask receipt exists, and while the setting is on,
+  an R1 or R6 row for it fails: a record that is or may be there is no reason to drop
+  it. Judge it R2 or R5 again with `owed` (`false` when the work is no longer owed).
+  The list names an item by its `session_id`, `produced_at` and `context`; one
+  without its own session and time, only by its `context`, and such an item stays
+  refused after its ask, since another may share the text.
+- A row keeps the linked ticket in `ask_ticket`, so a retry that resubmits the
+  returned row links the same ticket.
+- With no ask binding the record write still runs, the row is `unbound` with
+  `missing_binding: "ask"`, and the item stays carried with a warning.
+
+The wrap (`file`), the `record` step, the durable checkpoint, catch-up and the sweep
+apply the same rule. The sweep's agent files the ask (§12).
 
 **Unattended mode** is optional and absent by default. A user who launches sessions and
 leaves them to execute approved work describes that mode in the `unattended` section:
@@ -1114,8 +1183,12 @@ model or tool name establishes interactive authority.
 A record read is defined in [the glossary](docs/glossary.md#language). The agent
 runs the skill named by the user profile's `record_read.command`, gives it one
 request below, then validates its JSON response before rendering it. The pickup
-script does not execute this binding; the agent owns this read. The skill is read-only;
-writes run through per-kind record writes in the package record step. The package supplies no record service.
+script does not execute this binding; the agent owns this read. The `ticket_status`,
+`open_ticket_search` and [`waiting_status`](#waiting-source-reads) reads are read-only.
+A `commitments` read may file asks, and says what it filed or found finished in
+`settlements`; a caller that must not write skips it with `--no-commitments`. Record
+changes otherwise run through per-kind record writes in the package record step. The
+package supplies no record service.
 
 Requests and responses have fixed fields. No additional, free-form, or
 tracker-specific fields are permitted. Skill authors put additional context in
@@ -1193,6 +1266,23 @@ Each row has exactly these four fields, all non-empty strings. References cannot
 repeat within a response. The state is text from the record, with no
 service-specific enumeration. The handoff is input context, not a response field.
 
+A `commitments` response may also carry `settlements`, an array naming items of the
+handoff that the read filed or found finished:
+
+```json
+{"kind": "commitments", "rows": [], "settlements": [
+  {"identity": {"session_id": "resumed-session-id", "produced_at": "2026-11-03T12:00:00Z",
+                "type": "progress", "text": "the item's context"},
+   "disposition": "filed", "destination": "ask:17"}
+]}
+```
+
+Each row has exactly `identity` (with exactly `session_id`, `produced_at`, `type` and
+`text`, the item's `context`), `disposition` (`filed`, `dropped` or `done`) and
+`destination` (the ask or ticket reference; for `dropped`, the reason), every string
+non-empty. Identities cannot repeat. A response without the array stays valid, and no
+other response kind takes it. Pickup applies it (§4).
+
 ### Empty results, errors, and validation
 
 Successful responses with no work use `{"kind": "ticket_status", "rows": []}`,
@@ -1230,6 +1320,15 @@ when `run` receives `--decisions`. Without decisions it writes a watch-only
 inventory, even with act configured. The agent performs every profile binding
 call, following its `command` and `instructions` as during a checklist wrap.
 The agent executes record writes as described in `skills/record/SKILL.md`; the package never executes record-read or persist bindings.
+With `owed_asks` on, an R2 or R5 decision says `owed`; one that does not is `failed`,
+naming the field. When `complete` confirms the comment or new ticket of an owed item,
+it returns `phase: "planned"` with an `ask` intent carrying the [owed-work ask](#owed-work-asks).
+Look that ask up and write it under the intent's `identity`, whose `text` starts `Owed work: `.
+With `ask.routed_owner`, every ask result's `receipt` is an object naming `owner_agent`.
+The agent files it as any ask and completes the same run again. Only a confirmed ask
+leaves the item `written` or `already_written` with `ask_status: "filed"`; otherwise
+the handoff is kept, and a later run finds the record write and files only the ask.
+With no ask binding the row is `unbound` with `missing_binding: "ask"`.
 Durable checkpoint and catch-up execute the ask binding themselves for an ask whose
 delivery is requested, as a binding command (§6 Binding commands). Skill
 commands need no executable adapter or JSON stdin/stdout protocol.

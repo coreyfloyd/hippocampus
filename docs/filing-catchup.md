@@ -95,7 +95,12 @@ receipt still governs completion. Native ask delivery is not a capture receipt.
 ```
 
 Supply the shared filing rules' judgment and read evidence; a missing judgment
-remains unfiled. New tickets require `priority` and `priority_reason`. A
+remains unfiled. New tickets require `priority` and `priority_reason`. With the user
+profile's `owed_asks: true`, every `R2` and `R5` decision also says `"owed": true` or
+`"owed": false` (whether someone still has to do the work), or the item stays
+unfiled; see [owed-work asks](../INTERFACE.md#owed-work-asks), including the owner
+they require here and why an owed item still missing its ask is not dropped under
+`R1` or `R6`. A
 commitment files only as a ticket comment (`R2`) through `tickets` on its
 `anchor.ticket`, which must be a non-empty string. Without one, catch-up never
 files it under any rule or binding (ask, documents, projects, scheduled jobs or a

@@ -1561,7 +1561,7 @@ def reserved_operation(run_id, mode):
     return Path(envelope['report']), report
 
 
-def load_results(path, work, statuses):
+def load_results(path, work, statuses, ask_binding=None):
     rows = json.loads(path.read_text())
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         raise ValueError('results must be an array of objects')
@@ -1591,8 +1591,9 @@ def load_results(path, work, statuses):
                 receipt = checklist.record_write.receipt(row, original['identity'])
                 if row.get('destination') != receipt['destination']:
                     raise ValueError('confirmed write destination must match its receipt')
-            elif original.get('operation') == 'ask' and original.get('ask', {}).get('owner_agent'):
-                checklist.require_ask_receipt(None, row.get('receipt'), original['ask'])
+            elif original.get('operation') == 'ask' and (original.get('ask', {}).get('owner_agent')
+                                                         or (ask_binding or {}).get('routed_owner')):
+                checklist.require_ask_receipt(ask_binding, row.get('receipt'), original['ask'])
                 if not isinstance(row.get('destination'), str) or not row['destination'].strip():
                     raise ValueError('confirmed asks require destination')
             elif not all(isinstance(row.get(k), str) and row[k].strip()
@@ -1732,6 +1733,47 @@ def raise_item_ask(report, row, item, settles, reason):
         section['filing_outcomes'] = [followup if old is row else old for old in section['filing_outcomes']]
     section['asks_raised'].append(followup)
     journal_ask(report, followup)
+
+
+def raise_owed_ask(report, row, target):
+    """Owed work's record write is confirmed; the item stays unfiled until its ask is too."""
+    identity = row['identity']
+    row['record_outcome'] = row['outcome']
+    item = dict(row['item'], session_id=identity['session_id'], produced_at=identity['produced_at'])
+    if not report['ask_bound']:
+        row.update(outcome='unbound', missing_binding='ask', error='missing ask binding',
+                   reason='Record written; missing ask binding; the item stays carried')
+        return
+    try:
+        ticket = checklist.owed_ticket(row['rule'], row['binding'], item, row['destination'], target)
+        ask = checklist.owed_ask_payload(item, {'working_directory': row['directory']}, report['ask_binding'],
+                                         ticket)
+    except ValueError as error:
+        row.update(outcome='failed', error='ask: ' + str(error))
+        return
+    asked_as = checklist.owed_ask_identity(identity)
+    followup = dict(rule=row['rule'], binding='ask', destination='ask', outcome='dry run',
+                    reason='Owed work: file its ask', source_handoff=row['source_handoff'],
+                    identity=asked_as, directory=row['directory'], item=row['item'],
+                    ask=dict(ask, identity=asked_as), owed_for=row['write_id'])
+    row['outcome'] = 'ask pending'
+    report['directories'][row['directory']]['asks_raised'].append(followup)
+    add_intent(report, followup, row['directory'], 'ask')
+
+
+def settle_owed_ask(report, followup):
+    """Only a confirmed ask settles the owed item whose record write it follows."""
+    row = next(row for row in report['work'] if row['write_id'] == followup['owed_for'])
+    if followup['outcome'] in ('written', 'already_written'):
+        try:
+            checklist.require_ask_receipt(report['ask_binding'], followup.get('receipt'), followup['ask'])
+        except ValueError as error:
+            followup.update(outcome='failed', error=str(error))
+        else:
+            checklist.note_owed_ask_filed(row['item'])
+            row.update(outcome=row['record_outcome'], ask_status='filed', ask_receipt=followup['receipt'])
+            return
+    row.update(outcome=followup['outcome'], error='ask: ' + (followup.get('error') or followup['outcome']))
 
 
 def landed(row, error):
@@ -1966,7 +2008,8 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
                 or row.get('handoff_session') in live or row.get('ledger_session') in live)
 
     results = load_results(results_path, report['work'],
-                           ('written', 'already_written', 'failed', 'uncertain', 'carried', 'nothing', 'not configured', 'declined', 'assessed'))
+                           ('written', 'already_written', 'failed', 'uncertain', 'carried', 'nothing', 'not configured', 'declined', 'assessed'),
+                           report['ask_binding'])
 
     def save():
         save_act(path, report)
@@ -1977,8 +2020,12 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
         if row['outcome'] != 'intent':
             continue
         result = results.get(row['write_id'], dict(status='uncertain', error='missing result'))
+        target = row.get('destination')
         applies = result['status'] == 'assessed' and not protected(row)
-        effect = applies or bool(row.get('settles')) and result['status'] in ('written', 'already_written')
+        confirmed = result['status'] in ('written', 'already_written')
+        owes_ask = bool(row.get('files_ask')) and row['operation'] != 'ask' and (
+            confirmed or result['status'] == 'uncertain')
+        effect = applies or owes_ask or confirmed and bool(row.get('settles') or row.get('owed_for'))
         if applies:
             mark_applying(row)
         if effect:
@@ -2000,6 +2047,13 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
             else:
                 apply_assessed(report, row, result, knowledge_profile)
         row.pop('applying', None)
+        if owes_ask:
+            # The item as carried, which is what a later R1 or R6 judgment is checked with.
+            checklist.note_owed_ask_due(row['item'], target, row.get('destination'))
+            if row['outcome'] != 'uncertain':
+                raise_owed_ask(report, row, target)
+        if row.get('owed_for'):
+            settle_owed_ask(report, row)
         if row['operation'] == 'ask':
             settle_shared_asks(report, row)
         if row.get('settles') and row['outcome'] in ('written', 'already_written'):
@@ -2014,7 +2068,9 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
                 add_intent(report, followup, row['directory'], 'ask')
         if effect:
             save()
-    if report.get('auto_apply') and advance_lessons(report, protected, save):
+    advancing = report.get('auto_apply') and advance_lessons(report, protected, save)
+    # An owed item's ask is new work for the driving agent, like a lesson's delivery.
+    if advancing or any(row['outcome'] == 'intent' for row in report['work']):
         save()
         return path, report
     history_config = dict(config, report_location=str(path.parent))
@@ -2035,7 +2091,9 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
                 section[key].append(row)
             if row['outcome'] == 'dropped':
                 section['items_dropped'].append(row)
-            elif row['outcome'] == 'written' and row['rule'] in ('R2', 'R5', 'R7'):
+                continue
+            # A ticket or comment written before its owed ask failed is still reported.
+            if row.get('record_outcome', row['outcome']) == 'written' and row['rule'] in ('R2', 'R5', 'R7'):
                 section[{'R2': 'comments_added', 'R5': 'new_tickets', 'R7': 'documents_changed'}[row['rule']]].append(row)
         for row in section['asks_raised']:
             if row.get('open_session') and row['outcome'] in ('written', 'already_written'):

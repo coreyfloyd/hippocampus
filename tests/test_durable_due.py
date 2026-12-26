@@ -153,6 +153,18 @@ LOADERS = [
 ]
 # A skill loaded without arguments gets the same notices with no Arguments: tail.
 LOADERS += [loader.removesuffix(' Arguments: durable') for loader in LOADERS[1:]]
+CLAUDE_LOADERS = LOADERS + [
+    '(Re-invocation of /hippocampus:checkpoint — the skill instructions were previously loaded; '
+    'the arguments or dynamic output below are new.)',
+    'A previously unseen skill-load notice.',
+]
+
+
+def skill_load(harness, text, when):
+    row = prompt(harness, text, when)
+    if harness == 'claude':
+        row.update(isMeta=True, sourceToolUseID='load')
+    return row
 
 
 def tool_result(harness, when):
@@ -163,14 +175,16 @@ def tool_result(harness, when):
         {'type': 'tool_result', 'tool_use_id': 'load', 'content': 'loaded'}]}}
 
 
-@pytest.mark.parametrize('loader', LOADERS)
+@pytest.mark.parametrize('loader', CLAUDE_LOADERS)
 @pytest.mark.parametrize('elapsed_hours', [1, 6])
 def test_skill_load_does_not_rearm_a_pass(session, loader, elapsed_hours):
     harness, write, due, *_ = session
+    if harness == 'codex' and loader not in LOADERS:
+        pytest.skip('Claude-specific notices')
     real = [prompt(harness, 'Fix the parser', ago(hours=10)), reply(harness, ago(hours=9))]
     sent = ago(hours=elapsed_hours, minutes=5)
     write(*real, *leading(harness, sent), prompt(harness, PASS, sent),
-          prompt(harness, loader, ago(hours=elapsed_hours, minutes=4)),
+          skill_load(harness, loader, ago(hours=elapsed_hours, minutes=4)),
           tool_result(harness, ago(hours=elapsed_hours, minutes=3)),
           reply(harness, ago(hours=elapsed_hours)))
     for _ in range(2):
@@ -184,21 +198,23 @@ def test_relayed_pass_with_multiple_skill_loads_has_no_activity(session):
     harness, write, due, *_ = session
     sent = ago(hours=6)
     write(*leading(harness, sent), prompt(harness, f'<hc from="t1 scheduler">{PASS}</hc>', sent),
-          *(prompt(harness, loader, ago(hours=5, minutes=55)) for loader in LOADERS),
+          *(skill_load(harness, loader, ago(hours=5, minutes=55)) for loader in LOADERS),
           tool_result(harness, ago(hours=5, minutes=50)), reply(harness, ago(hours=5)))
     code, answer = due('--idle-minutes', '17', '--active-hours', '3', last_pass=sent)
     assert code == 0
     assert answer['last_activity_at'] is None and answer['due'] is None
 
 
-@pytest.mark.parametrize('loader', LOADERS)
+@pytest.mark.parametrize('loader', CLAUDE_LOADERS)
 def test_several_passes_in_a_row_stay_quiet(session, loader):
     harness, write, due, *_ = session
+    if harness == 'codex' and loader not in LOADERS:
+        pytest.skip('Claude-specific notices')
     real = [prompt(harness, 'Fix the parser', ago(hours=10)), reply(harness, ago(hours=9))]
     rows = list(real)
     for hours in (3, 2, 1):
         sent = ago(hours=hours)
-        rows += [*leading(harness, sent), prompt(harness, PASS, sent), prompt(harness, loader, sent),
+        rows += [*leading(harness, sent), prompt(harness, PASS, sent), skill_load(harness, loader, sent),
                  tool_result(harness, sent), reply(harness, sent)]
         write(*rows)
         code, answer = due('--idle-minutes', '17', '--active-hours', '3', last_pass=sent)
@@ -215,7 +231,7 @@ def test_several_passes_in_a_row_stay_quiet(session, loader):
 def test_real_work_and_manual_checkpoint_commands_restore_activity(session, text, after_pass):
     harness, write, due, *_ = session
     before = [prompt(harness, PASS, ago(hours=6)),
-              prompt(harness, LOADERS[0], ago(hours=5, minutes=59)),
+              skill_load(harness, LOADERS[0], ago(hours=5, minutes=59)),
               reply(harness, ago(hours=5, minutes=58))] if after_pass else []
     real = [prompt(harness, text, ago(minutes=2)), reply(harness, ago(minutes=1))]
     write(*before, *real)
@@ -228,10 +244,10 @@ def test_real_work_and_manual_checkpoint_commands_restore_activity(session, text
         assert answer['due'] == expected
 
 
-@pytest.mark.parametrize('loader', LOADERS)
+@pytest.mark.parametrize('loader', CLAUDE_LOADERS)
 def test_loader_text_outside_a_pass_does_not_suppress_work(session, loader):
     harness, write, due, *_ = session
-    real = [prompt(harness, loader, ago(minutes=30)), reply(harness, ago(minutes=25))]
+    real = [skill_load(harness, loader, ago(minutes=30)), reply(harness, ago(minutes=25))]
     write(*real)
     code, answer = due('--idle-minutes', '17', last_pass=ago(hours=1))
     assert code == 0 and answer['due'] == 'idle'
@@ -337,3 +353,12 @@ def test_pre_compaction_during_a_pass_still_writes_the_handoff(session):
     handoff = json.loads(next((tmp_path / 'state/handoffs').glob('*.json')).read_text())
     assert handoff['trigger'] == 'pre-compact'
     assert not list((tmp_path / 'ledger').glob('settled-identities*'))
+
+
+def test_quoted_notice_in_a_pass_is_real_activity(session):
+    harness, write, due, *_ = session
+    if harness == 'codex':
+        pytest.skip('Codex preserves its existing prefix handling')
+    real = prompt(harness, LOADERS[0], ago(minutes=55))
+    write(prompt(harness, PASS, ago(hours=3)), real, reply(harness, ago(minutes=52)))
+    assert due(last_pass=ago(hours=3))[1]['due'] == 'idle'

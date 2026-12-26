@@ -107,6 +107,27 @@ the returned `resume.summary_rewrite_required` keeps that requirement across
 retries. Keep the returned payload and reuse unchanged item identities.
 
 
+## Owed work
+
+When the plan's record step has `owed_asks: true` (the user profile's setting), every
+R2 and R5 row also says `"owed": true` or `"owed": false`. Owed means someone still
+has to do the work; a progress note or finished work is not owed. A row without the
+field fails and its item stays carried. Name who owes it in the item's `owed_by` when
+known.
+
+The module files each owed item's ask itself, after the ticket write, through the ask
+binding run as an executable command. Never deliver these asks yourself. The item
+settles only with both receipts, and the handoff's `resume.ask_links` then links the
+ask. If the ask fails or no ask binding is set, the item stays carried: give it the
+same R2 or R5 row, with `owed: true`, next time, and only the ask is filed. Until its
+ask has a receipt, an R1 or R6 row for an item whose comment or ticket was written, or
+may have been (`uncertain`), is refused: that write is no reason to drop it. See
+[INTERFACE.md](../../INTERFACE.md#owed-work-asks). Claude Code and Codex behave the same.
+
+A `commitments` read may file asks and return `settlements`, which pickup applies,
+so a caller that must not write skips it with `--no-commitments`. `ticket_status`,
+`open_ticket_search` and `waiting_status` stay read-only.
+
 ## Ticket reads and close outcomes
 
 Record every ticket read, changed, or closed as touched as it happens, including

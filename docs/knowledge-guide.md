@@ -436,7 +436,9 @@ Audit the configured wiki with wiki-audit. Do not modify it.
   separate `youtube` Agent Skill can use the third-party [yt-dlp][5] CLI to
   inspect public playlists or retrieve subtitles, then hand selected URLs to
   NotebookLM. Neither that skill nor `yt-dlp` is bundled or required by this
-  package; NotebookLM can index a supplied YouTube URL directly.
+  package. NotebookLM can index a supplied YouTube URL directly when no separate
+  transcript is needed. Otherwise `transcribe` tries captions, a temporary
+  NotebookLM notebook, then on-device transcription, in that order.
 - **Defuddle** is optional and detected at runtime. Relevant skills extract
   supplied pages through its hosted endpoint, which needs no install or API key,
   and fall back to native web tools when it is unavailable or a page is blocked.

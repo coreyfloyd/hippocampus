@@ -5,7 +5,7 @@ description: "Fast inline research on non-development topics—products, places,
 
 # Quick Research
 
-Inline research for non-dev questions: run the knowledge lookup first, then Reddit plus domain-appropriate authoritative sources, and synthesize in the conversation. No notebooks, no files written.
+Inline research for non-dev questions: run the knowledge lookup first, then Reddit plus domain-appropriate authoritative sources, and synthesize in the conversation. No persistent notebooks or files.
 
 ## Search plan
 
@@ -19,6 +19,7 @@ Do not dispatch a reviewer for this inline research path.
 Before external research, run `knowledge-lookup` for the question's named references, or reuse its result when this task already ran it for the same question. A hit is cited local evidence, not current verification; a miss or access error does not stop this skill, which owns the external research that follows. This skill remains an inline response.
 
 If a supplied audio or video source is needed as evidence, invoke `transcribe` to acquire its text first. The transcript is input evidence; the response stays inline.
+The temporary NotebookLM notebook in `transcribe`'s fallback is allowed and is deleted after use.
 
 Web search uses the runtime's built-in `WebSearch` tool; pass `allowed_domains` to restrict a search to specific sites. Page extraction uses Defuddle's hosted endpoint, a runtime-detected optional integration — `curl https://defuddle.md/<url>` returns Markdown with YAML frontmatter and requires no install or API key. When a source is blocked for either, use native web tools and say so in the response; do not silently reduce source coverage.
 
@@ -87,4 +88,4 @@ Deliver inline in the conversation. No files, no persisted workspace.
 
 If sources agree, consolidate rather than repeating the same finding with multiple URLs. If they conflict, surface the conflict explicitly. Skip sections that don't apply.
 
-Persistence is a separate caller decision; this inline workflow writes nothing.
+Persistence is a separate caller decision; this inline workflow retains no files or notebooks.
