@@ -267,7 +267,7 @@ The agent session that planned an act run and performs its bindings. The sweep j
 _Avoid_: owner, runner
 
 **Leftover run**:
-A run that still holds the store reservation although its driver has stopped: an act run whose driver session is not open and, with its journal, has been quiet for more than 6 hours, or a completed run whose reservation was not released. A run that may be live, or whose state is unknown, is not a leftover run.
+A run that still holds the store reservation although its driver has stopped: an act run whose driver session an open-session inspection does not report and, with its journal, has been quiet for more than 6 hours, or a completed run whose reservation was not released. A run that may be live, or whose state is unknown, is not a leftover run.
 _Avoid_: stale run, orphan, stuck run
 
 **Re-offer record**:

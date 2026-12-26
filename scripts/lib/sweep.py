@@ -58,9 +58,10 @@ APPLY_OPERATIONS = {'lessons': 'apply_lesson', 'knowledge': 'apply_knowledge'}
 ITEM_TYPES = {'lessons': 'lesson', 'knowledge': 'knowledge'}
 DELIVERED = ('pushed', checklist.lessons.PULL_REQUEST)
 OPEN_SESSION = 'session is open or active again'
-# A working driver writes its transcript at every step, so this much silence means it stopped.
-# shortcut: fixed, shorter than a nightly cadence; make it a setting if a live driver can stay silent longer.
+# A blocked driver is silent but still open, so this much silence means it stopped only beside an inspection.
+# shortcut: fixed, shorter than a nightly cadence; make it a setting if a working driver outlasts it unseen.
 DRIVER_QUIET_SECONDS = 6 * 3600
+NOT_INSPECTED = 'idle threshold alone; no checks configured'
 LESSON_FIELDS = ('target', 'change', 'added', 'evidence', 'commit', 'checkout', 'branch', 'delivery', 'attempts',
                  'default_branch', 'note', 'lesson_branch', 'local_commit', 'pull_request', 'surfaces')
 
@@ -397,7 +398,7 @@ def store_lock():
 
 def read_open_sessions(path):
     if path is None:
-        return {'session_ids': [], 'method': 'idle threshold alone; no checks configured'}
+        return {'session_ids': [], 'method': NOT_INSPECTED}
     data = json.loads(path.read_text())
     if (not isinstance(data, dict) or not isinstance(data.get('session_ids'), list)
             or not all(isinstance(s, str) and s for s in data['session_ids'])
@@ -425,7 +426,7 @@ def open_session_checks(config, evidence):
         result['results'].append(row)
     result['session_ids'] = sorted(sessions)
     if config['open_session_checks']:
-        result['method'] = 'configured commands' + (' and ' + evidence['method'] if evidence['method'] != 'idle threshold alone; no checks configured' else '')
+        result['method'] = 'configured commands' + (' and ' + evidence['method'] if evidence['method'] != NOT_INSPECTED else '')
     return result
 
 
@@ -1097,6 +1098,8 @@ def driver_state(report, journal, checks, now):
         return 'unknown', 'the journal names no driver session'
     if checks['failed']:
         return 'unknown', 'an open-session check failed'
+    if checks['method'] == NOT_INSPECTED:
+        return 'unknown', 'open sessions were not inspected; inspect again with --open-sessions'
     if driver in checks['session_ids']:
         return 'live', f'driver session {driver} is open'
     try:
@@ -1139,8 +1142,9 @@ def held_reservation(checks, now):
         else:
             recovery = (f'Before judging or running a new sweep, and writing nothing: for each intent in '
                         f'payload.work of {journal}, look up its identity; report written or already_written only with a real receipt, '
-                        f'otherwise failed with the reason. Then run: {step} . Repeat for new intents until '
-                        'phase is completed, then inspect again.')
+                        'failed with the reason where no write occurred and uncertain where one cannot be ruled out. '
+                        f'Inspect the open sessions again, then run: {step} --open-sessions <evidence-file> . '
+                        'Repeat for new intents until phase is completed, then inspect again.')
     return dict(run_id=run_id, mode=mode, phase=report['phase'], age_seconds=int(now - started),
                 pending=pending, journal=str(journal), state=state, reason=reason, recovery=recovery)
 

@@ -469,13 +469,14 @@ durable journal pointer beside the store (`.<store-name>.sweep-pending.json`)
 reserves that entire store. Later runs, undo and retention exit `already running`
 even if report configuration changes. Inspect remains available and names a held
 reservation first: run id, phase, age, pending count, whether it is `leftover`,
-`live` or `unknown`, why, and for a leftover run the recovery step. The skill
-recovers a leftover run before sweeping: it writes nothing, completes the run
-with real receipts where a lookup finds them and `failed` with the reason
-otherwise, and keeps those items for a later sweep. A run that may be live is
-left alone. The rule that tells them apart is in the
+`live` or `unknown`, why, and for a leftover run the recovery step. No planned
+run is `leftover` without an open-session inspection. The skill recovers a
+leftover run before sweeping: it writes nothing, completes the run with fresh
+open-session evidence, real receipts where a lookup finds them, `failed` where no
+write occurred and `uncertain` where one cannot be ruled out, and keeps those
+items for a later sweep. A run that may be live is left alone. The rule that tells them apart is in the
 [plan/results contract](../INTERFACE.md#store-reservation-and-completion-safeguards).
-`run` over a completed run releases the reservation after publishing its report.
+`run` over a completed act run releases the reservation after publishing its report.
 Do not delete intents or the reservation. The reservation is released only after
 finalization and successful report publication. This prevents a second run from filing the same planned item or
 archiving it before the first run's results arrive.

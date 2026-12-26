@@ -56,35 +56,50 @@ When a `reservation` is held, `inspect` puts it first in its output: `run_id`,
 `recovery`. Read it before judging anything; `run` refuses while it is held. This
 applies to Claude Code and Codex alike.
 
-A live run is told from a leftover one by the driver session the journal recorded
-when the run was planned. A planned act run is `leftover` only when that session
-is not reported open and both its transcript and the journal have been quiet for
-more than 6 hours. It is `live` when the session is open or either was written
-since. It is `unknown` when the journal names no session, no transcript is found,
-an open-session check failed, or the reservation or journal cannot be read. A
-completed run whose reservation was not released is `leftover`.
+A live run is told from a leftover one by an open-session inspection and the
+driver session the journal recorded when the run was planned. With no configured
+`open_session_checks`, a driver that finds a reservation, unattended ones too,
+inspects the session surfaces read-only and repeats `inspect` with
+`--open-sessions <evidence-file>`. A planned act run is `leftover` only when the
+inspection does not report that session and both its transcript and the journal
+have been quiet for more than 6 hours. It is `live` when the session is open or
+either was written since. It is `unknown` when open sessions were not inspected,
+a check failed, the journal names no session, no transcript is found, or the
+reservation or journal cannot be read. A completed run whose reservation was not
+released is `leftover`.
 
 `recovery` is null unless `state` is `leftover`. For `live` or `unknown`, leave
 the run and its reservation alone, do not judge or run a sweep, and report the
 `reason`. A run this session planned itself is not another driver: finish it
 under [Perform an act plan](#perform-an-act-plan). Otherwise only the user, after
-confirming the driver has stopped, can direct recovery of it. A user-started undo
-is never finished by a sweep.
+confirming the driver has stopped, can direct recovery of it. A planned
+user-started undo is never finished by a sweep.
 
-For a `leftover` run, recover first and then sweep in the same session:
+For a `leftover` run, recover first and then sweep in the same session. A run in
+`phase: "completed"` has nothing to look up: write `[]` to a results file and run
+the command `recovery` names, `complete` for an act run or `complete-undo` for an
+undo the user's run already finished. Then continue at step 4. Otherwise:
 
 1. Read the entries with outcome `intent` from `payload.work` in the journal.
 2. Perform no write. Look up each intent's identity through its selected record
    write or ask binding. With a real receipt, report `written` when the lookup
-   shows this run id wrote it, else `already_written`. Report every other intent
-   `failed` with the reason: not found, the lookup error, or no lookup for that
-   operation. A `native_step`, `apply_lesson` or `apply_knowledge` intent is
-   always `failed`. Never invent a receipt.
-3. Run `complete` with that run id and those results. Completion can add asks;
-   treat its new intents the same way and call `complete` again until `phase` is
-   `completed`.
-4. Run `inspect` again. The reservation is gone and the failed items are kept;
-   continue with the new sweep.
+   shows this run id wrote it, else `already_written`. Report `failed` with the
+   reason only when no write occurred: the lookup found nothing, or the intent is
+   a `native_step`, which applies nothing. When a write cannot be ruled out (a
+   lookup error, no lookup for the operation, an `apply_lesson` a stopped
+   `complete` may have written), report `uncertain` with that reason. For
+   `apply_knowledge`, look in the knowledge root for files the stopped driver
+   wrote for the item since `payload.started_at`: none, `failed`; a capture
+   complete under knowledge-capture's Auto-apply section, `assessed` with those
+   files, so `complete` checks them and records the receipt; a partial or
+   doubtful one, `uncertain` naming the files. Never invent a receipt.
+3. Inspect the open sessions again and run `complete` with that run id, those
+   results and `--open-sessions <evidence-file>`; never leave it to the stopped
+   driver's saved evidence. Completion can add asks. Nothing has performed an
+   intent your own call added: report it `failed` unless a lookup finds its
+   receipt, and call `complete` again the same way until `phase` is `completed`.
+4. Run `inspect` again. The reservation is gone and the unperformed items are
+   kept; continue with the new sweep.
 
 ## Judge the batch
 
