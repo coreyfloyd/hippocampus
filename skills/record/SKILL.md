@@ -119,8 +119,9 @@ The module files each owed item's ask itself, after the ticket write, through th
 binding run as an executable command. Never deliver these asks yourself. The item
 settles only with both receipts, and the handoff's `resume.ask_links` then links the
 ask. If the ask fails or no ask binding is set, the item stays carried: give it the
-same R2 or R5 row, with `owed: true`, next time, and only the ask is filed. An R1 or
-R6 row for it is refused: its comment or ticket existing is no reason to drop it. See
+same R2 or R5 row, with `owed: true`, next time, and only the ask is filed. Until its
+ask has a receipt, an R1 or R6 row for an item whose comment or ticket was written, or
+may have been (`uncertain`), is refused: that write is no reason to drop it. See
 [INTERFACE.md](../../INTERFACE.md#owed-work-asks). Claude Code and Codex behave the same.
 
 A `commitments` read may file asks and return `settlements`, which pickup applies,

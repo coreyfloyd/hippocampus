@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from test_pickup_filing import configure, env, handoff, identity, pickup, run
+from test_pickup_filing import checkpoint, configure, env, handoff, identity, pickup, run
 from test_record_writes import requests, store
 from test_sweep import sandbox, source, command, read_run  # noqa: F401 (sandbox is a fixture)
 from test_sweep_results import complete
@@ -403,6 +403,24 @@ def test_pickup_settles_filed_and_dropped_rows_and_reports_an_unmatched_one(tmp_
 
 
 @PROVIDERS
+@pytest.mark.parametrize('ask,disposition,destination,settles', [
+    ('failed', 'filed', 'tickets:0', False), ('failed', 'filed', TICKET, False),
+    ('failed', 'filed', 'asks:9', True), ('failed', 'done', 'tickets:0', True),
+    ('ok', 'filed', 'tickets:0', True)])
+def test_pickup_does_not_let_a_ticket_replace_a_missing_ask(tmp_path, tool, ask, disposition, destination, settles):
+    user_profile(tmp_path, ask=ask, record_read={'command': '/read-work'})
+    configure(tmp_path, {'pickup': {'filing': True}})
+    item = owed_item('Finish the report', session='A', anchor={'ticket': TICKET})
+    filing(tmp_path, [item], [comment(owed=True)], tool=tool)
+    assert checkpoint(tmp_path, 'A', [item], tool=tool).returncode == 0
+    done = finish(tmp_path, 'B', pickup(tmp_path, 'B', 'A', tool), {
+        'kind': 'commitments', 'rows': [], 'settlements': [settlement(item, disposition, destination)]}, tool)
+    assert [row['destination'] for row in receipts(tmp_path)] == ([destination] if settles else [])
+    assert [loop['context'] for loop in done['resume']['open_loops']] == ([] if settles else [item['context']])
+    assert any('still has no ask' in row['line'] for row in done['briefing']) is not settles
+
+
+@PROVIDERS
 def test_commitments_request_leaves_out_settled_items(tmp_path, tool):
     source_handoff(tmp_path, tool)
     path = tmp_path / 'receipts.jsonl'
@@ -475,12 +493,48 @@ def test_an_item_whose_ask_failed_cannot_be_dropped(tmp_path, rule):
     assert 'R2 or R5' in output['filing']['items'][0]['error']
 
 
+@pytest.mark.parametrize('rule', ['R1', 'R6'])
+def test_an_uncertain_ticket_write_blocks_a_drop_until_the_ask_is_filed(tmp_path, rule):
+    user_profile(tmp_path)
+    item = owed_item('Finish the report')
+    # The writer saves the comment and answers nothing.
+    store(tmp_path, 'lost', 'tickets')
+    uncertain = filing(tmp_path, [item], [comment(owed=True)])
+    assert json.loads(uncertain.stdout)['filing']['items'][0]['status'] == 'uncertain'
+    drop = {'index': 0, 'rule': rule, 'status': 'dropped', 'reason': 'Already on the ticket', 'read_status': 'ok'}
+    output = json.loads(filing(tmp_path, [item], [drop]).stdout)
+    assert output['resume']['open_loops'] == [item]
+    assert 'R2 or R5' in output['filing']['items'][0]['error']
+    store(tmp_path, 'ok', 'tickets')
+    again = filing(tmp_path, [item], [comment(owed=True)])
+    assert again.returncode == 0, again.stderr
+    assert len(writes(tmp_path, 'tickets')) == 1 and len(writes(tmp_path, 'asks')) == 1
+    # With its ask receipt the item is free to drop.
+    assert json.loads(filing(tmp_path, [item], [drop]).stdout)['resume']['open_loops'] == []
+
+
+def test_a_confirmed_write_that_fails_afterwards_blocks_a_drop(tmp_path):
+    user_profile(tmp_path)
+    stub = tmp_path / 'tickets.py'
+    # The receipt is good; the ticket states beside it are not.
+    stub.write_text(stub.read_text().replace("'receipt': receipt}))", "'receipt': receipt, 'tickets': [7]}))"))
+    item = owed_item('Finish the report')
+    failed = json.loads(filing(tmp_path, [item], [comment(owed=True)]).stdout)
+    assert 'ticket facts' in failed['filing']['items'][0]['error'] and not writes(tmp_path, 'asks')
+    drop = {'index': 0, 'rule': 'R1', 'status': 'dropped', 'reason': 'Already on the ticket', 'read_status': 'ok'}
+    assert json.loads(filing(tmp_path, [item], [drop]).stdout)['resume']['open_loops'] == [item]
+
+
+@pytest.mark.parametrize('outcome', ['ask-failed', 'write-uncertain'])
 @pytest.mark.parametrize('loop', [owed_item('Finish the report', session='source'),
                                   {'context': 'Finish the report'}], ids=['own-identity', 'none-of-its-own'])
-def test_the_sweep_cannot_drop_an_item_whose_ask_failed(sandbox, loop):
+def test_the_sweep_cannot_drop_an_item_whose_ask_is_missing(sandbox, loop, outcome):
     path = source(sandbox, loops=[loop])
-    planned = complete(sandbox, sweep_run(sandbox, owed=True))
-    complete(sandbox, planned, [None, 'failed'])
+    run_ = sweep_run(sandbox, owed=True)
+    if outcome == 'write-uncertain':
+        complete(sandbox, run_, ['uncertain'])
+    else:
+        complete(sandbox, complete(sandbox, run_), [None, 'failed'])
     judged = sandbox[0] / 'decisions.json'
     inspected = json.loads(command(sandbox, 'inspect', '--scope', 'all').stdout)
     judged.write_text(json.dumps([

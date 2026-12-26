@@ -263,7 +263,7 @@ _Avoid_: loose end, follow-up, action item
 _Avoid_: ask mode, auto-ask
 
 **Owed-ask list**:
-The machine's list of owed items whose comment or new ticket was confirmed, each named by its session, time and text, or by its text alone when it has no session and time of its own. While the owed-asks setting is on, no drop rule settles an item on it.
+The machine's list of owed items whose comment or new ticket was confirmed or may have happened, each named by its session, time and text, or by its text alone when it has no session and time of its own, with the ticket references known for it. An item on it is due until its ask receipt is recorded; one named by text alone stays due. While the owed-asks setting is on, no drop rule settles a due item, and no pickup settlement settles it by naming only its ticket.
 _Avoid_: pending asks, ask queue
 
 **Ask link**:

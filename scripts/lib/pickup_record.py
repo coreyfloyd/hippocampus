@@ -10,7 +10,8 @@ import os
 from pathlib import Path
 import sys
 
-from checklist import UNFILED, ask_binding, compose, has_ask_owner, load_profile, record_read_binding
+from checklist import (UNFILED, ask_binding, compose, has_ask_owner, load_profile, owed_ask_due, owed_ask_tickets,
+                       record_read_binding)
 import record_write
 from record_read import verdict
 from handoff import (_session_item_rows, ambient_session_id, carried_items, carry_identity, carry_limit,
@@ -96,7 +97,10 @@ def drop_settled(report):
 
 
 def settle_from_record(report, rows):
-    """A receipt for each settlement naming an item of the handoff read; any other changes nothing."""
+    """A receipt for each settlement naming an item of the handoff read; any other changes nothing.
+
+    A ticket alone does not settle owed work whose ask is still missing.
+    """
     if not rows:
         return
     session_id = ambient_session_id()
@@ -123,6 +127,9 @@ def settle_from_record(report, rows):
                                  else 'matched no item of the handoff; nothing changed: ') + named)
             elif key[2] == 'untyped_loop' and disposition != 'dropped':
                 outcomes.append('an untyped loop settles only as dropped; nothing changed: ' + named)
+            elif disposition == 'filed' and owed_ask_due(item) and destination in owed_ask_tickets(item):
+                outcomes.append('owed work still has no ask, which a ticket alone does not replace; '
+                                'nothing changed: ' + named)
             else:
                 dropped = disposition == 'dropped'
                 reason = (f'dropped by the record read: {destination}' if dropped

@@ -290,8 +290,8 @@ def owed_ask_payload(item: Mapping[str, Any], subject: Mapping[str, Any],
 
 
 def owed_ask_identity(key: Mapping[str, str]) -> dict[str, str]:
-    """The owed ask's own identity. Another question about the item, such as a writer's scope ask,
-    has the item's identity, so its receipt must never pass for this ask's."""
+    """The owed ask's own identity. Another ask about the item, such as a writer's scope ask,
+    has the item's identity, so its receipt must never pass for this one's."""
     return {**key, "text": "Owed work: " + key["text"]}
 
 
@@ -308,20 +308,55 @@ def _owed_asks_record(item: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
         return path, {"text": item.get("context")}
 
 
-def owed_ask_due(item: Mapping[str, Any]) -> bool:
-    """A confirmed record write once made this item owe an ask, so no drop rule may settle it."""
-    path, record = _owed_asks_record(item)
-    return record in _load_handoff_module()._ledger_records(path)
+def _owed_asks_lines(item: Mapping[str, Any]) -> tuple[str, dict[str, Any], list[dict[str, Any]]]:
+    """The list, this item's name in it, and the item's lines."""
+    path, name = _owed_asks_record(item)
+    lines = [line for line in _load_handoff_module()._ledger_records(path)
+             if all(line.get(field) == value for field, value in name.items())]
+    return path, name, lines
 
 
-def note_owed_ask_due(item: Mapping[str, Any]) -> None:
-    """Saved before the ask is tried: a later session or sweep sees the record, not the missing ask."""
-    path, record = _owed_asks_record(item)
-    if owed_ask_due(item):
+def _add_owed_asks_line(item: Mapping[str, Any], **facts: Any) -> None:
+    path, name, lines = _owed_asks_lines(item)
+    line = {**name, **facts}
+    if line in lines:
         return
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "a", encoding="utf-8") as handle:
-        handle.write(json.dumps(record, separators=(",", ":")) + "\n")
+        handle.write(json.dumps(line, separators=(",", ":")) + "\n")
+
+
+def owed_ask_due(item: Mapping[str, Any]) -> bool:
+    """A record write made, or may have made, this item owe an ask that has no receipt yet."""
+    lines = _owed_asks_lines(item)[2]
+    return bool(lines) and not any(line.get("asked") for line in lines)
+
+
+def owed_ask_tickets(item: Mapping[str, Any]) -> set[str]:
+    """Every ticket reference known for a listed item. Naming one of these names no ask."""
+    return {ticket for line in _owed_asks_lines(item)[2] for ticket in line.get("tickets", [])}
+
+
+def note_owed_ask_due(item: Mapping[str, Any], *tickets: Any) -> None:
+    """Saved before the ask is tried: a later session or sweep sees the line, not the missing ask.
+
+    ``tickets`` are the references the write knows; the item's own are added.
+    """
+    anchor = item.get("anchor")
+    own = (item.get("ticket"), anchor.get("ticket") if isinstance(anchor, Mapping) else None)
+    _add_owed_asks_line(item, tickets=sorted({t for t in (*tickets, *own) if isinstance(t, str) and t.strip()}))
+
+
+def note_owed_ask_filed(item: Mapping[str, Any]) -> None:
+    """The ask has its receipt. An item named by text alone stays due: another may share the text."""
+    if "identity" in _owed_asks_record(item)[1]:
+        _add_owed_asks_line(item, asked=True)
+
+
+def note_owed_write(row: Mapping[str, Any], item: Mapping[str, Any], target: str | None = None) -> None:
+    """An owed item's record write was confirmed or may have happened, so its ask is due."""
+    if row.get("files_ask") and row.get("status") in ("filed", "uncertain"):
+        note_owed_ask_due(item, target, row.get("destination"))
 
 
 def file_owed_ask(row: Mapping[str, Any], kind: str, item: Mapping[str, Any], subject: Mapping[str, Any],
@@ -333,9 +368,9 @@ def file_owed_ask(row: Mapping[str, Any], kind: str, item: Mapping[str, Any], su
     write already there and files only what is missing.
     """
     row = dict(row)
+    note_owed_write(row, item, target)
     if not row.get("files_ask") or row.get("status") != "filed":
         return row
-    note_owed_ask_due(item)
     try:
         # Kept on the row: a resubmitted row's destination is the write's receipt, not its ticket.
         row["ask_ticket"] = owed_ticket(row["rule"], kind, item, row["destination"], target)
@@ -350,6 +385,7 @@ def file_owed_ask(row: Mapping[str, Any], kind: str, item: Mapping[str, Any], su
         if result["status"] != "filed":
             return {**row, "status": result["status"], "error": "ask: " + result["error"]}
         require_ask_receipt(binding, result["receipt"], payload)
+        note_owed_ask_filed(item)
     except ValueError as error:
         return {**row, "status": "failed", "error": f"ask: {error}"}
     return {**row, "ask_status": "filed", "ask_receipt": result["receipt"]}
@@ -918,6 +954,8 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
                     row = {**row, "status": "pending", "error": project_error}
                 else:
                     row = record_write.execute(bindings[binding], binding, item, row, context=context)
+                # Before anything below can fail the row: the write already happened, or may have.
+                note_owed_write(row, item, target)
                 row = settle_writer_ask(row, item, handoff.get("subject", {}), ask)
                 entry.update(row)
                 if row.get("ask_source") == "writer":

@@ -165,8 +165,9 @@ progress note or finished work is not owed). A decision without it is `failed`.
 For an owed item, `complete` returns an `ask` intent after its comment or new ticket
 is confirmed: file it like any ask and complete the same run again. The item stays
 unfiled until both are confirmed, and a missing ask binding is reported on its row.
-Judge an item whose ask failed R2 or R5 again, never R1 or R6, though its comment or
-ticket already exists; an R1 or R6 decision for it is `failed`.
+Judge an item whose ask failed, or whose comment or new ticket is `uncertain`, R2 or
+R5 again, never R1 or R6, though the comment or ticket exists or may exist; an R1 or
+R6 decision for it is `failed`.
 An item a pickup settled from a read's `settlements` is not carried, so it is not
 swept.
 

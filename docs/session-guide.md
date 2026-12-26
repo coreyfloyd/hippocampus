@@ -755,13 +755,17 @@ output formats above.
 ### Owed-ask list
 
 Location: `owed-asks.jsonl` beside the session ledgers, one per machine. With
-`owed_asks` on, a confirmed comment or new ticket for an owed item adds its line
-before the ask is tried, and no R1 or R6 row then drops that item.
+`owed_asks` on, a confirmed or `uncertain` comment or new ticket for an owed item
+adds a line before the ask is tried, and the ask receipt adds another. Until the
+second, no R1 or R6 row drops that item and no pickup settlement naming only its
+ticket settles it.
 
 ```text
-owed-asks.jsonl                         # append-only JSON lines, one per owed item
+owed-asks.jsonl                         # append-only JSON lines
 ├── identity                            # session_id, produced_at, text (the item's context)
-└── text                                # instead, for an item without its own session and time
+├── text                                # instead, for an item without its own session and time
+├── tickets                             # ticket references known when the write was noted
+└── asked                               # true on the line added once the ask has its receipt
 ```
 
 No example is required: it is a list of item names, outside the three captured

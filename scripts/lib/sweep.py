@@ -1642,8 +1642,6 @@ def raise_owed_ask(report, row, target):
     """Owed work's record write is confirmed; the item stays unfiled until its ask is too."""
     identity = row['identity']
     row['record_outcome'] = row['outcome']
-    # The item as carried, which is what a later R1 or R6 judgment is checked with.
-    checklist.note_owed_ask_due(row['item'])
     item = dict(row['item'], session_id=identity['session_id'], produced_at=identity['produced_at'])
     if not report['ask_bound']:
         row.update(outcome='unbound', missing_binding='ask', error='missing ask binding',
@@ -1675,6 +1673,7 @@ def settle_owed_ask(report, followup):
         except ValueError as error:
             followup.update(outcome='failed', error=str(error))
         else:
+            checklist.note_owed_ask_filed(row['item'])
             row.update(outcome=row['record_outcome'], ask_status='filed', ask_receipt=followup['receipt'])
             return
     row.update(outcome=followup['outcome'], error='ask: ' + (followup.get('error') or followup['outcome']))
@@ -1919,8 +1918,12 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
                 row.update(outcome='carried', reason=OPEN_SESSION + '; the sweep applies nothing from it')
             else:
                 apply_assessed(report, row, result, knowledge_profile)
-        if row.get('files_ask') and row['operation'] != 'ask' and row['outcome'] in ('written', 'already_written'):
-            raise_owed_ask(report, row, target)
+        if (row.get('files_ask') and row['operation'] != 'ask'
+                and row['outcome'] in ('written', 'already_written', 'uncertain')):
+            # The item as carried, which is what a later R1 or R6 judgment is checked with.
+            checklist.note_owed_ask_due(row['item'], target, row.get('destination'))
+            if row['outcome'] != 'uncertain':
+                raise_owed_ask(report, row, target)
         if row.get('owed_for'):
             settle_owed_ask(report, row)
         if row['operation'] == 'ask':

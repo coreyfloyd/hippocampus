@@ -708,6 +708,13 @@ or `done` receipt keeps `destination`; a `dropped` receipt keeps the reason in
 invalid response, or no current session id, settles nothing. An untyped loop settles
 only as `dropped`.
 
+One row does not settle: a `filed` row for an [owed item](#owed-work-asks) whose ask
+has no receipt, when its `destination` is a ticket reference the owed-ask list holds
+for the item (the item's own ticket, the filing row's destination or the write's
+receipt destination, matched exactly). The item stays carried, the row is reported,
+and the next filing attempt files the ask. A `filed` row with any other destination,
+taken as naming an ask, or a `done` row, settles it.
+
 ## 5. Hooks
 
 Six hook moments, each a bash adapter that pipes the hook payload on stdin to an engine
@@ -1025,18 +1032,20 @@ unchanged and no row needs `owed`. With it on, the `record` step in `plan` has
   owner (the item's or the binding's `owner_agent`, or `routed_owner`), as for their
   other asks, and keep the item carried without one.
 - The `identity` of this ask's lookup and write has `text` set to `Owed work: ` plus
-  the item's context, so a receipt for another question about the item, such as a
+  the item's context, so a receipt for another ask about the item, such as a
   writer's scope ask, never counts as this one.
 - The item is settled only with both receipts. The row then has `ask_status: "filed"`
   and `ask_receipt`, the item leaves `resume.open_loops`, and `resume.ask_links`
   links the ask. A failed or uncertain ask keeps the item carried and fails wrap; the
   next attempt finds the record receipt and files only the ask.
-- Once the record write of an owed item is confirmed, the machine's owed-ask list
-  names the item, and while the setting is on an R1 or R6 row for it fails: the record
-  that is already there is no reason to drop it. Judge it R2 or R5 again with `owed`
-  (`false` when the work is no longer owed). The list names an item by its
-  `session_id`, `produced_at` and `context`; one without its own session and time,
-  only by its `context`.
+- Once the record write of an owed item is confirmed or may have happened (an
+  `uncertain` write), the machine's owed-ask list names the item and the ticket
+  references known for it. Until its ask receipt exists, and while the setting is on,
+  an R1 or R6 row for it fails: a record that is or may be there is no reason to drop
+  it. Judge it R2 or R5 again with `owed` (`false` when the work is no longer owed).
+  The list names an item by its `session_id`, `produced_at` and `context`; one
+  without its own session and time, only by its `context`, and such an item stays
+  refused after its ask, since another may share the text.
 - A row keeps the linked ticket in `ask_ticket`, so a retry that resubmits the
   returned row links the same ticket.
 - With no ask binding the record write still runs, the row is `unbound` with
