@@ -148,6 +148,8 @@ def test_a_pass_turn_is_never_activity(session):
 LOADERS = [
     'Base directory for this skill: /fixture/skills/checkpoint\n# Checkpoint\nRun the checkpoint.',
     'Skill /hippocampus:checkpoint is already loaded above; instructions unchanged. Arguments: durable',
+    'Skill /hippocampus:checkpoint was loaded earlier (see the invoked-skills reminder above); this is a NEW '
+    'invocation — follow those instructions now, including any setup steps. Arguments: durable',
 ]
 
 
@@ -185,6 +187,22 @@ def test_relayed_pass_with_multiple_skill_loads_has_no_activity(session):
     code, answer = due('--idle-minutes', '17', '--active-hours', '3', last_pass=sent)
     assert code == 0
     assert answer['last_activity_at'] is None and answer['due'] is None
+
+
+@pytest.mark.parametrize('loader', LOADERS)
+def test_several_passes_in_a_row_stay_quiet(session, loader):
+    harness, write, due, *_ = session
+    real = [prompt(harness, 'Fix the parser', ago(hours=10)), reply(harness, ago(hours=9))]
+    rows = list(real)
+    for hours in (3, 2, 1):
+        sent = ago(hours=hours)
+        rows += [*leading(harness, sent), prompt(harness, PASS, sent), prompt(harness, loader, sent),
+                 tool_result(harness, sent), reply(harness, sent)]
+        write(*rows)
+        code, answer = due('--idle-minutes', '17', '--active-hours', '3', last_pass=sent)
+        assert code == 0
+        assert answer['last_activity_at'] == real[-1]['timestamp'][:19] + 'Z'
+        assert answer['due'] is None
 
 
 @pytest.mark.parametrize('text', ['Please review the skill loading code',

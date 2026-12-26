@@ -402,7 +402,10 @@ def last_activity(session_id: str, harness: str | None = None) -> datetime | Non
                 # Skill loaders write user-shaped instructions inside the current pass.
                 skill_continuation = in_pass and text and text.startswith((
                     "Base directory for this skill:",
-                    "Skill /hippocampus:checkpoint is already loaded above; instructions unchanged. Arguments:"))
+                    "Skill /hippocampus:checkpoint is already loaded above; instructions unchanged. Arguments:",
+                    # Written after a compaction.
+                    "Skill /hippocampus:checkpoint was loaded earlier (see the invoked-skills reminder above); "
+                    "this is a NEW invocation — follow those instructions now, including any setup steps. Arguments:"))
                 if text and not text.startswith(INJECTED_PREFIXES) and not skill_continuation:
                     # Rows written just before a prompt (turn start, injected
                     # context, a queued prompt) belong to that prompt's turn.
