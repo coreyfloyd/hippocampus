@@ -424,6 +424,7 @@ returned, so a broken hook never blocks a session.
 | `ledger-ticket --ticket T --session-id ID` | Record a ticket the session read, changed, or closed. |
 | `ledger-file PATH --cwd D --session-id ID` | Record a file a shell-driven edit changed. |
 | `ledger-artifact --location L --disposition keep\|remove [--status pending\|recorded\|removed] --session-id ID --cwd D` | Record, link, or retire a published artifact. The one command any publishing tool calls. |
+| `ledger-prune [--days N] [--apply]` | Remove old repository snapshots from the session ledgers ([ledger pruning](#ledger-pruning)). |
 | `settle-identity --receipts FILE` | Record settlement receipts, one JSON object per line: `identity` (`session_id`, `produced_at`, `type`, a session-item type, and `text`, the item's `context`; or a catch-up `receipt_identity` with type `untyped_loop` or `empty_loop`), `disposition` (`captured`, `dropped`, `filed`, `applied`, `recorded` or `done`; only `dropped` for `untyped_loop` and `empty_loop`), a one-line `reason`, `destination` (a string or `null`), `settled_at` (with timezone) and `settled_by` (a session id); no other fields. Validates every row, then appends the valid rows whose identity has no receipt yet under an exclusive lock, in one write that is synced to disk and starts on a new line even after a torn last row, so a retry adds nothing twice. Prints `{"written": N, "skipped": N, "invalid": [{"line": L, "error": E}]}`; exit 1 when any row is invalid, which is never written. |
 | `is-interactive [JSON]` | Exit 0 for an interactive session, 1 for a headless entry point or a subagent (`agent_id` in the payload). |
 | `state-dir`, `config-get KEY` | Where handoffs are stored, and one configured value. |
@@ -618,6 +619,26 @@ into the successor ledger immediately. Checkpoint restores them from that ledger
 through compaction; `wrap-check` names every missing history entry or close outcome
 in the final handoff. Only pickup, native same-session resume, and compaction
 continue the chain. A brief or pasted prompt alone starts a new chain.
+
+### Ledger pruning
+
+`ledger-prune` covers every ledger in the ledger directory, from both tools. Without
+`--apply` it is a dry run and writes nothing. The package creates no timer; run it from
+your own scheduler to keep old snapshots removed.
+
+A row is removed only when all of these hold: it is a repository snapshot (`repo_root`,
+`head`, `remote_heads`) older than `--days` (default 7, at least 1) by its `ts`; it records
+no `commit`; it is not the last snapshot for its repository in that ledger; and the ledger
+was not modified within the same window. One such row also stays when nothing else kept
+holds a time as early, so the ledger's earliest time never changes. Every other line,
+unparseable ones included, stays byte for byte and in order.
+
+A pruned ledger is replaced atomically and keeps its permissions and modification time.
+The prune and every ledger writer take the same file lock, so a row appended during a run
+is kept. It prints one JSON object: `applied`, `days`, `ledgers_read` (every ledger opened,
+recent ones included), `ledgers_to_change`, `rows`, `bytes` (with `--apply`, what was
+removed) and `errors` (`path`, `reason`). A ledger that cannot be read, or with `--apply`
+written, is listed in `errors`, the others are still handled, and the exit status is 1.
 
 ## 4. Pickup: `scripts/pickup.sh`
 

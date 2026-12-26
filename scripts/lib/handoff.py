@@ -21,12 +21,13 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
 import time
 import urllib.parse
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
@@ -1040,10 +1041,7 @@ def record_pickup(path: str, data: Mapping[str, Any], session_id: str) -> int:
     # Receipts first: a retry after a failed store write finds no resumed handoff and redoes both.
     if receipts:
         write_settlement_receipts(receipts)
-    target = Path(ledger_path(session_id))
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with target.open("a", encoding="utf-8") as handle:
-        handle.write("".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows))
+    _append_rows(ledger_path(session_id), rows)
     return closed
 
 
@@ -2260,14 +2258,113 @@ def ledger_sessions() -> list[str]:
                   if name.startswith(prefix) and name.endswith(suffix))
 
 
+@contextmanager
+def _locked_ledger(path: str, mode: str):
+    """The ledger opened under its exclusive lock, which every writer and the prune take."""
+    while True:
+        with open(path, mode, encoding=None if "b" in mode else "utf-8") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            try:
+                replaced = os.stat(path).st_ino != os.fstat(handle.fileno()).st_ino
+            except FileNotFoundError:
+                replaced = True
+            if not replaced:  # Else a prune swapped the file while this waited: open the new one.
+                yield handle
+                return
+
+
+def _append_rows(path: str, rows: Sequence[Mapping[str, Any]]) -> None:
+    """Append whole rows; creates the file, and no rows leaves its modification time alone."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    # One append write keeps concurrent publishing tools from interleaving rows.
+    with _locked_ledger(path, "a") as handle:
+        handle.write("".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows))
+
+
 def append_ledger(session_id: str, record: Mapping[str, Any]) -> None:
     if not session_id.strip():
         raise ValueError("ledger: a session id is required")
-    path = ledger_path(session_id)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    # One append write keeps concurrent publishing tools from interleaving rows.
-    with open(path, "a", encoding="utf-8") as handle:
-        handle.write(json.dumps(record, separators=(",", ":")) + "\n")
+    _append_rows(ledger_path(session_id), [record])
+
+
+def _prunable_rows(lines: Sequence[bytes], cutoff: datetime) -> set[int]:
+    """Indexes of the repository snapshot rows a prune removes; every other line stays."""
+    latest: dict[str, int] = {}
+    old: dict[int, datetime] = {}
+    stamps: dict[int, datetime] = {}
+    for index, line in enumerate(lines):
+        try:
+            row = json.loads(line.decode("utf-8"))
+        except (ValueError, RecursionError):
+            continue
+        if not isinstance(row, dict):
+            continue
+        try:
+            when = stamps[index] = _aware_time(row.get("ts"), "ledger ts")
+        except ValueError:
+            when = None
+        if ("kind" in row or not isinstance(row.get("repo_root"), str)
+                or not isinstance(row.get("head"), str) or not isinstance(row.get("remote_heads"), list)):
+            continue
+        latest[row["repo_root"]] = index
+        if when and when < cutoff and "commit" not in row:
+            old[index] = when
+    removed = set(old) - set(latest.values())
+    # Knowledge refresh counts from the ledger's earliest time, so a snapshot that alone holds it stays.
+    if removed:
+        first = min(removed, key=lambda index: (old[index], index))
+        if all(when > old[first] for index, when in stamps.items() if index not in removed):
+            removed.remove(first)
+    return removed
+
+
+def prune_ledgers(days: int = 7, apply: bool = False) -> dict[str, Any]:
+    """Remove repository snapshots older than ``days`` from ledgers unchanged that long.
+
+    Without ``apply`` nothing is written and the figures say what a run would remove.
+    """
+    if days < 1:
+        raise ValueError("ledger-prune: --days must be a positive integer")
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    report: dict[str, Any] = {"applied": apply, "days": days, "ledgers_read": 0,
+                              "ledgers_to_change": 0, "rows": 0, "bytes": 0, "errors": []}
+    if os.path.exists(ledger_dir()):
+        os.listdir(ledger_dir())  # ledger_sessions reads an unlistable directory as empty.
+    for session_id in ledger_sessions():
+        path = os.path.realpath(ledger_path(session_id))
+        try:
+            with _locked_ledger(path, "r+b" if apply else "rb") as handle:
+                status = os.fstat(handle.fileno())
+                lines, removed = [], set()
+                if status.st_mtime < cutoff.timestamp():
+                    lines = handle.readlines()
+                    removed = _prunable_rows(lines, cutoff)
+                if removed and apply:
+                    _replace_ledger(path, [line for index, line in enumerate(lines) if index not in removed], status)
+        except OSError as error:
+            report["errors"].append({"path": path, "reason": str(error)})
+            continue
+        report["ledgers_read"] += 1
+        report["ledgers_to_change"] += bool(removed)
+        report["rows"] += len(removed)
+        report["bytes"] += sum(len(lines[index]) for index in removed)
+    return report
+
+
+def _replace_ledger(path: str, lines: Sequence[bytes], status: os.stat_result) -> None:
+    """Publish the kept lines whole, with the old permissions and times: an old session stays old."""
+    fd, temporary = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".ledger-prune.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.writelines(lines)
+            handle.flush()
+            os.fchmod(handle.fileno(), stat.S_IMODE(status.st_mode))
+            os.fsync(handle.fileno())
+        os.utime(temporary, ns=(status.st_atime_ns, status.st_mtime_ns))
+        os.replace(temporary, path)
+    finally:
+        with suppress(FileNotFoundError):
+            os.unlink(temporary)
 
 
 def touched_checkouts(session_id: str, named: Sequence[str] = ()) -> list[str]:
@@ -2517,7 +2614,7 @@ def ledger_record(payload: Mapping[str, Any]) -> None:
         # PostToolUseFailure instead, so a PostToolUse result not interrupted succeeded.
         success = payload.get("hook_event_name") == "PostToolUse" and response.get("interrupted") is False
     seen: set[str] = set()
-    with open(records_path, "a", encoding="utf-8") as handle:
+    with _locked_ledger(records_path, "a") as handle:
         for candidate in candidates:
             root = repository_root(candidate)
             if not root or root in seen:
@@ -2800,6 +2897,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     check.add_argument("--scheduled-report", help="Configured Scheduled report adapter command")
     interactive = sub.add_parser("is-interactive"); interactive.add_argument("payload", nargs="?")
     sub.add_parser("ledger-record")
+    prune = sub.add_parser("ledger-prune", help="Remove old repository snapshots from unchanged ledgers; a dry run unless --apply")
+    prune.add_argument("--days", type=int, default=7)
+    prune.add_argument("--apply", action="store_true")
     touched = sub.add_parser("touched-checkouts")
     touched.add_argument("--session-id", default=ambient_session_id())
     touched.add_argument("--add", action="append", default=[])
@@ -2899,6 +2999,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "touched-checkouts":
             print(json.dumps(touched_checkouts(args.session_id, args.add)))
         elif args.command == "ledger-record": ledger_record(_read_stdin_json())
+        elif args.command == "ledger-prune":
+            report = prune_ledgers(args.days, args.apply)
+            print(json.dumps(report))
+            return 1 if report["errors"] else 0
         elif args.command == "ledger-ticket": record_ticket(args.session_id, args.ticket)
         elif args.command == "ledger-file": record_file(args.cwd, args.session_id, args.path)
         elif args.command == "ledger-artifact":
