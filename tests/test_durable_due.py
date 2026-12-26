@@ -151,6 +151,8 @@ LOADERS = [
     'Skill /hippocampus:checkpoint was loaded earlier (see the invoked-skills reminder above); this is a NEW '
     'invocation — follow those instructions now, including any setup steps. Arguments: durable',
 ]
+# A skill loaded without arguments gets the same notices with no Arguments: tail.
+LOADERS += [loader.removesuffix(' Arguments: durable') for loader in LOADERS[1:]]
 
 
 def tool_result(harness, when):
