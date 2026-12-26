@@ -12,7 +12,6 @@ Prepare the next minor package for Claude Code and Codex from the complete range
 - A scoped sweep checks open copies in other directories before it settles an item. An unreadable handoff holds back settling hidden copies by their own values, in both the sweep and catch-up ([PR 651](https://github.com/coreyfloyd/hippocampus/pull/651), [PR 652](https://github.com/coreyfloyd/hippocampus/pull/652)).
 - A failed durable pass names its unsuccessful filing rows ([PR 649](https://github.com/coreyfloyd/hippocampus/pull/649), [PR 653](https://github.com/coreyfloyd/hippocampus/pull/653)).
 - Sweep work entries leave out the keep record, delivered ask and earlier writer ask ([PR 650](https://github.com/coreyfloyd/hippocampus/pull/650)).
-- [Decision records](docs/decisions/index.md) 0028 to 0031: deterministic filing before compaction, avoiding unnecessary agent wakes, settling linked handoff items on ask answers, and advancing ready work during an outage.
 
 ## Migration
 
