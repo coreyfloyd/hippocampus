@@ -37,7 +37,8 @@ rules, your knowledge and your record before the conversation is gone.
 ![Hippocampus has five parts. A session writes a handoff through checkpoint or checklist and captures knowledge through knowledge-capture; sources become a meeting record through meeting-capture or a research report through research-topic. You approve or decline each proposed change: lessons reach rules and the agent harness through improve-harness, and absorb carries captures and research to the wiki through wiki-compile and to documents and follow-up work. Through pickup, the next session resumes from its handoff under the improved rules, with the wiki to read.](docs/images/overview.svg)
 
 Every step writes Markdown or JSON to disk, and every step that changes
-something you own asks first. You can run any step on its own. The wrap
+something you own asks first, except that a decision you state clearly is
+itself the approval for its record. You can run any step on its own. The wrap
 checklist runs the loop for you at the end of a task: it reconciles your
 record, captures knowledge, folds lessons into your rules, persists the work
 and writes a handoff, in that order.
@@ -60,8 +61,9 @@ task route you describe in set-up.
 - `checkpoint` writes the handoff now, mid-task. It never commits or pushes.
 - `checklist` wraps a finished task through five fixed steps: reconcile the
   record, capture knowledge, fold in lessons, persist, and write and validate
-  the handoff. Decisions you approve, and decisions the agent made on its own,
-  are filed through their own record writes (`decisions` and `logs`). A checklist profile binds the record and persist steps to your
+  the handoff. Decisions you state clearly, and decisions the agent made on its own,
+  are filed through the `decisions` record write, or through `tickets` for an agent
+  decision tied to a ticket; change log entries go through `logs`. A checklist profile binds the record and persist steps to your
   own commands and can add steps, but cannot remove any.
 - `pickup` lists handoffs after a cold start, including ones from other
   worktrees of the same repository, and checks the one you choose against the
