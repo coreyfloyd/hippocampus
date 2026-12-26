@@ -35,3 +35,4 @@ Generated from the decision records in this folder by the decisions record write
 | [0030](0030-settle-linked-handoff-items-on-ask-answers.md) | Settle linked handoff items on ask answers | 2026-12-21 | active |
 | [0031](0031-advance-ready-work-using-claude-during-the-outage.md) | Advance ready work using Claude during the outage | 2026-12-22 | active |
 | [0032](0032-fix-idle-session-checkpoints-during-the-pause-and-release-to.md) | Fix idle-session checkpoints during the pause and release to all machines | 2026-12-26 | active |
+| [0033](0033-record-session-ledger-rows-only-when-they-are-needed.md) | Record session ledger rows only when they are needed | 2026-12-26 | active |
