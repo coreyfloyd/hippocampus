@@ -30,7 +30,7 @@ Callers of decision capture, the sweep and the durable checkpoint must adopt the
 
 See the [record step contract](skills/record/SKILL.md#decision-records) and the [interface document](INTERFACE.md).
 
-**Upgrading from 0.20.0:** the [0.21.0](https://github.com/coreyfloyd/hippocampus/releases/tag/v0.21.0) keep-row `due` date rule also applies. Each no-rule pending keep row in a durable checkpoint needs a nonempty reason and a `due` calendar date at most seven days after the item was first kept; keeping it again does not reset that first date. A wait on a person with exactly one ask or thread anchor still needs a date but is outside that window and never overdue, and an acknowledged delivered ask is exempt from overdue judgment. A durable pass exits 1 when a carried item is overdue. See the [durable checkpoint contract](INTERFACE.md#durable-checkpoint-and-file-4h) and the rest of the 0.21.0 migration notes.
+**Upgrading from 0.20.0:** the 0.21.0 keep-row `due` date rule also applies. Each no-rule pending keep row in a durable checkpoint needs a nonempty reason and a `due` calendar date at most seven days after the item was first kept; keeping it again does not reset that first date. A wait on a person with exactly one ask or thread anchor still needs a date but is outside that window and never overdue, and an acknowledged delivered ask is exempt from overdue judgment. A durable pass exits 1 when a carried item is overdue. See the [durable checkpoint contract](INTERFACE.md#durable-checkpoint-and-file-4h) and the rest of the [0.21.0 migration notes](https://github.com/coreyfloyd/hippocampus/blob/v0.21.0/RELEASE_CANDIDATE.md#migration).
 
 ## Compatibility and operational boundaries
 
@@ -42,10 +42,10 @@ Not published. No release tag, signed assets or publication verification is clai
 
 ## Release notes
 
-Hippocampus 0.22.0 changes how decision capture behaves for Claude Code and Codex. A decision you state clearly now files with its source as the approval, whether or not you are present, without a confirmation ask. Callers must supply your exact words and their source on each user decision, including decisions carried from earlier versions; an item missing either stays carried and the pass names the missing field.
+Hippocampus 0.22.0 changes how decision capture behaves for Claude Code and Codex. A decision you state clearly now files with its source as the approval, whether or not you are present, without a confirmation ask. Callers must supply your exact words and their source on each user decision, including decisions carried from earlier versions; an item missing either stays carried and the pass names the missing field. A custom `decisions` record write adapter must accept the statement's source as the approval.
 
 An idle session no longer gets repeat durable checkpoints after a compaction. An untyped item keeps its delivered ask through pickup. A scoped sweep checks open copies in other directories before it settles an item, and an unreadable handoff holds back settling hidden copies. A failed durable pass names its unsuccessful filing rows, and sweep work entries no longer include carry bookkeeping.
 
-If you upgrade from 0.20.0, the 0.21.0 rule also applies: each no-rule pending keep row in a durable checkpoint needs a reason and a `due` date within seven days of the first keep, except for waits on a person.
+If you upgrade from 0.20.0, the 0.21.0 rule also applies: each no-rule pending keep row in a durable checkpoint needs a reason and a `due` date within seven days of the first keep, except for waits on a person. The [0.21.0 migration notes](https://github.com/coreyfloyd/hippocampus/blob/v0.21.0/RELEASE_CANDIDATE.md#migration) list the other caller requirements from that version.
 
 This preparation does not announce the Public launch.

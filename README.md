@@ -62,7 +62,8 @@ task route you describe in set-up.
 - `checklist` wraps a finished task through five fixed steps: reconcile the
   record, capture knowledge, fold in lessons, persist, and write and validate
   the handoff. Decisions you state clearly, and decisions the agent made on its own,
-  are filed through their own record writes (`decisions` and `logs`). A checklist profile binds the record and persist steps to your
+  are filed through the `decisions` record write, or through `tickets` for an agent
+  decision tied to a ticket; change log entries go through `logs`. A checklist profile binds the record and persist steps to your
   own commands and can add steps, but cannot remove any.
 - `pickup` lists handoffs after a cold start, including ones from other
   worktrees of the same repository, and checks the one you choose against the
