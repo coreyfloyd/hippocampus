@@ -76,6 +76,11 @@ is recorded even if a later filing row fails. For an item other than a lesson or
 knowledge, supply its ask row again to settle it; this raises no second ask.
 Report these failures to the user; never drop an item just to make the pass succeed.
 
+With the user profile's `owed_asks: true`, each R2 and R5 row also says `owed`; the
+pass files an owed item's ask after its ticket write and links it in the handoff, or
+keeps the item carried and names a failed or missing ask binding (see
+[record](../record/SKILL.md#owed-work)).
+
 For an ask awaiting the user's answer that must be delivered now, use
 `status: "pending"` with `ask_delivery: "requested"`. This explicitly requests
 lookup and delivery; it is not a receipt. Plain pending, dropped, failed,
@@ -274,3 +279,7 @@ wait: retain any resulting work as a separate item until independently finished.
 Preserve original item identity and source anchors through pickup and sweep.
 Handoffs, asks and sweep records are primary; reconstruct conversation history
 only as a fallback to locate a missing source, then verify it through the reader.
+
+A `commitments` read may file asks and return `settlements`, which pickup applies,
+so a caller that must not write skips it with `--no-commitments`. `ticket_status`,
+`open_ticket_search` and `waiting_status` stay read-only.

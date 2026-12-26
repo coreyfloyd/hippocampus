@@ -163,7 +163,10 @@ checklist or writing a ledger marker.
 When the report has `record_read`, its `command` names the user's skill and
 `requests` holds the JSON inputs to run it with. **You, the agent, run that skill**;
 the script never executes its name as a shell command. Read the bound skill and
-run it once for each prepared request, respecting its read-only contract:
+run it once for each prepared request. `ticket_status`, `open_ticket_search` and
+`waiting_status` are read-only. A
+`commitments` read may file asks and report them, so a caller that must not write
+passes `--no-commitments`:
 
 - `ticket_status` asks for the distinct ticket references in handoff open-loop
   `anchor.ticket` pointers, spilled items included. Keep the reference strings intact. Each requested
@@ -209,8 +212,17 @@ report why unavailable before delivering the briefing. Validation establishes
 response shape and requested-reference coverage, not independent record accuracy;
 attribute the state to the binding and do not invent additional current state.
 
-This read makes no record writes and instructs no re-claim. List carried items;
-any transfer belongs to the user's own tools.
+A `commitments` response may carry `settlements`: items of the handoff the read
+filed, dropped or found done. The helper writes a settlement receipt for each one
+that matches and leaves it out of the report, so do not list it as open. Render its
+`Settlement from record` lines, unmatched rows included. A failed or invalid
+response settles nothing. Items with an earlier receipt are left out of the briefing,
+both requests and `inherited_to_file`. Show `Ask from handoff` lines as links to asks:
+each was filed for an item marked `owed` while the user profile's `owed_asks` setting
+was on.
+
+Apart from what a `commitments` read files, this procedure makes no record writes and
+instructs no re-claim. List carried items; any transfer belongs to the user's own tools.
 
 With `carry_limit_mode: "spill"`, the written handoff holds the newest own items
 first, then the newest inherited items under `carry_limit`; unretained items always

@@ -1,0 +1,413 @@
+"""Owed work files an ask beside its ticket, and pickup settles what the record read filed."""
+import json
+import shlex
+import sys
+from pathlib import Path
+
+import pytest
+from test_pickup_filing import configure, env, handoff, identity, pickup, run
+from test_record_writes import requests, store
+from test_sweep import sandbox, source, command, read_run  # noqa: F401 (sandbox is a fixture)
+from test_sweep_results import complete
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts/lib'))
+import record_read
+
+PROVIDERS = pytest.mark.parametrize('tool', ['claude', 'codex'])
+TICKET = 'example/project#7'
+
+
+def owed_item(text, number=1, session='S', **extra):
+    return {'type': 'progress', 'context': text, 'session_id': session, 'disposition': 'File in the fixture record',
+            'produced_at': f'2026-11-0{number}T12:00:00Z', **extra}
+
+
+def comment(index=0, **extra):
+    return {'index': index, 'rule': 'R2', 'status': 'pending', 'read_status': 'ok', **extra}
+
+
+def new_ticket(index=0, **extra):
+    return {'index': index, 'rule': 'R5', 'status': 'pending', 'read_status': 'ok', 'priority': 'p2',
+            'priority_reason': 'Stated outcome', **extra}
+
+
+def user_profile(tmp_path, *, owed=True, ask='ok', **extra):
+    """A user profile over stub writers; ``ask`` is the ask stub's mode, or None for no ask binding."""
+    profile = {'name': 'user', 'record_writes': {'tickets': store(tmp_path, 'ok', 'tickets')}, **extra}
+    if owed is not None:
+        profile['owed_asks'] = owed
+    if ask is not None:
+        profile['ask'] = {'command': shlex.join(store(tmp_path, ask, 'asks')['command'])}
+    configure(tmp_path, profile=profile)
+    return tmp_path / 'config/hippocampus/checklist-profile.md'
+
+
+def writes(tmp_path, name):
+    return [request for request in requests(tmp_path, name) if request['operation'] == 'write']
+
+
+def filing(tmp_path, items, rows, operation='file', tool='codex', extra=()):
+    (tmp_path / 'items.json').write_text(json.dumps({
+        'resume': {'open_loops': items, 'session_summary': 'Filed fixture work.', 'headline': 'Work'},
+        'subject': {'session_id': 'S', 'working_directory': str(tmp_path)}}))
+    (tmp_path / 'rows.json').write_text(json.dumps(rows))
+    return run(tmp_path, 'S', 'scripts/lib/checklist.py', operation, '--user-profile',
+               tmp_path / 'config/hippocampus/checklist-profile.md', '--handoff', tmp_path / 'items.json',
+               '--filing', tmp_path / 'rows.json', *extra, tool=tool)
+
+
+@pytest.mark.parametrize('setting', [None, False, True])
+def test_setting_is_off_by_default(tmp_path, setting):
+    user_profile(tmp_path, owed=setting)
+    result = filing(tmp_path, [owed_item('Finish the report')], [comment(owed=True)])
+    assert result.returncode == 0, result.stderr
+    assert len(writes(tmp_path, 'tickets')) == 1
+    assert len(writes(tmp_path, 'asks')) == (1 if setting else 0)
+    assert bool(json.loads(result.stdout)['resume'].get('ask_links')) is bool(setting)
+    if not setting:
+        # With it off a row needs no owed field.
+        assert filing(tmp_path, [owed_item('Another', 2)], [comment()]).returncode == 0
+        assert not writes(tmp_path, 'asks')
+
+
+def test_only_the_user_profile_sets_it(tmp_path):
+    user_profile(tmp_path, owed=None)
+    repository = tmp_path / 'repository.json'
+    for value in (True, False):
+        repository.write_text(json.dumps({'name': 'repository', 'owed_asks': value}))
+        result = filing(tmp_path, [owed_item('Finish')], [comment(owed=True)],
+                        extra=('--repository-profile', repository))
+        assert result.returncode == 1
+        assert 'repository profiles cannot set owed_asks' in result.stderr
+    assert not writes(tmp_path, 'tickets')
+
+
+@PROVIDERS
+def test_comment_and_new_ticket_each_get_a_ticket_receipt_and_an_ask_receipt(tmp_path, tool):
+    user_profile(tmp_path)
+    items = [owed_item('Send the draft, all of it ' + 'word ' * 200, 1, anchor={'ticket': TICKET},
+                       owed_by='the maintainer', choices=['done', 'later']),
+             owed_item('Add the missing check', 2)]
+    # The record step: the wrap's ticket re-read is not what this fixture's writer answers.
+    result = filing(tmp_path, items, [comment(owed=True), new_ticket(1, owed=True)], operation='record', tool=tool)
+    assert result.returncode == 0, result.stderr
+    first, second = json.loads(result.stdout)['filing']['items']
+    for row in (first, second):
+        assert row['status'] == 'filed' and row['ask_status'] == 'filed'
+        assert row['receipt']['destination'].startswith('tickets:')
+        assert row['ask_receipt']['destination'].startswith('asks:')
+    asks = [request['item'] for request in writes(tmp_path, 'asks')]
+    assert [ask['ticket'] for ask in asks] == [TICKET, second['receipt']['destination']]
+    for ask, item in zip(asks, items):
+        assert {key: ask[key] for key in ('session_id', 'produced_at', 'context')} == {
+            key: item[key] for key in ('session_id', 'produced_at', 'context')}
+        assert ask['text'] == item['context']
+    assert asks[0]['owed_by'] == 'the maintainer' and asks[0]['choices'] == ['done', 'later']
+    assert asks[1]['choices']
+
+
+def test_the_row_says_whether_the_item_is_owed(tmp_path):
+    user_profile(tmp_path)
+    items = [owed_item('Owed', 1), owed_item('Progress note', 2), owed_item('Unsaid', 3)]
+    result = filing(tmp_path, items, [comment(0, owed=True), comment(1, owed=False), comment(2)])
+    assert result.returncode == 1
+    output = json.loads(result.stdout)
+    assert [row['status'] for row in output['filing']['items']] == ['filed', 'filed', 'failed']
+    assert 'owed' in output['filing']['items'][2]['error']
+    assert [request['item']['context'] for request in writes(tmp_path, 'tickets')] == ['Owed', 'Progress note']
+    assert [request['item']['context'] for request in writes(tmp_path, 'asks')] == ['Owed']
+    assert [loop['context'] for loop in output['resume']['open_loops']] == ['Unsaid']
+
+
+@PROVIDERS
+@pytest.mark.parametrize('row', [comment(owed=True), new_ticket(owed=True)], ids=['R2', 'R5'])
+def test_a_failed_ask_is_the_only_thing_the_next_attempt_files(tmp_path, tool, row):
+    user_profile(tmp_path, ask='failed')
+    item = owed_item('Finish the report')
+    failed = filing(tmp_path, [item], [row], tool=tool)
+    assert failed.returncode == 1
+    output = json.loads(failed.stdout)
+    assert output['resume']['open_loops'] == [item]
+    assert 'ask' in output['filing']['items'][0]['error'] and 'ask_links' not in output['resume']
+    user_profile(tmp_path)
+    again = filing(tmp_path, [item], [row], tool=tool)
+    assert again.returncode == 0, again.stderr
+    assert json.loads(again.stdout)['resume']['open_loops'] == []
+    assert len(writes(tmp_path, 'tickets')) == 1
+    assert len(json.loads((tmp_path / 'tickets.json').read_text())) == 1
+    assert len(json.loads((tmp_path / 'asks.json').read_text())) == 1
+    assert filing(tmp_path, [item], [row], tool=tool).returncode == 0
+    assert len(writes(tmp_path, 'asks')) == 2  # the refused one and the saved one
+
+
+@PROVIDERS
+def test_the_wrap_handoff_links_each_ask_instead_of_the_text(tmp_path, tool):
+    user_profile(tmp_path)
+    items = [owed_item('Send the draft', 1), owed_item('Add the check', 2)]
+    filed = filing(tmp_path, items, [comment(0, owed=True), new_ticket(1, owed=True)], tool=tool)
+    assert filed.returncode == 0, filed.stderr
+    payload = json.loads(filed.stdout)
+    # The checkpoint is not given the links: the session ledger keeps them.
+    payload['resume'].pop('ask_links')
+    payload['resume'].pop('session_history', None)
+    payload['session_items'] = items
+    written = run(tmp_path, 'S', 'scripts/lib/handoff.py', 'checkpoint', '--cwd', tmp_path,
+                  '--session-id', 'S', payload=payload, tool=tool)
+    assert written.returncode == 0, written.stderr
+    data = handoff(tmp_path, 'S')
+    assert data['resume']['open_loops'] == []
+    assert [link['ask'] for link in data['resume']['ask_links']] == ['asks:0', 'asks:1']
+    assert all(link['ticket'].startswith('tickets:') for link in data['resume']['ask_links'])
+    shown = '\n'.join(line['line'] for line in pickup(tmp_path, 'T', 'S', tool)['briefing'])
+    assert 'Ask from handoff' in shown and 'asks:1' in shown
+
+
+@pytest.mark.parametrize('operation', ['file', 'record'])
+def test_missing_ask_binding_keeps_the_item_at_wrap_and_record(tmp_path, operation):
+    user_profile(tmp_path, ask=None)
+    result = filing(tmp_path, [owed_item('Finish')], [comment(owed=True)], operation=operation)
+    assert result.returncode == 0, result.stderr
+    output = json.loads(result.stdout)
+    assert output['resume']['open_loops'][0]['context'] == 'Finish'
+    assert any('missing ask binding' in warning for warning in output['filing']['warnings'])
+    assert output['filing']['items'][0]['missing_binding'] == 'ask'
+    if operation == 'file':
+        (tmp_path / 'results.json').write_text('[]')
+        (tmp_path / 'written.json').write_text(json.dumps(output))
+        report = run(tmp_path, 'S', 'scripts/lib/checklist.py', 'report', '--user-profile',
+                     tmp_path / 'config/hippocampus/checklist-profile.md', '--handoff', tmp_path / 'written.json',
+                     '--results', tmp_path / 'results.json')
+        assert 'missing ask binding' in json.loads(report.stdout)['saved_line']
+
+
+def test_record_step_files_the_ask(tmp_path):
+    user_profile(tmp_path)
+    result = filing(tmp_path, [owed_item('Finish')], [comment(owed=True)], operation='record')
+    assert result.returncode == 0, result.stderr
+    assert len(writes(tmp_path, 'asks')) == 1
+
+
+def durable(tmp_path, tool, item, row):
+    (tmp_path / 'rows.json').write_text(json.dumps([row]))
+    payload = {'resume': {'headline': 'Work', 'next_action': 'Continue', 'session_summary': 'Worked.',
+                          'open_loops': []},
+               'session_items': [item], 'decision_capture': {'found': 0, 'reason': 'No user decision'}}
+    return run(tmp_path, 'S', 'scripts/lib/handoff.py', 'checkpoint', '--cwd', tmp_path, '--session-id', 'S',
+               '--durable', '--user-profile', tmp_path / 'config/hippocampus/checklist-profile.md',
+               '--filing', tmp_path / 'rows.json', '--report', tmp_path / 'report.json', payload=payload, tool=tool)
+
+
+@PROVIDERS
+def test_durable_checkpoint_files_the_ask_or_keeps_the_item(tmp_path, tool):
+    item = owed_item('Finish')
+    user_profile(tmp_path, ask=None)
+    kept = durable(tmp_path, tool, item, comment(owed=True))
+    assert kept.returncode == 1 and 'missing ask binding' in kept.stderr
+    assert handoff(tmp_path, 'S')['resume']['open_loops'][0]['context'] == 'Finish'
+    user_profile(tmp_path)
+    filed = durable(tmp_path, tool, item, comment(owed=True))
+    assert filed.returncode == 0, filed.stderr
+    data = handoff(tmp_path, 'S')
+    assert data['resume']['open_loops'] == []
+    assert data['resume']['ask_links'] == [{'ask': 'asks:0', 'ticket': 'tickets:0'}]
+    assert len(writes(tmp_path, 'tickets')) == 1 and len(writes(tmp_path, 'asks')) == 1
+
+
+def test_catchup_files_the_ask_beside_its_comment(tmp_path, monkeypatch):
+    import checklist
+    import filing_catchup
+    monkeypatch.setenv('HANDOFF_LEDGER_DIR', str(tmp_path / 'ledger'))
+    profile = checklist.load_profile(user_profile(tmp_path, ask=None))
+    source_row = {'item': owed_item('Finish', anchor={'ticket': TICKET}),
+                  'subject': {'session_id': 'S', 'working_directory': str(tmp_path)}}
+    kept = filing_catchup.file_item(source_row, {'rule': 'R2', 'read_status': 'ok', 'owed': True},
+                                    checklist.compose([profile]), None, anchored_commitments=True)
+    assert kept['status'] == 'pending' and 'missing ask binding' in kept['reason']
+    profile = checklist.load_profile(user_profile(tmp_path))
+    filed = filing_catchup.file_item(source_row, {'rule': 'R2', 'read_status': 'ok', 'owed': True},
+                                     checklist.compose([profile]), checklist.ask_binding(profile))
+    assert filed['status'] == 'filed' and filed['ask']['ticket'] == TICKET
+    assert len(writes(tmp_path, 'tickets')) == 1 and len(writes(tmp_path, 'asks')) == 1
+
+
+def sweep_run(sandbox, *, ask=True, **row):
+    """An act plan for one abandoned session's owed item, judged R2."""
+    config = json.loads(sandbox[2].read_text())
+    config['sweep']['mode'] = 'act'
+    sandbox[2].write_text(json.dumps(config))
+    binding = {'command': 'false'}
+    profile = sandbox[0] / 'profile.json'
+    profile.write_text(json.dumps({'name': 'test', 'owed_asks': True, 'record_writes': {'tickets': binding},
+                                   **({'ask': binding} if ask else {})}))
+    inspected = json.loads(command(sandbox, 'inspect', '--scope', 'all').stdout)
+    judged = [dict(handoff=candidate['path'], identity=item['identity'], rule='R2', destination=TICKET,
+                   read_status='ok', **row)
+              for candidate in inspected['candidates'] for item in candidate['items']
+              if not item.get('judged')]
+    (sandbox[0] / 'decisions.json').write_text(json.dumps(judged))
+    result = command(sandbox, 'run', '--scope', 'all', '--decisions', str(sandbox[0] / 'decisions.json'),
+                     '--user-profile', str(profile))
+    return read_run(json.loads(result.stdout)['report'])
+
+
+def filed_row(sandbox, done):
+    return done['directories'][str(sandbox[0])]['filing_outcomes'][0]
+
+
+def test_sweep_settles_an_owed_item_only_with_both_receipts(sandbox):
+    path = source(sandbox, loops=[owed_item('Finish the report', session='source')])
+    planned = complete(sandbox, sweep_run(sandbox, owed=True))
+    assert planned['phase'] == 'planned' and path.exists()
+    assert [work['operation'] for work in planned['work']] == ['comment', 'ask']
+    ask = planned['work'][1]['ask']
+    assert ask['ticket'] == TICKET and ask['text'] == 'Finish the report'
+    failed = complete(sandbox, planned, [None, 'failed'])
+    assert failed['phase'] == 'completed' and path.exists()
+    assert filed_row(sandbox, failed)['outcome'] == 'failed'
+    retry = sweep_run(sandbox, owed=True)
+    assert [work['operation'] for work in retry['work']] == ['comment']
+    retry = complete(sandbox, retry, ['already_written'])
+    done = complete(sandbox, retry, [None, 'written'])
+    assert done['phase'] == 'completed' and not path.exists()
+    row = filed_row(sandbox, done)
+    assert row['outcome'] == 'already_written' and row['ask_status'] == 'filed'
+
+
+def test_sweep_missing_ask_binding_keeps_the_item(sandbox):
+    path = source(sandbox, loops=[owed_item('Finish the report', session='source')])
+    done = complete(sandbox, sweep_run(sandbox, ask=False, owed=True))
+    assert done['phase'] == 'completed' and path.exists()
+    assert filed_row(sandbox, done)['missing_binding'] == 'ask'
+
+
+def test_sweep_refuses_a_row_without_the_owed_field(sandbox):
+    path = source(sandbox, loops=[owed_item('Finish the report', session='source')])
+    run_ = sweep_run(sandbox)
+    assert not run_['work'] and path.exists()
+    assert 'owed' in filed_row(sandbox, run_)['error']
+
+
+IDENTITY = {'session_id': 'A', 'produced_at': '2026-11-01T12:00:00Z', 'type': 'progress', 'text': 'work'}
+SETTLEMENT = {'identity': IDENTITY, 'disposition': 'filed', 'destination': 'asks:1'}
+
+
+@pytest.mark.parametrize('settlements,reason', [
+    ([SETTLEMENT], None),
+    ([], None),
+    (None, None),
+    ([{'identity': IDENTITY, 'disposition': 'filed'}], 'missing fields destination'),
+    ([dict(SETTLEMENT, identity={k: v for k, v in IDENTITY.items() if k != 'type'})], 'missing fields type'),
+    ([dict(SETTLEMENT, note='x')], 'unknown fields note'),
+    ([dict(SETTLEMENT, identity=dict(IDENTITY, position='0'))], 'unknown fields position'),
+    ([dict(SETTLEMENT, disposition='applied')], 'disposition must be one of'),
+    ([dict(SETTLEMENT, destination=' ')], 'destination must be a non-empty string'),
+    ([SETTLEMENT, dict(SETTLEMENT, disposition='done')], 'duplicate identity'),
+    ({}, 'settlements must be an array'),
+])
+def test_settlements_validator(settlements, reason):
+    response = {'kind': 'commitments', 'rows': []}
+    if settlements is not None:
+        response['settlements'] = settlements
+    status, message = record_read.verdict(json.dumps(response), 'commitments')
+    assert (status, message) == (0, 'valid') if reason is None else status == 1 and reason in message
+
+
+def test_only_commitments_take_settlements():
+    response = {'kind': 'ticket_status', 'rows': [], 'settlements': []}
+    assert 'unknown fields settlements' in record_read.verdict(json.dumps(response))[1]
+
+
+ITEMS = [owed_item(text, number, 'A') for number, text in
+         enumerate(['Already filed', 'No longer wanted', 'Still open'], 1)]
+
+
+def settlement(loop, disposition, destination):
+    return {'identity': dict(zip(('session_id', 'produced_at', 'type', 'text'), identity(loop))),
+            'disposition': disposition, 'destination': destination}
+
+
+def source_handoff(tmp_path, tool):
+    configure(tmp_path, {'pickup': {'filing': True}}, {
+        'name': 'user', 'record_read': {'command': '/read-work'},
+        'record_writes': {'tickets': store(tmp_path, 'ok', 'tickets')}})
+    payload = {'resume': {'headline': 'Work', 'next_action': 'Continue', 'session_summary': 'Worked.',
+                          'open_loops': []}, 'session_items': ITEMS}
+    assert run(tmp_path, 'A', 'scripts/lib/handoff.py', 'checkpoint', '--cwd', tmp_path, '--session-id', 'A',
+               payload=payload, tool=tool).returncode == 0
+
+
+def finish(tmp_path, session, report, response, tool):
+    path = tmp_path / 'commitments.json'
+    path.write_text(response if isinstance(response, str) else json.dumps(response))
+    result = run(tmp_path, session, 'scripts/lib/pickup_record.py', '--commitments', path, payload=report, tool=tool)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def open_texts(report):
+    """Every place a pickup report offers an item: the briefing, the loops, the request and the filing list."""
+    return json.dumps([report['briefing'][:], report['resume']['open_loops'], report['handoff']['resume'],
+                       report.get('inherited_to_file', {}).get('items', []),
+                       report['record_read']['requests']['commitments']['handoff']['resume']['open_loops']])
+
+
+def receipts(tmp_path):
+    path = tmp_path / 'ledger/settled-identities.jsonl'
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+@PROVIDERS
+def test_pickup_settles_filed_and_dropped_rows_and_reports_an_unmatched_one(tmp_path, tool):
+    source_handoff(tmp_path, tool)
+    first = pickup(tmp_path, 'B', 'A', tool)
+    stranger = owed_item('Never carried', 9, 'Z')
+    done = finish(tmp_path, 'B', first, {'kind': 'commitments', 'rows': [], 'settlements': [
+        settlement(ITEMS[0], 'filed', 'asks:4'), settlement(ITEMS[1], 'dropped', 'Superseded'),
+        settlement(stranger, 'done', 'tickets:9')]}, tool)
+    assert [(row['identity']['text'], row['disposition'], row['destination']) for row in receipts(tmp_path)] == [
+        ('Already filed', 'filed', 'asks:4'), ('No longer wanted', 'dropped', None)]
+    assert 'Superseded' in receipts(tmp_path)[1]['reason']
+    unmatched = [row['line'] for row in done['briefing'] if 'matched no item' in row['line']]
+    assert len(unmatched) == 1 and 'Never carried' in unmatched[0]
+    assert [loop['context'] for loop in done['resume']['open_loops']] == ['Still open']
+    assert [loop['context'] for loop in done['inherited_to_file']['items']] == ['Still open']
+    assert done['inherited_to_file']['count'] == 1
+    assert not [row for row in done['briefing']
+                if row['provenance'] == 'inferred: handoff open loop' and 'Already filed' in row['line']]
+    # The successor's own handoff carries only the open item.
+    assert run(tmp_path, 'B', 'scripts/lib/handoff.py', 'checkpoint', '--cwd', tmp_path, '--session-id', 'B',
+               payload={'resume': {'headline': 'Work', 'next_action': 'Continue', 'session_summary': 'Resumed.',
+                                   'open_loops': []}}, tool=tool).returncode == 0
+    assert [loop['context'] for loop in handoff(tmp_path, 'B')['resume']['open_loops']] == ['Still open']
+    second = pickup(tmp_path, 'C', 'A', tool)
+    offered = open_texts(second)
+    assert 'Still open' in offered and 'Already filed' not in offered and 'No longer wanted' not in offered
+
+
+@PROVIDERS
+def test_commitments_request_leaves_out_settled_items(tmp_path, tool):
+    source_handoff(tmp_path, tool)
+    path = tmp_path / 'receipts.jsonl'
+    path.write_text(''.join(json.dumps({
+        'identity': settlement(loop, 'done', 'x')['identity'], 'disposition': disposition, 'reason': 'Settled',
+        'destination': None, 'settled_at': '2026-11-20T12:00:00Z', 'settled_by': 'X'}) + '\n'
+        for loop, disposition in [(ITEMS[0], 'done'), (ITEMS[1], 'dropped')]))
+    assert run(tmp_path, 'X', 'scripts/lib/handoff.py', 'settle-identity', '--receipts', path).returncode == 0
+    report = pickup(tmp_path, 'B', 'A', tool)
+    request = report['record_read']['requests']['commitments']['handoff']
+    assert [loop['context'] for loop in request['resume']['open_loops']] == ['Still open']
+
+
+@pytest.mark.parametrize('response', [
+    {'kind': 'error', 'reason': 'record offline'},
+    {'kind': 'commitments', 'rows': [], 'settlements': [settlement(ITEMS[0], 'filed', 'asks:4'),
+                                                        settlement(ITEMS[1], 'lost', 'x')]},
+], ids=['error', 'invalid-row'])
+def test_failed_or_invalid_response_settles_nothing(tmp_path, response):
+    source_handoff(tmp_path, 'codex')
+    first = pickup(tmp_path, 'B', 'A')
+    done = finish(tmp_path, 'B', first, response, 'codex')
+    assert receipts(tmp_path) == []
+    assert done['resume']['open_loops'] == first['resume']['open_loops']
+    assert any('record read unavailable: commitments' in row['line'] for row in done['briefing'])

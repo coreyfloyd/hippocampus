@@ -16,7 +16,7 @@ _Avoid_: handoff, session memory
 A user-bound command that writes one kind of record change: tickets, projects, documents, scheduled jobs, decisions, or change logs. Its lookup and write requests, the filing row included, carry the item as filing judged it, without the session's carry bookkeeping (the keep record and the writer's earlier ask), in Claude Code and Codex alike. The package record step looks up an item by its unchanged producing session, time, and text before writing it. Only a matching receipt proves the item was saved. Each kind is optional in the user checklist profile.
 
 **Record read**:
-A read of the existing record through a user-bound skill. It is read-only: it reports ticket status and work carried by a resumed session without writing to the record. The user checklist profile binds the skill; a repository checklist profile cannot. The package record step calls record writes to save changes.
+A read of the existing record through a user-bound skill. It reports ticket status, open tickets, waits and the work carried by a resumed session. Ticket status, open-ticket search and waiting status reads are read-only. A commitments read may file asks and name what it filed, dropped or found done in `settlements`, so a caller that must not write skips it with `--no-commitments`. The user checklist profile binds the skill; a repository checklist profile cannot. The package record step calls record writes to save changes.
 _Avoid_: tracker
 
 **Agent decision log entry**:
@@ -254,6 +254,22 @@ A retained session item a handoff write left out to stay under the carry limit. 
 `pickup.filing` in the configuration, default off. When on, pickup reports the inherited items to file, and the agent files the ones it judges through a durable checkpoint right after the briefing. Items without a filing row, and any that fail to file, stay carried. It is independent of the sweep's mode.
 _Avoid_: filing switch, auto-file
 
+**Owed work**:
+An item someone still has to do. A filing row under the comment or new-ticket rule says whether its item is owed; a progress note or finished work is not. Who owes it is the item's `owed_by`, when known.
+_Avoid_: loose end, follow-up, action item
+
+**Owed-asks setting**:
+`owed_asks` in the user checklist profile, default off; a repository profile cannot set it. When on, an owed item filed as a ticket comment or new ticket is also filed as an ask, and is settled only when both receipts exist.
+_Avoid_: ask mode, auto-ask
+
+**Ask link**:
+The handoff's pointer to an ask filed for owed work: the ask's destination and its ticket, in place of the item's text.
+_Avoid_: ask pointer, ask copy
+
+**Settlements**:
+The optional list in a commitments read's response naming items of the resumed handoff that the read filed, dropped or found done. Pickup writes a settlement receipt for each one that matches.
+_Avoid_: resolutions, closures
+
 **Sweep**:
 An unattended-safe pass over the handoffs in one scope: a directory together with every worktree of its repository, or every handoff on the machine. For each abandoned session in scope it applies the filing rules to the handoff's items, removes the session's clean, merged worktrees, archives the handoff once nothing in it is left unhandled, and writes a sweep report. With the auto-apply setting on, in act mode, it applies the session's carried lessons and knowledge by a wrap's rules. A sweep never acts on a session that is still open.
 _Avoid_: cleanup, reconcile, prune (prune is pickup's move of dead handoffs into the archive)
@@ -275,7 +291,7 @@ The fixed, ordered table that decides what each carried item becomes: dropped wi
 _Avoid_: disposition (an open loop's own instruction), triage
 
 **Ask**:
-An item only the user can resolve: a decision, an approval, a destructive action, or a session left open. An ask is text: it reports what happened and how to undo or stop it, and carries no choice that runs anything. Choices an ordinary ask lists are words for the user's answer: picking one runs nothing, and a later session acts on the answer. The driving agent hands each ask to the user's ask binding, one configured command that is not a spine step. With nothing bound, an ask stays in the sweep report and its handoff is kept. Its complete text and choices have no length limit through checkpoint, compaction, pickup, and wrap. Every checklist report ends with all filed or carried asks in full, with lesson asks first, including their target file and section, proposed text, and evidence. Failed or incomplete wraps still show the asks alongside their errors. An ask about an applied lesson or a slim has no choices, no default and no deadline: it says what was already done and how to undo it. An ask about a fact about the user is an ordinary ask: it keeps its choices, has no default, and never resolves on its own.
+An item only the user can resolve: a decision, an approval, a destructive action, or a session left open. With the owed-asks setting on, owed work is also filed as an ask. An ask is text: it reports what happened and how to undo or stop it, and carries no choice that runs anything. Choices an ordinary ask lists are words for the user's answer: picking one runs nothing, and a later session acts on the answer. The driving agent hands each ask to the user's ask binding, one configured command that is not a spine step. With nothing bound, an ask stays in the sweep report and its handoff is kept. Its complete text and choices have no length limit through checkpoint, compaction, pickup, and wrap. Every checklist report ends with all filed or carried asks in full, with lesson asks first, including their target file and section, proposed text, and evidence. Failed or incomplete wraps still show the asks alongside their errors. An ask about an applied lesson or a slim has no choices, no default and no deadline: it says what was already done and how to undo it. An ask about a fact about the user is an ordinary ask: it keeps its choices, has no default, and never resolves on its own.
 _Avoid_: question, needs-you item
 
 **Auto-apply setting**:

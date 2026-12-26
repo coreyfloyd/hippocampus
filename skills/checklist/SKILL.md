@@ -301,6 +301,10 @@ is **unknown**, never absence: keep the item with outcome `read failed`, naming
 the item and the error. Never drop it under R1 or create a ticket under R5 on
 that evidence. An information-only R1 can explicitly set `information_only: true`.
 
+A `commitments` read may file asks and return `settlements`, which pickup applies,
+so a caller that must not write skips it with `--no-commitments`. `ticket_status`,
+`open_ticket_search` and `waiting_status` stay read-only.
+
 An applied lesson still in `resume.open_loops` or `session_items` (`applied: true`), carried
 or found this wrap, needs an ask: run the ask command with its payload from `lesson_asks` and
 give it an R3 row with the receipt. It has no choices, whatever the lesson was carried with,
@@ -344,6 +348,9 @@ Each row names `index`, `rule`, and `status` (`filed`, `dropped`, `pending`,
 `reason`, and a failed row names `error`. Read-dependent rules need
 `read_status: "ok"`; any other or missing read status is a read failure. R5
 also needs `priority` and `priority_reason`. R3 and R4-to-ask need `choices`.
+With `owed_asks: true` on the plan's record step, R2 and R5 rows also need `owed`;
+the module files an owed item's ask and links it in the handoff (see
+[record](../record/SKILL.md#owed-work)). Do not invoke the ask command for it.
 A fact about the user (`user_fact: true`) files only through R4 `destination: "ask"` until the
 user answers; the row that then settles it carries `answer`, the choice the user picked. Only
 the item's `approve` choice lets a row be `filed`; any other answer only drops it, with its

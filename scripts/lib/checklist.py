@@ -146,6 +146,8 @@ def load_profiles(user_profile: Path | None, repository_profiles: Sequence[Path]
             raise ValueError(f"{path}: repository profiles cannot bind record_read")
         if "close_source" in profile:
             raise ValueError(f"{path}: repository profiles cannot bind close_source")
+        if "owed_asks" in profile:
+            raise ValueError(f"{path}: repository profiles cannot set owed_asks")
         if profile.get("bindings"):
             raise ValueError(f"{path}: repository profiles only add steps; cannot bind {', '.join(profile['bindings'])}")
     return profiles
@@ -256,6 +258,53 @@ def owned_ask(payload: Mapping[str, Any], binding: Mapping[str, str] | None) -> 
     return result
 
 
+# With the owed-asks setting on, a row under these rules says whether its item is owed work.
+OWED_RULES = ("R2", "R5")
+# Words for the answer to an owed item's ask when the item lists none.
+OWED_CHOICES = ("done", "drop")
+
+
+def owed_ask_payload(rule: str, kind: str, item: Mapping[str, Any], subject: Mapping[str, Any],
+                     binding: Mapping[str, str] | None, destination: str,
+                     target: str | None = None) -> dict[str, Any]:
+    """The ask for owed work a record write confirmed: the item's identity and full text, and its ticket.
+
+    ``destination`` is the write's receipt destination and ``target`` the ticket the filing row
+    chose, if it named one. An R2 comment links the commented ticket, an R5 the new one.
+    """
+    ticket = record_write.ticket_anchor(item)
+    if kind == "tickets":
+        ticket = (target or ticket if rule == "R2" else None) or destination
+    source = {k: v for k, v in item.items() if k != "writer_ask"}
+    ask = ask_payload({**source, "choices": source.get("choices") or list(OWED_CHOICES)}, subject, binding)
+    ask.update(text=item["context"], ticket=ticket, owed=True)
+    return ask
+
+
+def file_owed_ask(row: Mapping[str, Any], kind: str, item: Mapping[str, Any], subject: Mapping[str, Any],
+                  binding: Mapping[str, str] | None, target: str | None = None) -> dict[str, Any]:
+    """An owed item settles only with both receipts: its record write's, then its ask's.
+
+    The ask goes through the ask binding's lookup/write protocol, so a retry finds the record
+    write already there and files only what is missing.
+    """
+    row = dict(row)
+    if not row.get("files_ask") or row.get("status") != "filed":
+        return row
+    if not binding:
+        return {**row, "status": "unbound", "missing_binding": "ask", "error": "missing ask binding"}
+    try:
+        payload = owed_ask_payload(row["rule"], kind, item, subject, binding, row["destination"], target)
+        row["ask"] = payload
+        result = record_write.execute(binding, "asks", payload, row)
+        if result["status"] != "filed":
+            return {**row, "status": result["status"], "error": "ask: " + result["error"]}
+        require_ask_receipt(binding, result["receipt"], payload)
+    except ValueError as error:
+        return {**row, "status": "failed", "error": f"ask: {error}"}
+    return {**row, "ask_status": "filed", "ask_receipt": result["receipt"]}
+
+
 RETIRED_DECISION_ROUTES = ("warning: decision_records is retired and ignored; the decisions record write "
                            "chooses each folder from the decision's scope. Delete the field.")
 
@@ -267,6 +316,7 @@ def compose(profiles: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     seen = set(SPINE)
     bound: set[str] = set()
     writes = {}
+    owed_asks = False
     for profile in profiles:
         if not isinstance(profile, Mapping):
             raise ValueError("profile must be an object")
@@ -276,7 +326,7 @@ def compose(profiles: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
         if "decision_records" in profile:
             print(f"{name}: {RETIRED_DECISION_ROUTES}", file=sys.stderr)
         unknown = sorted(set(profile) - {"name", "bindings", "steps", "record_read", "record_writes", "ask",
-                                         "decision_records", "scheduled_report", "close_source"})
+                                         "decision_records", "scheduled_report", "close_source", "owed_asks"})
         if unknown:
             steps = _removed_spine_steps(profile, unknown)
             if steps:
@@ -288,6 +338,10 @@ def compose(profiles: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
             if writes:
                 raise ValueError(f"{name}: cannot replace record_writes")
             writes = declared_writes
+        if "owed_asks" in profile:
+            if type(profile["owed_asks"]) is not bool:
+                raise ValueError(f"{name}: owed_asks must be true or false")
+            owed_asks = profile["owed_asks"]
         record_read_binding(profile)
         ask_binding(profile)
         close_source_binding(profile)
@@ -338,6 +392,8 @@ def compose(profiles: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
         step = {"id": slot, "title": title, "binding": bindings[slot]}
         if slot == "record":
             step.update(package=True, record_writes=writes)
+            if owed_asks:
+                step["owed_asks"] = True
         elif slot in NATIVE:
             step["native"] = True
         else:
@@ -578,8 +634,10 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
             raise ValueError(f"filing set refused, nothing filed: keep row {index} needs a reason")
     bindings = {step["id"]: step.get("binding") for step in plan if "binding" in step}
     bindings["ask"] = ask
-    writes = next(step for step in plan if step["id"] == "record")["record_writes"]
+    record_step = next(step for step in plan if step["id"] == "record")
+    writes = record_step["record_writes"]
     bindings.update(writes)
+    links: list[dict[str, Any]] = []
     result = copy.deepcopy(dict(handoff))
     result.pop("lesson_outcomes", None)
     result.pop("lesson_asks", None)
@@ -669,6 +727,8 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
                                         item=copy.deepcopy(item), binding=None))
             kept.append(copy.deepcopy(item))
             continue
+        # Only this pass says whether the row's write is followed by an owed ask.
+        row = {k: v for k, v in row.items() if k != "files_ask"}
         rule, status = row.get("rule"), row.get("status")
         lesson_outcome = outcome_for.get(ticket_module.session_item_identity(item))
         if item.get("applied") and not evidence_settlement(rule, item):
@@ -697,6 +757,11 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
             # Only a row that will be written needs its approval now; a deferred row stays deferred.
             try:
                 record_write.check_request(binding, item, row)
+                if record_step.get("owed_asks") and rule in OWED_RULES:
+                    if type(row.get("owed")) is not bool:
+                        raise ValueError(f"{rule} requires the filing field owed: true or false")
+                    if row["owed"]:
+                        row = {**row, "files_ask": True}
             except ValueError as error:
                 report["items"].append({**copy.deepcopy(dict(row)), "item": copy.deepcopy(item),
                                         "binding": binding, "status": "failed", "error": str(error)})
@@ -789,6 +854,7 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
                     context = {"session_summary": result["resume"].get("session_summary"),
                                "close_outcomes": result["resume"].get("close_outcomes", []),
                                "touched_projects": projects}
+                target = row.get("destination")
                 if project_error:
                     row = {**row, "status": "pending", "error": project_error}
                 else:
@@ -811,9 +877,16 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
                     except (ValueError, TypeError) as error:
                         row.update(status="failed", error=f"ticket facts: {error}")
                         entry.update(row)
-                if row["status"] != "filed":
+                row = file_owed_ask(row, binding, item, handoff.get("subject", {}), ask, target)
+                entry.update(row)
+                if row.get("missing_binding"):
+                    report["warnings"].append(f"{label}: record written; missing ask binding; kept in handoff")
+                    kept.append(copy.deepcopy(item))
+                elif row["status"] != "filed":
                     report["failures"].append(f"{label}: {binding} write {row['status']}: {row['error']}")
                     kept.append(copy.deepcopy(item))
+                elif row.get("files_ask"):
+                    links.append({"ask": row["ask_receipt"]["destination"], "ticket": row["ask"]["ticket"]})
             elif status != "filed":
                 entry["error"] = row.get("error") or "no successful write receipt"
                 report["failures"].append(f"{label}: {binding} write failed: {entry['error']}")
@@ -864,6 +937,12 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
             session_id, settlement=settlement)
     if execute_writes:
         result["resume"].update(ticket_module.ticket_facts(result["resume"], session_id))
+        for link in links if session_id else []:
+            ticket_module.append_ledger(session_id, {"kind": "ask_link", "link": link})
+        ask_links = ticket_module.ask_links(
+            {"ask_links": [*result["resume"].get("ask_links", []), *links]}, session_id)
+        if ask_links:
+            result["resume"]["ask_links"] = ask_links
     return result
 
 
@@ -924,6 +1003,13 @@ def filing_check(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
                 require_ask_receipt(ask, row.get("receipt"), row.get("ask") or item)
             except ValueError as error:
                 failures.append(str(error))
+        if row.get("files_ask") and row.get("status") == "filed":
+            try:
+                if row.get("ask_status") != "filed":
+                    raise ValueError(f"{item.get('context')}: owed item filed without its ask receipt")
+                require_ask_receipt(ask, row.get("ask_receipt"), row.get("ask"))
+            except ValueError as error:
+                failures.append(str(error))
         if row.get("binding") in record_write.KINDS and row.get("status") == "filed":
             try:
                 record_write.check_request(row["binding"], item, row)
@@ -941,7 +1027,7 @@ def filing_check(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
             continue  # The handoff linter names this error.
         entry = next((row for row in report.get("items", []) if unmarked(row.get("item")) == item), None)
         label = item.get("context", str(item))
-        binding = entry.get("binding") if entry else carried_binding(item, writes)
+        binding = (entry.get("missing_binding") or entry.get("binding")) if entry else carried_binding(item, writes)
         if entry and explicit_retention(entry):
             warnings.append(f"{label}: explicitly kept in handoff: {entry['reason']}")
         elif entry and entry.get("status") == "read failed":
@@ -999,11 +1085,12 @@ def saved_state(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
             if not row.get("reason"):
                 not_saved.append(f"{label}: dropped without a filing reason")
         elif status == "unbound":
-            configured = ask if binding == "ask" else writes.get(binding)
+            unbound = row.get("missing_binding") or binding
+            configured = ask if unbound == "ask" else writes.get(unbound)
             if configured is not None:
-                not_saved.append(f"{label}: pending with no {binding} receipt")
+                not_saved.append(f"{label}: pending with no {unbound} receipt")
             else:
-                keeping.append(f"{label}: missing {binding} binding")
+                keeping.append(f"{label}: missing {unbound} binding")
         elif binding in NATIVE:
             # Native capture outcomes retain their incomplete-report contract.
             keeping.append(f"{label}: native {binding} item kept in handoff ({reason})")

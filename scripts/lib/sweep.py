@@ -1637,6 +1637,44 @@ def raise_item_ask(report, row, item, settles, reason):
     journal_ask(report, followup)
 
 
+def raise_owed_ask(report, row, target):
+    """Owed work's record write is confirmed; the item stays unfiled until its ask is too."""
+    if not report['ask_bound']:
+        row.update(outcome='unbound', missing_binding='ask', error='missing ask binding',
+                   reason='Record written; missing ask binding; the item stays carried')
+        return
+    identity = row['identity']
+    item = dict(row['item'], session_id=identity['session_id'], produced_at=identity['produced_at'])
+    try:
+        ask = checklist.owed_ask_payload(row['rule'], row['binding'], item,
+                                         {'working_directory': row['directory']}, report['ask_binding'],
+                                         row['destination'], target)
+    except ValueError as error:
+        row.update(outcome='failed', error='ask: ' + str(error))
+        return
+    followup = dict(rule=row['rule'], binding='ask', destination='ask', outcome='dry run',
+                    reason='Owed work: file its ask', source_handoff=row['source_handoff'],
+                    identity=identity, directory=row['directory'], item=row['item'],
+                    ask=dict(ask, identity=identity), owed_for=row['write_id'])
+    row.update(record_outcome=row['outcome'], outcome='ask pending')
+    report['directories'][row['directory']]['asks_raised'].append(followup)
+    add_intent(report, followup, row['directory'], 'ask')
+
+
+def settle_owed_ask(report, followup):
+    """Only a confirmed ask settles the owed item whose record write it follows."""
+    row = next(row for row in report['work'] if row['write_id'] == followup['owed_for'])
+    if followup['outcome'] in ('written', 'already_written'):
+        try:
+            checklist.require_ask_receipt(report['ask_binding'], followup.get('receipt'), followup['ask'])
+        except ValueError as error:
+            followup.update(outcome='failed', error=str(error))
+        else:
+            row.update(outcome=row['record_outcome'], ask_status='filed', ask_receipt=followup['receipt'])
+            return
+    row.update(outcome=followup['outcome'], error='ask: ' + (followup.get('error') or followup['outcome']))
+
+
 def landed(row, error):
     """What an error left behind: work the ledger holds stands, and goes on to delivery."""
     kind = row['item_kind']
@@ -1858,6 +1896,7 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
         if row['outcome'] != 'intent':
             continue
         result = results.get(row['write_id'], dict(status='uncertain', error='missing result'))
+        target = row.get('destination')
         row.update(outcome=result['status'])
         for key in ('receipt', 'destination', 'error'):
             if key in result:
@@ -1874,6 +1913,10 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
                 row.update(outcome='carried', reason=OPEN_SESSION + '; the sweep applies nothing from it')
             else:
                 apply_assessed(report, row, result, knowledge_profile)
+        if row.get('files_ask') and row['operation'] != 'ask' and row['outcome'] in ('written', 'already_written'):
+            raise_owed_ask(report, row, target)
+        if row.get('owed_for'):
+            settle_owed_ask(report, row)
         if row['operation'] == 'ask':
             settle_shared_asks(report, row)
         if row.get('settles') and row['outcome'] in ('written', 'already_written'):
@@ -1887,7 +1930,9 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
             if report['ask_bound']:
                 add_intent(report, followup, row['directory'], 'ask')
         save_act(path, report)
-    if report.get('auto_apply') and advance_lessons(report, protected):
+    advancing = report.get('auto_apply') and advance_lessons(report, protected)
+    # An owed item's ask is new work for the driving agent, like a lesson's delivery.
+    if advancing or any(row['outcome'] == 'intent' for row in report['work']):
         save_act(path, report)
         return path, report
     history_config = dict(config, report_location=str(path.parent))

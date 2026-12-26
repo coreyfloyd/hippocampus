@@ -102,8 +102,11 @@ For an untyped legacy item going to a native step under R4, set `destination` to
 `"lessons"` or `"knowledge"`. That choice supplies its type for validation;
 the original item and identity stay unchanged. Other rules need no added type.
 
-Use the profile's read-only `record_read` skill for R1 already-recorded checks,
-R2 ticket status, and the `open_ticket_search` request before an R5 decision. A failed, unbound, unsupported or
+Use the profile's `record_read` skill for R1 already-recorded checks,
+R2 ticket status (`ticket_status`), and the `open_ticket_search` request before an R5
+decision. Those reads, and `waiting_status`, are read-only; the sweep runs no
+`commitments` read, which may file asks (a pickup caller that must not write skips it
+with `--no-commitments`). A failed, unbound, unsupported or
 malformed read is unknown: supply `read_status: "failed"` and the error. Never
 write as part of those reads. For multiple plausible matches, choose R3 with
 choices naming the candidates. For R2, explicitly set `destination` to the selected
@@ -155,6 +158,15 @@ the configured ask binding and owner, using the existing identity lookup before
 writing. Failed/unbound asks keep the handoff. A retry looks up the same identity
 and reuses a saved receipt. Never weaken the ticket writer's required repository.
 The resolver chooses no filing rule and runs no read or write binding.
+
+When the user profile sets `owed_asks: true`, every R2 and R5 decision also says
+`"owed": true` or `"owed": false` (whether someone still has to do the work; a
+progress note or finished work is not owed). A decision without it is `failed`.
+For an owed item, `complete` returns an `ask` intent after its comment or new ticket
+is confirmed: file it like any ask and complete the same run again. The item stays
+unfiled until both are confirmed, and a missing ask binding is reported on its row.
+An item a pickup settled from a read's `settlements` is not carried, so it is not
+swept.
 
 Prepare an array of decisions in a caller-owned temporary JSON file. Each row
 copies `handoff` from the candidate's `path`, copies the item's `identity`

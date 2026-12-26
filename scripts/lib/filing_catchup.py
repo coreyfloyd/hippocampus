@@ -468,6 +468,9 @@ def file_item(source, decision, plan, ask, anchored_commitments=False):
         context['session_summary'] = summary
     result = checklist.settle_writer_ask(record_write.execute(writes[kind], kind, item, checked, context=context),
                                          item, source['subject'], ask)
+    result = checklist.file_owed_ask(result, kind, item, source['subject'], ask, decision.get('destination'))
+    if result.get('missing_binding'):
+        result.update(status='pending', reason='missing ask binding; item stays unfiled')
     return deliver_raised_ask(ask, result)
 
 

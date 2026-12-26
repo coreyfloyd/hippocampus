@@ -343,6 +343,7 @@ def run(module, supplied, args):
     if unsuccessful:
         lines = [f"- {row['item'].get('context')}: {row.get('status')}"
                  + (f" (ask: {row['ask_status']})" if row.get('ask_status') else '')
+                 + (f" (missing {row['missing_binding']} binding)" if row.get('missing_binding') else '')
                  for row in unsuccessful]
         report['errors'].append('\n'.join([f'unsuccessful filing rows: {len(unsuccessful)}', *lines]))
     report['publication_status'] = ('pending' if reporting is not None else
