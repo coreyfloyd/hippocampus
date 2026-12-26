@@ -286,8 +286,8 @@ the reservation, at planning, each pre-removal/archive/restore save and completi
 end. Re-run the same command: a plan retry republishes a missing or stale report
 and returns the reserved work without replanning; completion retries refresh the
 report before releasing a completed reservation, without repeating confirmed
-writes. Otherwise complete the reserved run with known receipts and `uncertain`
-for unknown act writes. Do not discard reservations or intents. Restoring an
+writes; `run` over a completed act journal releases it too. Otherwise complete
+the reserved run as [Act mode](#act-mode) describes. Do not discard reservations or intents. Restoring an
 arbitrary older same-run journal copy is not authenticated rollback: no external
 revision authority detects every manually substituted old copy.
 
@@ -467,9 +467,16 @@ completes the same run again. `phase: "completed"` ends the run.
 Every command takes the store lock. Between act planning and completion a
 durable journal pointer beside the store (`.<store-name>.sweep-pending.json`)
 reserves that entire store. Later runs, undo and retention exit `already running`
-even if report configuration changes. Inspect remains available. Recover by
-completing the reserved run with known results and uncertain for unknowns; do
-not delete its intents or reservation. The reservation is released only after
+even if report configuration changes. Inspect remains available and names a held
+reservation first: run id, phase, age, pending count, whether it is `leftover`,
+`live` or `unknown`, why, and for a leftover run the recovery step. The skill
+recovers a leftover run before sweeping: it writes nothing, completes the run
+with real receipts where a lookup finds them and `failed` with the reason
+otherwise, and keeps those items for a later sweep. A run that may be live is
+left alone. The rule that tells them apart is in the
+[plan/results contract](../INTERFACE.md#store-reservation-and-completion-safeguards).
+`run` over a completed run releases the reservation after publishing its report.
+Do not delete intents or the reservation. The reservation is released only after
 finalization and successful report publication. This prevents a second run from filing the same planned item or
 archiving it before the first run's results arrive.
 

@@ -1469,8 +1469,24 @@ change of configured report location. A later `run`, undo or retention exits
 with `already running` until the reserved run completes; `inspect` remains
 read-only. `complete` follows that pointer and accepts only its owning run id.
 After recording all results, finalizing the run and publishing its report it releases the reservation. The reservation keys are exactly `run_id`, `mode`, `journal`.
-To recover an interrupted plan, complete that run with known receipts and
-`uncertain` for unknown writes. Do not discard its reservation or intents.
+`run` over a completed act journal publishes its report and releases the
+reservation; a publication failure keeps it.
+To recover an interrupted plan, complete that run with known receipts and, for a
+leftover run, `failed` with the reason for every other intent. Do not discard its
+reservation or intents.
+
+While a reservation is held, `inspect` output starts with `reservation`:
+`run_id`, `mode`, `phase`, `age_seconds`, `pending`, `journal`, `state`
+(`leftover`, `live` or `unknown`), `reason` and `recovery` (the recovery step,
+null unless `leftover`). An unreadable reservation or journal gives only
+`state: "unknown"`, `reason` and `recovery: null`. An act plan records the
+planning tool's session id as `driver_session_id` in the journal payload. A
+planned act run is `leftover` only when that session is not reported open and its
+transcript and journal have both been quiet for more than 6 hours; `live` when it
+is open or either is newer; `unknown` without a recorded session or transcript,
+or when an open-session check failed. A planned undo is `unknown`: only the user
+finishes it. A completed run still reserved is `leftover`. `inspect` changes
+nothing and runs no record write or ask binding.
 
 Completion rechecks handoff byte/file snapshots, current repository status,
 open-session checks, and newly discovered sibling handoffs. Recorded dirty

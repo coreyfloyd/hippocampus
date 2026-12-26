@@ -395,3 +395,26 @@ def test_pre_removal_reservation_read_failure_stops_the_command(sandbox, monkeyp
     assert engine.main(['complete', '--run-id', run['run_id'], '--results', str(results)]) == 1
     assert 'transient reservation read failure' in capsys.readouterr().err
     assert root.exists() and source_path.exists() and engine.pending_path().exists()
+
+
+@pytest.mark.parametrize('published', [False, True], ids=['publication-failed', 'release-interrupted'])
+def test_run_releases_a_completed_reservation(sandbox, monkeypatch, capsys, published):
+    engine = in_process(sandbox, monkeypatch)
+    source(sandbox, loops=[])
+    run = act(sandbox)
+    results = sandbox[0] / 'empty.json'
+    results.write_text('[]')
+    args = ['complete', '--run-id', run['run_id'], '--results', str(results)]
+    if published:
+        reservation = engine.pending_path().read_text()
+        assert engine.main(args) == 0
+        engine.pending_path().write_text(reservation)
+    else:
+        failed = fail_report_once(engine, monkeypatch, lambda state: state['phase'] == 'completed')
+        assert engine.main(args) == 1 and failed
+    assert engine.pending_path().exists()
+    command(sandbox, 'run', '--scope', 'all')
+    assert not engine.pending_path().exists()
+    command(sandbox, 'run', '--scope', 'all')
+    report = Path(sandbox[0] / 'reports' / (run['run_id'] + '.md'))
+    assert 'binding work remains pending' not in report.read_text()

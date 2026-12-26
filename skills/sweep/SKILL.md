@@ -49,6 +49,45 @@ raised or presented, and suppresses repeats until a newer handoff or transcript
 write. Watch-only proposes asks without recording them as raised. Never read
 ask answers or interpret them as permission to wrap or close a session.
 
+## Recover a leftover run first
+
+When a `reservation` is held, `inspect` puts it first in its output: `run_id`,
+`mode`, `phase`, `age_seconds`, `pending`, `journal`, `state`, `reason` and
+`recovery`. Read it before judging anything; `run` refuses while it is held. This
+applies to Claude Code and Codex alike.
+
+A live run is told from a leftover one by the driver session the journal recorded
+when the run was planned. A planned act run is `leftover` only when that session
+is not reported open and both its transcript and the journal have been quiet for
+more than 6 hours. It is `live` when the session is open or either was written
+since. It is `unknown` when the journal names no session, no transcript is found,
+an open-session check failed, or the reservation or journal cannot be read. A
+completed run whose reservation was not released is `leftover`.
+
+`recovery` is null unless `state` is `leftover`. For `live` or `unknown`, leave
+the run and its reservation alone, do not judge or run a sweep, and report the
+`reason`. A run this session planned itself is not another driver: finish it
+under [Perform an act plan](#perform-an-act-plan). Otherwise only the user, after
+confirming the driver has stopped, can direct recovery of it. A user-started undo
+is never finished by a sweep.
+
+For a `leftover` run, recover first and then sweep in the same session:
+
+1. Read the entries with outcome `intent` from `payload.work` in the journal.
+2. Perform no write. Look up each intent's identity through its selected record
+   write or ask binding. With a real receipt, report `written` when the lookup
+   shows this run id wrote it, else `already_written`. Report every other intent
+   `failed` with the reason: not found, the lookup error, or no lookup for that
+   operation. A `native_step`, `apply_lesson` or `apply_knowledge` intent is
+   always `failed`. Never invent a receipt.
+3. Run `complete` with that run id and those results. Completion can add asks;
+   treat its new intents the same way and call `complete` again until `phase` is
+   `completed`.
+4. Run `inspect` again. The reservation is gone and the failed items are kept;
+   continue with the new sweep.
+
+## Judge the batch
+
 Judge only items with `offered: true`. The inspect output's `batch` names the
 sweep batch: at most `batch_size` of the oldest distinct items not yet judged.
 One copy of each item is offered; its copies in other handoffs carry `copy_of` and

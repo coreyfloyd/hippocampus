@@ -13,6 +13,7 @@ import json
 import math
 import os
 import re
+import shlex
 from pathlib import Path
 import socket
 import subprocess
@@ -57,6 +58,9 @@ APPLY_OPERATIONS = {'lessons': 'apply_lesson', 'knowledge': 'apply_knowledge'}
 ITEM_TYPES = {'lessons': 'lesson', 'knowledge': 'knowledge'}
 DELIVERED = ('pushed', checklist.lessons.PULL_REQUEST)
 OPEN_SESSION = 'session is open or active again'
+# A working driver writes its transcript at every step, so this much silence means it stopped.
+# shortcut: fixed, shorter than a nightly cadence; make it a setting if a live driver can stay silent longer.
+DRIVER_QUIET_SECONDS = 6 * 3600
 LESSON_FIELDS = ('target', 'change', 'added', 'evidence', 'commit', 'checkout', 'branch', 'delivery', 'attempts',
                  'default_branch', 'note', 'lesson_branch', 'local_commit', 'pull_request', 'surfaces')
 
@@ -1082,7 +1086,63 @@ def pending_path():
 
 def require_idle():
     if pending_path().exists() or pending_path().is_symlink():
-        raise RuntimeError('sweep already running: incomplete plan; complete the reserved run first')
+        raise RuntimeError('sweep already running: incomplete plan; complete the reserved run first '
+                           '(inspect names it and its recovery step)')
+
+
+def driver_state(report, journal, checks, now):
+    """Whether a planned act run's driver is `leftover`, `live` or `unknown`, and why."""
+    driver = report.get('driver_session_id')
+    if not driver:
+        return 'unknown', 'the journal names no driver session'
+    if checks['failed']:
+        return 'unknown', 'an open-session check failed'
+    if driver in checks['session_ids']:
+        return 'live', f'driver session {driver} is open'
+    try:
+        transcripts = transcript_index(os.path.expanduser('~'),
+                                       os.path.expanduser(os.environ.get('CODEX_HOME', '~/.codex'))).get(driver)
+        if not transcripts:
+            return 'unknown', f'no transcript found for driver session {driver}'
+        quiet = int(now - max(path.stat().st_mtime for path in [journal, *transcripts]))
+    except (OSError, ValueError, pickup.SourceError) as exc:
+        return 'unknown', f'driver activity cannot be read: {exc}'
+    reason = f'driver session {driver} and its journal were last written {quiet} seconds ago'
+    return ('leftover' if quiet > DRIVER_QUIET_SECONDS else 'live'), reason
+
+
+def held_reservation(checks, now):
+    """The held store reservation as inspect reports it; only a leftover run gets a recovery step."""
+    try:
+        reservation = read_reservation()
+        run_id, mode = reservation['run_id'], reservation['mode']
+        path, report = reserved_operation(run_id, mode)
+        journal = journal_path(path)
+        started = timestamp(report['started_at']) if 'started_at' in report else journal.stat().st_mtime
+        pending = (sum(row.get('outcome') == 'intent' for row in report['work']) if mode == 'act'
+                   else len(report['work']) if report['phase'] == 'planned' else 0)
+        if report['phase'] == 'completed':
+            state, reason = 'leftover', 'the run completed but its reservation was not released'
+        elif mode == 'undo':
+            state, reason = 'unknown', 'a user-started undo; only the user finishes it, with complete-undo'
+        else:
+            state, reason = driver_state(report, journal, checks, now)
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        return dict(state='unknown', reason=str(exc), recovery=None)
+    recovery = None
+    if state == 'leftover':
+        verb = 'complete' if mode == 'act' else 'complete-undo'
+        step = (f'python3 {shlex.quote(str(HERE / "sweep.py"))} {verb} --run-id {run_id} '
+                '--results <results-file>')
+        if report['phase'] == 'completed':
+            recovery = f'Write [] to a results file, then run: {step}'
+        else:
+            recovery = (f'Before judging or running a new sweep, and writing nothing: for each intent in '
+                        f'payload.work of {journal}, look up its identity; report written or already_written only with a real receipt, '
+                        f'otherwise failed with the reason. Then run: {step} . Repeat for new intents until '
+                        'phase is completed, then inspect again.')
+    return dict(run_id=run_id, mode=mode, phase=report['phase'], age_seconds=int(now - started),
+                pending=pending, journal=str(journal), state=state, reason=reason, recovery=recovery)
 
 
 def save_act(path, report):
@@ -1352,6 +1412,7 @@ def plan_act(report, discovery, ask, config, path, persist=None):
     for candidate in discovery['candidates']:
         candidate['planned_source'] = True
     report.update(mode='act', phase='planned', work=[], undo_items=[],
+                  driver_session_id=handoff.ambient_session_id(),
                   discovery=discovery, ask_bound=ask is not None, ask_binding=ask)
     if report.get('auto_apply'):
         report['persist_binding'] = persist
@@ -2610,9 +2671,15 @@ def main(argv=None):
                         path, saved = reserved_operation(reservation['run_id'], 'act')
                         envelope = read_journal(journal_path(path))
                         expected = render_report(saved, journal_path(path), envelope['revision'])
-                        if (saved['scope'] == args.scope and not path.is_symlink()
-                                and (not path.exists() or path.read_text() != expected)):
+                        repair = (saved['scope'] == args.scope and not path.is_symlink()
+                                  and (not path.exists() or path.read_text() != expected))
+                        # A completed run has nothing left to reserve the store for, once published.
+                        completed = saved['phase'] == 'completed'
+                        if repair or completed:
                             publish_committed(path, saved)
+                        if completed:
+                            pending_path().unlink()
+                        if repair:
                             print(json.dumps(dict(report=str(path), journal=str(journal_path(path)),
                                 run_id=saved['run_id'], phase=saved['phase'], work=saved['work'])))
                             return 0
@@ -2635,6 +2702,9 @@ def main(argv=None):
             offer(discovery, record, config['batch_size'])
             discovery['batch']['apply_limit'] = config['apply_limit']
             if args.command == 'inspect':
+                # First in the output, so a driver reads it before judging anything.
+                if pending_path().exists() or pending_path().is_symlink():
+                    discovery = {'reservation': held_reservation(checks, started.timestamp()), **discovery}
                 print(json.dumps(discovery, indent=2))
                 return 0
             if args.command == 'resolve-destination':
