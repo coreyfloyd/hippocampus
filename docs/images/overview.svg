@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" role="img" aria-labelledby="overview-title overview-desc">
   <title id="overview-title">How the parts of Hippocampus relate</title>
-  <desc id="overview-desc">A session in Claude Code or Codex writes a handoff through checkpoint or checklist and captures knowledge through knowledge-capture. Sources become a meeting record through meeting-capture or a research report through research-topic. You approve or decline each proposed change: lessons in the handoff reach rules and the agent harness through improve-harness, and absorb carries captures and research to the wiki through wiki-compile and to documents and follow-up work. Through pickup, the next session resumes from its handoff under the improved rules, with the wiki to read.</desc>
+  <desc id="overview-desc">A session in Claude Code or Codex writes a handoff through checkpoint or checklist and captures knowledge through knowledge-capture. Sources become a meeting record through meeting-capture or a research report through research-topic. You approve or decline each proposed change, though record filing, a clearly stated decision's record and opt-in auto_apply need no approval; lessons in the handoff reach rules and the agent harness through improve-harness, and absorb carries captures and research to the wiki through wiki-compile and to documents and follow-up work. Through pickup, the next session resumes from its handoff under the improved rules, with the wiki to read.</desc>
 <style>
     :root {
       --bg: #f7f8fa;
@@ -144,5 +144,5 @@
     <path d="M1010,418 L1010,456 L20,456 L20,181 L40,181" class="edge"/>
     <text x="40" y="478" class="skill" data-skill="pickup">pickup</text><text x="100" y="478" class="small">the next session resumes from its handoff, under the improved rules, with the wiki to read</text>
   </g>
-  <text data-approval-note="true" x="40" y="504" class="small">Every change is proposed first and runs only once approved.</text>
+  <text data-approval-note="true" x="40" y="504" class="small">Changes are proposed first and run once approved, except record filing, a clearly stated decision's record and opt-in auto_apply.</text>
 </svg>
