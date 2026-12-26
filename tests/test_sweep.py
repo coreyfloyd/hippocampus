@@ -31,13 +31,19 @@ def readable_rows(text, row):
             and all(value in line for value in values(row))]
 
 
+def unfiled(section):
+    """The judged items a completed run retains: not written, found written or dropped."""
+    return [row for row in section['filing_outcomes']
+            if row['outcome'] not in ('written', 'already_written', 'dropped')]
+
+
 def assert_readable_report(text, data):
     assert '```json' not in text
     assert '## Structured data' not in text
     if data['mode'] in ('act', 'undo'):
         assert 'Sweep journal:' in text and 'committed revision' in text
     rows = ([row for section in data['directories'].values()
-             for key, entries in section.items() if key not in ('unfiled_items',)
+             for entries in section.values()
              for row in entries if row.get('outcome') not in ('not offered', 'ambiguous identity')]
             if 'directories' in data else data['items'])
     for row in rows:

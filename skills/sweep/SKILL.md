@@ -314,7 +314,12 @@ JSON recovery state with `format`, `report`, `revision`, `payload`. Act uses
 `<run-id>.journal.json`; undo uses `<run-id>.undo.journal.json`. Only the journal
 is authoritative. Never extract recovery state from Markdown. Watch-only and
 retention write only their human report, no journal. Reports omit unoffered item
-rows and empty sections; the journal retains every detail and discovery candidate.
+rows and empty sections; the journal retains every judged row and discovery candidate.
+
+`complete` and `complete-undo` commit the journal around each effect outside it and
+once as the call ends, not once per result. **After an interrupted or failed call,
+run the same command with the same results file**; a result you leave out is
+recorded as `uncertain` (act) or `failed` (undo).
 
 Every save commits the journal before publishing its report. A publication
 failure exits nonzero, names the committed journal and keeps its reservation;

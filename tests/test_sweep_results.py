@@ -9,7 +9,7 @@ from test_record_writes import record_write
 
 import pytest
 from test_sweep import (sandbox, source, command, decisions, bound_profile,
-                        outside_report_snapshot, write_receipt, FIXTURE, archive_test_repository, assert_readable_report, read_run)
+                        outside_report_snapshot, write_receipt, FIXTURE, archive_test_repository, assert_readable_report, read_run, unfiled)
 
 
 def rewrite_run(path, run):
@@ -135,7 +135,7 @@ def test_tripwire_is_global_and_retains_excess_sources(sandbox):
     asks = [w for w in run['work'] if w['operation'] == 'ask']
     assert len(asks) == 1 and 'limit reached' in asks[0]['text']
     done = complete(sandbox, run)
-    assert sum(len(s['unfiled_items']) for s in done['directories'].values()) == 2
+    assert sum(len(unfiled(s)) for s in done['directories'].values()) == 2
     assert len(list(sandbox[1].glob('*.json'))) == 2
 
 
@@ -163,10 +163,10 @@ def test_all_operations_are_planned_and_no_binding_executes(sandbox, rule, opera
     if rule == 'R4':
         assert run['work'][0]['native_step'] == 'knowledge'
         done = complete(sandbox, run, ['carried'])
-        assert done['directories'][str(sandbox[0])]['unfiled_items']
+        assert unfiled(done['directories'][str(sandbox[0])])
         return
     done = complete(sandbox, run)
-    assert not done['directories'][str(sandbox[0])]['unfiled_items']
+    assert not unfiled(done['directories'][str(sandbox[0])])
     undo = json.loads(command(sandbox, 'undo', '--run-id', done['run_id'], '--user-started').stdout)
     reversal = read_run(undo['report'])
     if rule != 'R3':
@@ -628,7 +628,7 @@ def test_sweep_native_steps_are_unattended_carry_only(sandbox, destination):
     assert work['command'] == '/hippocampus:' + ('knowledge-capture' if destination == 'knowledge' else 'improve-harness')
     done = complete(sandbox, run, ['carried'])
     assert path.exists()
-    assert done['directories'][str(sandbox[0])]['unfiled_items']
+    assert unfiled(done['directories'][str(sandbox[0])])
     assert not any(row['kind'] == 'record' for row in done['undo_items'])
 
 
@@ -653,7 +653,7 @@ def test_native_r4_ask_is_delivered_but_never_consumes_sweep_item(sandbox, kind)
     assert work['ask']['text'] == item['context']
     done = complete(sandbox, run, ['written'])
     assert path.exists()
-    assert done['directories'][str(sandbox[0])]['unfiled_items']
+    assert unfiled(done['directories'][str(sandbox[0])])
     assert done['directories'][str(sandbox[0])]['asks_raised'][0]['receipt']
 
 
