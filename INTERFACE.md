@@ -192,8 +192,8 @@ timezone. Activity is the newest entry in the session's transcript outside pass 
 turns: a turn whose prompt starts with `Scheduled durable checkpoint` (also inside one
 `<hc …>` relay wrapper), `Keep-warm wake:` or `Timed checkpoint:` lasts until the next
 substantive prompt. Loader-generated skill instructions (`Base directory for this skill:`
-and the checkpoint skill's already-loaded notice) stay inside an existing pass; they
-never start a new work turn. This text fallback applies only during a pass. A genuine
+and the checkpoint skill's already-loaded and loaded-earlier notices) stay inside an
+existing pass; they never start a new work turn. This text fallback applies only during a pass. A genuine
 user request, including a manually invoked checkpoint command, starts work again.
 So the scheduler's prompt must start with `Scheduled durable checkpoint`.
 A pass is due only with activity: before the first pass (no `--last-pass`), any activity

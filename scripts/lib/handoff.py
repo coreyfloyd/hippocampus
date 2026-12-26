@@ -400,9 +400,13 @@ def last_activity(session_id: str, harness: str | None = None) -> datetime | Non
                     when = None
                 text = incoming_text(row, codex)
                 # Skill loaders write user-shaped instructions inside the current pass.
+                # The prefixes stop before " Arguments:", which is absent without arguments.
                 skill_continuation = in_pass and text and text.startswith((
                     "Base directory for this skill:",
-                    "Skill /hippocampus:checkpoint is already loaded above; instructions unchanged. Arguments:"))
+                    "Skill /hippocampus:checkpoint is already loaded above; instructions unchanged.",
+                    # Written after a compaction.
+                    "Skill /hippocampus:checkpoint was loaded earlier (see the invoked-skills reminder above); "
+                    "this is a NEW invocation — follow those instructions now, including any setup steps."))
                 if text and not text.startswith(INJECTED_PREFIXES) and not skill_continuation:
                     # Rows written just before a prompt (turn start, injected
                     # context, a queued prompt) belong to that prompt's turn.
