@@ -753,6 +753,25 @@ settled-identities.jsonl                # append-only JSON lines, one receipt pe
 No example is required: the store is a receipt log, outside the three captured
 output formats above.
 
+### Owed-ask list
+
+Location: `owed-asks.jsonl` beside the session ledgers, one per machine. With
+`owed_asks` on, a confirmed or `uncertain` comment or new ticket for an owed item
+adds a line before the ask is tried, and the ask receipt adds another. Until the
+second, no R1 or R6 row drops that item and no pickup settlement naming only its
+ticket settles it.
+
+```text
+owed-asks.jsonl                         # append-only JSON lines
+├── identity                            # session_id, produced_at, text (the item's context)
+├── text                                # instead, for an item without its own session and time
+├── tickets                             # ticket references known when the write was noted
+└── asked                               # true on the line added once the ask has its receipt
+```
+
+No example is required: it is a list of item names, outside the three captured
+output formats above.
+
 ### Pre-compaction backups
 
 Location: `pre-compact-<YYYYMMDD_HHMMSS>.json` in the resolved backup

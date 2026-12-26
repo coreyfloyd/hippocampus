@@ -163,7 +163,10 @@ checklist or writing a ledger marker.
 When the report has `record_read`, its `command` names the user's skill and
 `requests` holds the JSON inputs to run it with. **You, the agent, run that skill**;
 the script never executes its name as a shell command. Read the bound skill and
-run it once for each prepared request, respecting its read-only contract:
+run it once for each prepared request. `ticket_status`, `open_ticket_search` and
+`waiting_status` are read-only. A
+`commitments` read may file asks and report them, so a caller that must not write
+passes `--no-commitments`:
 
 - `ticket_status` asks for the distinct ticket references in handoff open-loop
   `anchor.ticket` pointers, spilled items included. Keep the reference strings intact. Each requested
@@ -209,8 +212,20 @@ report why unavailable before delivering the briefing. Validation establishes
 response shape and requested-reference coverage, not independent record accuracy;
 attribute the state to the binding and do not invent additional current state.
 
-This read makes no record writes and instructs no re-claim. List carried items;
-any transfer belongs to the user's own tools.
+A `commitments` response may carry `settlements`: items of the handoff the read
+filed, dropped or found done. The helper writes a settlement receipt for each one
+that matches and leaves it out of the report, so do not list it as open. Render its
+`Settlement from record` lines, unmatched rows included. A failed or invalid
+response settles nothing. A `filed` row that names only the ticket of an owed item
+still missing its ask settles nothing either: the item stays open and the next
+filing attempt files the ask. Items with an earlier receipt are left out of the briefing
+(the wrap's `Unfiled items:` next action included),
+both requests and `inherited_to_file`. Show `Ask from handoff` lines as links to asks:
+each was filed for an item marked `owed` while the user profile's `owed_asks` setting
+was on.
+
+Apart from what a `commitments` read files, this procedure makes no record writes and
+instructs no re-claim. List carried items; any transfer belongs to the user's own tools.
 
 With `carry_limit_mode: "spill"`, the written handoff holds the newest own items
 first, then the newest inherited items under `carry_limit`; unretained items always
@@ -279,7 +294,7 @@ is absent or terminal; a present `status` that is not terminal keeps it carried;
 resume, and compaction continue a session; a written brief or pasted prompt
 without pickup starts its own chain. Do not copy earlier history in by hand.
 
-The session running pickup is the **successor**; the session whose handoff it selected is the **resumed session**. Keep carried items' original session identity. Session-bound contracts such as pending approvals, pending replies, granted scopes, and any other record keyed by session id may also need transfer. Pickup makes no record writes; any transfer of session-bound contracts is left to the user's own tools. Listing candidates does not select a session.
+The session running pickup is the **successor**; the session whose handoff it selected is the **resumed session**. Keep carried items' original session identity. Session-bound contracts such as pending approvals, pending replies, granted scopes, and any other record keyed by session id may also need transfer. Apart from what a `commitments` read files, pickup makes no record writes; any transfer of session-bound contracts is left to the user's own tools. Listing candidates does not select a session.
 
 ## Distinct from `/hippocampus:wip`
 

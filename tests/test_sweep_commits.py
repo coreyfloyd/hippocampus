@@ -7,6 +7,7 @@ import time
 import pytest
 
 from test_auto_apply_lessons import clone_pair, git
+from test_owed_asks import filed_row, owed_item, sweep_run
 from test_sweep import (ENGINE, archive_test_repository, bound_profile, command, decisions, read_run,  # noqa: F401
                         sandbox, source, write_receipt)
 from test_sweep_apply import (CHOICES, PRODUCER, agent, assessment, configure, in_process, knowledge, knowledge_root,
@@ -173,6 +174,25 @@ def test_interrupted_delivered_ask_is_written_to_its_ledger_once(sandbox, monkey
     assert_recorded(run)
     ask, = run['directories'][str(sandbox[0])]['asks_raised']
     assert ask['outcome'] == 'written' and ask['receipt'] and 'applying' not in ask
+
+
+@MOMENTS
+@pytest.mark.parametrize('fact', ['tickets', 'asked'])
+def test_interrupted_owed_ask_is_recorded_and_raised_once(sandbox, monkeypatch, fact, moment):
+    path = source(sandbox, loops=[owed_item('Finish the report', session='source')])
+    planned = sweep_run(sandbox, owed=True)
+    engine = in_process(sandbox, monkeypatch)
+    done, armed = interrupt(engine, monkeypatch, engine.checklist, '_add_owed_asks_line', moment,
+                            lambda item, **facts: fact in facts)
+    report, = (sandbox[0] / 'reports').rglob('*' + planned['run_id'] + '.md')
+    run = drive(engine, sandbox, {'report': str(report)}, written)
+    assert done and not armed
+    assert_recorded(run)
+    assert [work['operation'] for work in run['work']] == ['comment', 'ask']
+    row = filed_row(sandbox, run)
+    assert row['outcome'] == 'written' and row['ask_status'] == 'filed' and not path.exists()
+    lines = engine.checklist._owed_asks_lines(row['item'])[2]
+    assert [('tickets' in line, line.get('asked')) for line in lines] == [(True, None), (False, True)]
 
 
 @MOMENTS

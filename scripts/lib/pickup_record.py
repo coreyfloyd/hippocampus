@@ -10,11 +10,14 @@ import os
 from pathlib import Path
 import sys
 
-from checklist import ask_binding, compose, has_ask_owner, load_profile, record_read_binding
+from checklist import (UNFILED, ask_binding, compose, has_ask_owner, load_profile, owed_ask_due, owed_ask_tickets,
+                       record_read_binding)
 import record_write
 from record_read import verdict
-from handoff import (ambient_session_id, carried_items, carry_limit, pickup_filing, record_pickup,
-                     retained_session_items, session_item_identity, spill_line)
+from handoff import (_session_item_rows, ambient_session_id, carried_items, carry_identity, carry_limit,
+                     loop_receipt_identity, pickup_filing, receipt_key, record_pickup, retained_session_items,
+                     session_item_identity, settle_session_items, settled_identities, settlement_receipt,
+                     spill_line, write_settlement_receipts)
 
 
 UNBOUND = 'No record read is bound.'
@@ -29,6 +32,125 @@ def profile_path():
     configured = os.environ.get('CHECKLIST_USER_PROFILE')
     return (Path(configured) if configured else Path(
         os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config'))) / 'hippocampus/checklist-profile.md'), bool(configured)
+
+
+def settled_key(item, handoff):
+    """The identity a settlement receipt names for this item, else None."""
+    if not isinstance(item, dict):
+        return None
+    return carry_identity(item) or receipt_key(loop_receipt_identity(item, handoff))
+
+
+def without_settled_texts(next_action, loops, handoff, settled):
+    """The wrap's unfiled-items line without the items settled since it was written."""
+    if not (isinstance(next_action, str) and next_action.startswith(UNFILED)):
+        return next_action
+    # The line names spilled items too, which only the producing session's ledger still holds.
+    ledger, _ = _session_item_rows(handoff['subject'].get('session_id') or '')
+    copies = [*loops, *(item for items in ledger.values() for item in items)]
+    texts = {True: set(), False: set()}
+    for item in copies:
+        if isinstance(item, dict) and isinstance(item.get('context'), str):
+            texts[bool(settled(item))].add(item['context'])
+    body = '; ' + next_action[len(UNFILED):] + '; '
+    for text in sorted(texts[True] - texts[False], key=len, reverse=True):
+        body = body.replace('; ' + text + '; ', '; ')
+    return UNFILED + body[2:-2] if body[2:-2] else 'Session finished.'
+
+
+def drop_settled(report):
+    """Leave items with a settlement receipt out of everything this pickup shows, requests or files."""
+    if report.get('source') != 'handoff' or 'error' in report:
+        return
+    handoff, store = report['handoff'], settled_identities()
+
+    def settled(item):
+        return settled_key(item, handoff) in store
+
+    gone, renamed = set(), {}
+    written = handoff['resume'].get('open_loops')
+    written = list(written) if isinstance(written, list) else []
+    for resume in (handoff['resume'], report.get('resume') or {}):
+        before = resume.get('next_action')
+        after = without_settled_texts(before, written, handoff, settled)
+        if after != before:
+            resume['next_action'] = renamed[before] = after
+        loops = resume.get('open_loops')
+        if isinstance(loops, list):
+            gone.update(prefix + json.dumps(loop, ensure_ascii=False) for loop in loops if settled(loop)
+                        for prefix in ('', 'Commitments from handoff: '))
+            resume['open_loops'] = [loop for loop in loops if not settled(loop)]
+    filing = handoff.get('filing')
+    if isinstance(filing, dict) and isinstance(filing.get('items'), list):
+        filing['items'] = [row for row in filing['items']
+                           if not (isinstance(row, dict) and settled(row.get('item')))]
+    report['briefing'] = [dict(row, line=renamed[row['line']]) if row['line'] in renamed else row
+                          for row in report['briefing'] if row['line'] not in gone]
+    pending = report.get('inherited_to_file')
+    if pending:
+        items = [item for item in pending['items'] if not settled(item)]
+        if items:
+            report['inherited_to_file'] = {'count': len({session_item_identity(item) for item in items}),
+                                           'items': items}
+        else:
+            del report['inherited_to_file']
+
+
+def settle_from_record(report, rows):
+    """A receipt for each settlement naming an item of the handoff read; any other changes nothing.
+
+    A ticket alone does not settle owed work whose ask is still missing.
+    """
+    if not rows:
+        return
+    session_id = ambient_session_id()
+    if not session_id:
+        line(report, 'Settlements from record: not applied; no current session id',
+             'validated: environment read')
+        return
+    handoff = report['handoff']
+    try:
+        items = {}
+        for copy_ in carried_items(handoff, handoff['subject'].get('session_id', '')):
+            key = settled_key(copy_['item'], handoff)
+            if key:
+                items.setdefault(key, copy_['item'])
+        store = settled_identities()
+        receipts, matched, outcomes = [], [], []
+        for row in rows:
+            identity, disposition, destination = row['identity'], row['disposition'], row['destination']
+            key = receipt_key(identity)
+            named = f"{disposition}: {destination}: {identity['text']}"
+            item = items.get(key)
+            if item is None:
+                outcomes.append(('already settled; nothing changed: ' if key in store
+                                 else 'matched no item of the handoff; nothing changed: ') + named)
+            elif key[2] == 'untyped_loop' and disposition != 'dropped':
+                outcomes.append('an untyped loop settles only as dropped; nothing changed: ' + named)
+            elif disposition == 'filed' and owed_ask_due(item) and destination in owed_ask_tickets(item):
+                outcomes.append('owed work still has no ask, which a ticket alone does not replace; '
+                                'nothing changed: ' + named)
+            else:
+                dropped = disposition == 'dropped'
+                reason = (f'dropped by the record read: {destination}' if dropped
+                          else f'{disposition}, as the record read reported')
+                receipt = settlement_receipt(item, session_id, disposition, reason,
+                                             None if dropped else destination, handoff=handoff)
+                if receipt:
+                    receipts.append(receipt)
+                    matched.append(item)
+                    outcomes.append('settled ' + named)
+                else:
+                    outcomes.append('matched no item of the handoff; nothing changed: ' + named)
+        # Receipts first: the ledger marks only what the machine's store now holds.
+        write_settlement_receipts(receipts)
+        settle_session_items(matched, session_id)
+    except (OSError, ValueError) as error:
+        line(report, 'Settlements from record: not applied: ' + ' '.join(str(error).split()),
+             'validated: settled-identity store write')
+        return
+    for outcome in outcomes:
+        line(report, 'Settlement from record ' + outcome, 'validated: record-read validator and handoff identity')
 
 
 def inherited(session_id):
@@ -180,6 +302,9 @@ def complete(report, responses):
                  'validated: record-read response check')
             continue
         read['results'][kind] = response
+        if kind == 'commitments':
+            settle_from_record(report, response.get('settlements'))
+            drop_settled(report)
         label = 'Tickets from record' if kind == 'ticket_status' else 'Commitments from record'
         if not response['rows']:
             line(report, label + ': none (validated empty response)',
@@ -214,6 +339,7 @@ def main():
                 report.update(error='chain_copy_failed', message=str(error))
                 print(json.dumps(report, ensure_ascii=False, indent=2))
                 return 1
+        drop_settled(report)
     report = prepare(report, args.no_commitments)
     if session_id:
         settle_inherited(report, session_id)

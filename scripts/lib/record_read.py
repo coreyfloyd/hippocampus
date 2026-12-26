@@ -8,6 +8,9 @@ import sys
 
 KINDS = ('ticket_status', 'commitments', 'open_ticket_search', 'waiting_status')
 ROW_FIELDS = ('reference', 'title', 'state', 'link')
+# The optional settlements of a commitments response: what the read itself filed or found finished.
+IDENTITY_FIELDS = ('session_id', 'produced_at', 'type', 'text')
+SETTLEMENT_DISPOSITIONS = ('filed', 'dropped', 'done')
 
 
 def _object(pairs):
@@ -32,6 +35,31 @@ def _fields(value, required, location):
         raise ValueError(f'{location}: unknown fields {", ".join(extra)}')
 
 
+def _settlements(value):
+    if not isinstance(value, list):
+        raise ValueError('settlements must be an array')
+    identities = set()
+    for index, row in enumerate(value):
+        location = f'settlements[{index}]'
+        if not isinstance(row, dict):
+            raise ValueError(f'{location} must be an object')
+        _fields(row, ('identity', 'disposition', 'destination'), location)
+        identity = row['identity']
+        if not isinstance(identity, dict):
+            raise ValueError(f'{location}.identity must be an object')
+        _fields(identity, IDENTITY_FIELDS, location + '.identity')
+        for field, text in [*((f'identity.{name}', identity[name]) for name in IDENTITY_FIELDS),
+                            ('destination', row['destination'])]:
+            if not isinstance(text, str) or not text.strip():
+                raise ValueError(f'{location}.{field} must be a non-empty string')
+        if row['disposition'] not in SETTLEMENT_DISPOSITIONS:
+            raise ValueError(f'{location}.disposition must be one of ' + ', '.join(SETTLEMENT_DISPOSITIONS))
+        key = tuple(identity[name] for name in IDENTITY_FIELDS)
+        if key in identities:
+            raise ValueError(f'{location}: duplicate identity')
+        identities.add(key)
+
+
 def verdict(text, expected=None):
     """Return (exit status, verdict); an explicit binding error has status 2."""
     try:
@@ -53,7 +81,10 @@ def verdict(text, expected=None):
             raise ValueError('unknown shape: kind must be ticket_status, commitments, open_ticket_search, waiting_status, or error')
         if expected is not None and kind != expected:
             raise ValueError(f'expected {expected}, got {kind}')
-        _fields(response, ('kind', 'rows'), kind)
+        optional = ('settlements',) if kind == 'commitments' and 'settlements' in response else ()
+        _fields(response, ('kind', 'rows', *optional), kind)
+        if optional:
+            _settlements(response['settlements'])
         rows = response['rows']
         if not isinstance(rows, list):
             raise ValueError('rows must be an array')

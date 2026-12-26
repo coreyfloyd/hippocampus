@@ -1009,7 +1009,11 @@ def record_pickup(path: str, data: Mapping[str, Any], session_id: str) -> int:
     receipts, closed = closing_receipts([*loops, *carried, *unsupplied_retained(predecessor, loops)],
                                         session_id, store)
     store |= {receipt_key(receipt["identity"]) for receipt in receipts}
+    links = ask_links(data["resume"], predecessor)
     if predecessor == session_id:
+        for link in links:
+            if link not in ask_links({}, session_id):
+                append_ledger(session_id, {"kind": "ask_link", "link": link})
         retain_session_facts(data["resume"], session_id)
         retain_session_items(carried, session_id, foreign=True, store=store)
         if receipts:
@@ -1035,6 +1039,7 @@ def record_pickup(path: str, data: Mapping[str, Any], session_id: str) -> int:
             items.setdefault(identity, []).append(dict(item))
     rows += [{"kind": "session_item", "identity": list(identity), "items": _distinct(copies)}
              for identity, copies in items.items()]
+    rows += [{"kind": "ask_link", "link": link} for link in links]
     rows += [{"kind": "resumed_chain", "record": record} for record in chain]
     rows.append({"kind": "resumed_handoff", "handoff": selected, "data": data})
     existing = _ledger_records(ledger_path(session_id))
@@ -1774,6 +1779,18 @@ def project_references(resume: Mapping[str, Any]) -> list[str]:
     return list(projects)
 
 
+def ask_links(resume: Mapping[str, Any], session_id: str) -> list[Any]:
+    """Links to the asks filed for owed work: the supplied ones and this session ledger's, each once."""
+    supplied = resume.get("ask_links")
+    links: list[Any] = []
+    for link in [*(supplied if isinstance(supplied, list) else []),
+                 *(row["link"] for row in (_ledger_records(ledger_path(session_id)) if session_id else [])
+                   if row.get("kind") == "ask_link")]:
+        if link not in links:
+            links.append(link)
+    return links
+
+
 def validate_ticket_facts(resume: Mapping[str, Any]) -> None:
     tickets = resume.get("touched_tickets", [])
     if not isinstance(tickets, list) or any(not isinstance(t, str) or not t.strip() for t in tickets):
@@ -1899,6 +1916,8 @@ def overlay_checkpoint(supplied: Mapping[str, Any], cwd: str, session_id: str, t
             # Like other malformed input, preserve it for post-write lint.
             pass
         resume["resumed_chain"] = resumed_chain(session_id)
+        if links := ask_links(resume, session_id):
+            resume["ask_links"] = links
         try:
             projects = project_references(resume)
             for fact in _ledger_records(ledger_path(session_id)) if session_id else []:
