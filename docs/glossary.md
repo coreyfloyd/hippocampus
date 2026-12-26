@@ -331,6 +331,10 @@ _Avoid_: digest, summary
 The complete authoritative JSON recovery state of one act or undo sweep run, including discovery, intents, results, receipts and undo records. It is committed atomically before its derived sweep report. Scoped to sweep, distinct from the slim-harness edit journal; watch-only and retention have no sweep journal.
 _Avoid_: recovery report, embedded state
 
+**Report pruning**:
+`sweep.py prune-reports`: deletion of the sweep reports and sweep journals of runs older than a window, when the user or their scheduler runs it. A reserved, unfinished or unreadable run is kept. A run whose journal is pruned can no longer be undone. Distinct from retention, which deletes archived handoffs.
+_Avoid_: retention, cleanup, report rotation
+
 ## Touched repository
 
 A checkout in the current session's ledger, recorded from a tool call's working directory or an edit tool's changed file, plus checkouts the agent names during checklist. The shared checked-checkout list is additive: the agent can add, never remove. Each checkout is checked for uncommitted changes and current-HEAD commits absent from every remote-tracking branch. The saved line names each checkout and branch; its claim covers only that list. Shell-only targets not named by the agent, other local branches, other worktrees, and predecessor-only checkouts are accepted limits.
