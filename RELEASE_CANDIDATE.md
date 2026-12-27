@@ -2,7 +2,7 @@
 
 ## Scope
 
-Prepare a patch package for Claude Code and Codex from the complete range since v0.22.0. It is a patch version: callers have nothing to change. It fixes session ledger growth and two nightly sweep problems, and adds two maintenance commands. This is preparation, not publication or an announcement of the Public launch milestone.
+Prepare a patch package for Claude Code and Codex from the complete range since v0.22.0. It is a patch version: callers have nothing to change. It fixes session ledger growth and two nightly sweep problems, and adds two maintenance commands. This patch is separate from the Public launch milestone.
 
 ## Included
 
@@ -35,9 +35,20 @@ The sweep can offer an item again after it was already settled ([issue 711](http
 
 Claude Code and Codex share these changes. This change prepares metadata and documentation only; signing, tagging, publication, installation and approval messages are outside its scope. The release owner verifies full CI and freezes the unsigned candidate from the clean merged commit.
 
-## Publication status
+## Publication verification
 
-0.22.1 is not published: it has no tag, signature or release assets.
+[Hippocampus 0.22.1](https://github.com/coreyfloyd/hippocampus/releases/tag/v0.22.1) was published on December 26, 2026 (Mountain time) after [main CI](https://github.com/coreyfloyd/hippocampus/actions/runs/52002203382) passed. The remote annotated tag `v0.22.1` resolves to `be3d47e73c61353ff0e5e22bb289c02b74e9d983`.
+
+All six assets were downloaded from the public release.
+
+- `hippocampus-0.22.1.tar.gz`
+- `hippocampus-0.22.1.tar.gz.sha256`
+- `hippocampus-0.22.1.tar.gz.asc`
+- `hippocampus-release.asc`
+- `install-release.sh`
+- `verify-release.sh`
+
+The public key and both scripts matched the tagged files byte for byte. The verifier accepted the checksum signature against the pinned fingerprint and verified the archive SHA-256 `03fc114d22e0fb7a692392c7243ee46872a9b399fc408ed41cf8b7164dfc6aaa`.
 
 ## Release notes
 
