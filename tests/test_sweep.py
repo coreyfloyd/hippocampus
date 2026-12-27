@@ -1567,14 +1567,21 @@ def test_a_decision_the_handoff_claims_was_filed_needs_a_decisions_record_hit(sa
 
 
 @pytest.mark.parametrize('provider', ['claude', 'codex'])
+@pytest.mark.parametrize('spilled', [False, True])
 @pytest.mark.parametrize('receipt_time,kept', [('2026-12-20T00:00:00Z', False),
                                                ('2020-01-01T00:00:00Z', True)])
-def test_typed_receipt_skips_exact_item_and_names_earlier_kept_copy(sandbox, provider, receipt_time, kept):
+def test_typed_receipt_skips_exact_item_and_names_earlier_kept_copy(sandbox, provider, spilled, receipt_time, kept):
     sandbox[3]['HIPPOCAMPUS_HARNESS'] = provider
     item = {'type': 'progress', 'context': 'Completed task', 'session_id': 'source',
             'produced_at': '2026-01-01T00:00:00Z', 'disposition': 'consider'}
     other = dict(item, produced_at='2026-01-02T00:00:00Z')
-    source(sandbox, loops=[item, other])
+    path = source(sandbox, loops=[item, other])
+    if spilled:
+        data = json.loads(path.read_text())
+        data['spilled_count'] = 1
+        path.write_text(json.dumps(data))
+        old = int(time.time()) - 5 * 86400
+        os.utime(path, (old, old))
     store = Path(sandbox[3].get('HANDOFF_LEDGER_DIR') or sandbox[1].parent) / 'settled-identities.jsonl'
     store.parent.mkdir(parents=True, exist_ok=True)
     store.write_text(json.dumps({'identity': {'session_id': 'source', 'produced_at': item['produced_at'],
@@ -1590,6 +1597,31 @@ def test_typed_receipt_skips_exact_item_and_names_earlier_kept_copy(sandbox, pro
     section = result['directories'][str(sandbox[0])]
     row, = section['handoffs_kept']
     assert bool(row['kept_open']) is kept
+
+
+@pytest.mark.parametrize('provider', ['claude', 'codex'])
+@pytest.mark.parametrize('spilled', [False, True])
+@pytest.mark.parametrize('finished', [{'disposition': 'done'}, {'status': 'done'}])
+def test_finished_receipted_copy_is_counted_but_not_kept(sandbox, provider, spilled, finished):
+    sandbox[3]['HIPPOCAMPUS_HARNESS'] = provider
+    item = {'type': 'progress', 'context': 'Completed task', 'session_id': 'source',
+            'produced_at': '2026-01-01T00:00:00Z', 'disposition': 'consider', **finished}
+    path = source(sandbox, loops=[item])
+    if spilled:
+        data = json.loads(path.read_text())
+        data['spilled_count'] = 1
+        path.write_text(json.dumps(data))
+    ledger = Path(sandbox[3].get('HANDOFF_LEDGER_DIR') or sandbox[1].parent) / 'settled-identities.jsonl'
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    ledger.write_text(json.dumps({'identity': {'session_id': 'source', 'produced_at': item['produced_at'],
+                                               'type': 'progress', 'text': item['context']},
+                                  'disposition': 'done', 'reason': 'finished', 'destination': None,
+                                  'settled_at': '2020-01-01T00:00:00Z', 'settled_by': 'maintainer'}) + '\n')
+    discovery = json.loads(command(sandbox, 'inspect', '--scope', 'all').stdout)
+    assert len(discovery['candidates']) == 1, discovery
+    candidate, = discovery['candidates']
+    assert candidate['settled_loops'] == 1
+    assert not candidate['kept_open']
 
 
 @pytest.mark.parametrize('kept', [False, True])
