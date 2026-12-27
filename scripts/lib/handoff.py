@@ -338,7 +338,7 @@ INJECTED_PREFIXES = ("<environment_context>", "# AGENTS.md instructions", "<perm
                      "<user_instructions>", "<turn_aborted>", "<subagent_notification>", "<hook_prompt", "<skill>")
 # A scheduled durable pass's turns are never activity, but unlike timer turns
 # they must still write the handoff, so they stay out of maintenance_message.
-PASS_PROMPT = re.compile(r"(?:<hc\b[^>]*>\s*)?Scheduled durable checkpoint")  # optionally relayed by hc send
+PASS_PROMPT = re.compile(r"(?:<pasted_content\b[^>]*>\s*)?(?:<hc\b[^>]*>\s*)?Scheduled durable checkpoint")
 
 
 def activity_key(session_id: str) -> str | None:
