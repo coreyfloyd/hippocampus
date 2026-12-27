@@ -175,6 +175,32 @@ def tool_result(harness, when):
         {'type': 'tool_result', 'tool_use_id': 'load', 'content': 'loaded'}]}}
 
 
+@pytest.mark.parametrize('text', [
+    PASS,
+    f'<hc from="t1 scheduler">{PASS}</hc>',
+    f'<pasted_content id="fixture">\n{PASS}\n</pasted_content>',
+    f'<pasted_content id="fixture">\n<hc from="t1 scheduler">{PASS}</hc>\n</pasted_content>',
+])
+@pytest.mark.parametrize('pass_count', [1, 3])
+def test_wrapped_passes_preserve_prior_activity(session, text, pass_count):
+    harness, write, due, *_ = session
+    real = [prompt(harness, 'Fix the parser', ago(hours=10)), reply(harness, ago(hours=9))]
+    rows = list(real)
+    for hours in (3, 2, 1)[:pass_count]:
+        sent = ago(hours=hours)
+        rows += [*leading(harness, sent), prompt(harness, text, sent),
+                 skill_load(harness, LOADERS[0], sent), tool_result(harness, sent), reply(harness, sent)]
+        write(*rows)
+        # The pass record precedes all scheduled rows. Without exclusion, each
+        # threshold would admit those rows as fresh idle or active activity.
+        for idle_minutes in ('17', '600'):
+            code, answer = due('--idle-minutes', idle_minutes, '--active-hours', '3',
+                               last_pass=ago(hours=8))
+            assert code == 0
+            assert answer['last_activity_at'] == real[-1]['timestamp'][:19] + 'Z'
+            assert answer['due'] is None
+
+
 @pytest.mark.parametrize('loader', CLAUDE_LOADERS)
 @pytest.mark.parametrize('elapsed_hours', [1, 6])
 def test_skill_load_does_not_rearm_a_pass(session, loader, elapsed_hours):
@@ -224,13 +250,14 @@ def test_several_passes_in_a_row_stay_quiet(session, loader):
 
 
 @pytest.mark.parametrize('text', ['Please review the skill loading code',
+    f'<pasted_content id="fixture">Please review this note.\n{PASS}\n</pasted_content>',
     '/hippocampus:checkpoint durable',
     '<command-message>hippocampus:checkpoint</command-message>\n'
     '<command-name>/hippocampus:checkpoint</command-name>\n<command-args>durable</command-args>'])
 @pytest.mark.parametrize('after_pass', [False, True])
 def test_real_work_and_manual_checkpoint_commands_restore_activity(session, text, after_pass):
     harness, write, due, *_ = session
-    before = [prompt(harness, PASS, ago(hours=6)),
+    before = [prompt(harness, f'<pasted_content id="fixture">{PASS}</pasted_content>', ago(hours=6)),
               skill_load(harness, LOADERS[0], ago(hours=5, minutes=59)),
               reply(harness, ago(hours=5, minutes=58))] if after_pass else []
     real = [prompt(harness, text, ago(minutes=2)), reply(harness, ago(minutes=1))]
