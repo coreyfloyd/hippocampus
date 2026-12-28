@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" role="img" aria-labelledby="title desc">
   <title id="title">Question, Answer, Action research lifecycle</title>
-  <desc id="desc">Ask a broad question through research-topic or bring selected sources through research-sources. Hippocampus writes a research report with citations, assessment and gaps. Absorb executes the approved destinations: people, documents, follow-up work, the wiki, and the retained reference record. Individual proposals may be declined.</desc>
+  <desc id="desc">Start from the caller’s question and named references. Knowledge lookup happens before outside research; a search plan organizes external sources and NotebookLM checks findings and evidence gaps. The workflow writes a source-linked report. Absorb can apply selected outcomes under review or the configured automatic-application policy.</desc>
 <style>
     :root {
       --bg: #f7f8fa;
@@ -92,19 +92,27 @@
   <rect width="1200" height="520" rx="20" fill="var(--bg)"/>
   <text x="40" y="48" class="heading">Close the loop from curiosity to use</text>
   <text data-diagram-key="true" x="40" y="75" class="copy">blue: what you bring · orange: what Hippocampus writes · green: where outcomes land</text>
-  <text data-column="question" x="40" y="104" class="column" fill="var(--question)">QUESTION</text>
-  <text data-column="answer" x="370" y="104" class="column" fill="var(--answer)">ANSWER</text>
-  <text data-column="action" x="820" y="104" class="column" fill="var(--action)">ACTION</text>
+  <text data-column="question" x="40" y="104" class="column" fill="var(--question)">QUESTION / SOURCES</text>
+  <text data-column="answer" x="370" y="104" class="column" fill="var(--answer)">RESEARCH PROCESS</text>
+  <text data-column="action" x="820" y="104" class="column" fill="var(--action)">SELECTED OUTCOMES</text>
   <rect data-thing="input" x="40" y="142" width="230" height="82" rx="12" class="input"/>
   <text x="58" y="174" class="stage-heading">Ask</text>
   <text x="58" y="201" class="copy">a broad question</text>
   <rect data-thing="input" x="40" y="292" width="230" height="82" rx="12" class="input"/>
   <text x="58" y="324" class="stage-heading">Bring</text>
   <text x="58" y="351" class="copy">selected sources</text>
-  <rect data-thing="record" x="370" y="227" width="270" height="112" rx="14" class="stage" stroke="var(--answer)"/>
-  <text x="390" y="260" class="label" fill="var(--answer)">RESEARCH REPORT</text>
-  <text x="390" y="291" class="stage-heading">In your output folder</text>
-  <text x="390" y="316" class="small">answer · citations · assessment · gaps</text>
+  <rect data-thing="record" x="370" y="128" width="270" height="54" rx="12" class="input"/>
+  <text x="388" y="152" class="outcome-title">Knowledge lookup</text>
+  <text x="388" y="170" class="small">named references before outside research</text>
+  <rect data-thing="record" x="370" y="196" width="270" height="58" rx="12" class="stage" stroke="var(--answer)"/>
+  <text x="388" y="220" class="outcome-title">Search plan + source set</text>
+  <text x="388" y="241" class="small">external discovery · NotebookLM</text>
+  <rect data-thing="record" x="370" y="268" width="270" height="58" rx="12" class="stage" stroke="var(--answer)"/>
+  <text x="388" y="292" class="outcome-title">Research report</text>
+  <text x="388" y="313" class="small">source references · findings · gaps</text>
+  <rect data-thing="record" x="370" y="340" width="270" height="58" rx="12" class="outcome"/>
+  <text x="388" y="364" class="outcome-title">Optional absorb</text>
+  <text x="388" y="385" class="small">review or configured policy</text>
   <rect data-thing="destination" data-outcome="people" x="820" y="112" width="340" height="56" rx="12" class="outcome"/>
   <text data-outcome-label="people" x="836" y="136" class="outcome-title">People</text>
   <text x="836" y="154" class="small">people records you keep</text>
@@ -127,16 +135,21 @@
   <path d="M790,338.0 L820,338.0" class="edge"/>
   <path d="M790,404.0 L820,404.0" class="edge"/>
   <g data-operation="ask-report">
-    <path d="M270,183 C320,183 320,283.0 370,283.0" class="edge"/>
+    <path d="M270,183 C320,183 320,155 370,155" class="edge"/>
     <text x="282" y="174" class="skill" data-skill="research-topic">research-topic</text>
   </g>
+  <g data-operation="research-sequence">
+    <path d="M505,182 L505,196" class="edge"/>
+    <path d="M505,254 L505,268" class="edge"/>
+    <path d="M505,326 L505,340" class="edge"/>
+  </g>
   <g data-operation="bring-report">
-    <path d="M270,333 C320,333 320,283.0 370,283.0" class="edge"/>
+    <path d="M270,333 C320,333 320,155 370,155" class="edge"/>
     <text x="282" y="348" class="skill" data-skill="research-sources">research-sources</text>
   </g>
   <g data-operation="report-action">
-    <path d="M640,283.0 L790,283.0" fill="none" stroke="var(--line)" stroke-width="2.2"/>
-    <text x="715.0" y="271.0" text-anchor="middle" class="skill" data-skill="absorb">absorb</text>
+    <path d="M640,369 L790,369" fill="none" stroke="var(--line)" stroke-width="2.2"/>
+    <text x="715.0" y="357" text-anchor="middle" class="skill" data-skill="absorb">absorb</text>
   </g>
-  <text x="40" y="500" class="small">Individual proposals may be declined.</text>
+  <text x="40" y="500" class="small">Absorb applies selected outcomes; each destination follows review or the configured policy.</text>
 </svg>

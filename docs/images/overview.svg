@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" role="img" aria-labelledby="overview-title overview-desc">
   <title id="overview-title">How the parts of Hippocampus relate</title>
-  <desc id="overview-desc">A session in Claude Code or Codex writes a handoff through checkpoint or checklist and captures knowledge through knowledge-capture. Sources become a meeting record through meeting-capture or a research report through research-topic. You approve or decline each proposed change: lessons in the handoff reach rules and the agent harness through improve-harness, and absorb carries captures and research to the wiki through wiki-compile and to documents and follow-up work. Through pickup, the next session resumes from its handoff under the improved rules, with the wiki to read.</desc>
+  <desc id="overview-desc">A session in Claude Code or Codex writes a handoff through checkpoint or checklist and captures knowledge through knowledge-capture. Sources become a meeting record through meeting-capture or a research report through research-topic. Changes follow the configured review or automatic-application policy. Lessons can improve rules and the agent setup, and absorb carries selected outcomes to the wiki through wiki-compile, documents and follow-up work. Pickup uses a handoff in a later session.</desc>
 <style>
     :root {
       --bg: #f7f8fa;
@@ -90,11 +90,11 @@
     </marker>
   </defs>
   <rect width="1200" height="520" rx="20" fill="var(--bg)"/>
-  <text x="40" y="48" class="heading">One memory, five parts, one loop</text>
-  <text data-diagram-key="true" x="40" y="75" class="copy">blue: what you bring · orange: what Hippocampus writes · gray: your approval · green: what gets better</text>
+  <text x="40" y="48" class="heading">Knowledge, rules, and working sessions</text>
+  <text data-diagram-key="true" x="40" y="75" class="copy">blue: what you bring · orange: what Hippocampus writes · gray: review or policy · green: what gets better</text>
   <text data-column="work" x="40" y="104" class="column" fill="var(--question)">WORK</text>
-  <text data-column="memory" x="380" y="104" class="column" fill="var(--answer)">MEMORY</text>
-  <text data-column="approval" x="730" y="104" class="column" fill="var(--off)">APPROVAL</text>
+  <text data-column="memory" x="380" y="104" class="column" fill="var(--answer)">OUTPUT</text>
+  <text data-column="approval" x="730" y="104" class="column" fill="var(--off)">POLICY</text>
   <text data-column="improvement" x="870" y="104" class="column" fill="var(--action)">IMPROVEMENT</text>
   <rect data-thing="input" x="40" y="140" width="200" height="82" rx="12" class="input"/>
   <text x="58" y="172" class="stage-heading">A session</text>
@@ -115,10 +115,11 @@
   <text x="398" y="398" class="stage-heading">Research report</text>
   <text x="398" y="420" class="small">answer · citations · gaps</text>
   <rect data-thing="approval" x="730" y="120" width="90" height="316" rx="14" fill="var(--off-bg)" stroke="var(--off)" stroke-width="1.6"/>
-  <text x="775" y="270" text-anchor="middle" class="label" fill="var(--off)">YOU</text>
-  <text x="775" y="290" text-anchor="middle" class="label" fill="var(--off)">DECIDE</text>
-  <text x="775" y="314" text-anchor="middle" class="small">approve or</text>
-  <text x="775" y="329" text-anchor="middle" class="small">decline each</text>
+  <text x="775" y="270" text-anchor="middle" class="label" fill="var(--off)">YOUR</text>
+  <text x="775" y="290" text-anchor="middle" class="label" fill="var(--off)">POLICY</text>
+  <text x="775" y="314" text-anchor="middle" class="small">review or</text>
+  <text x="775" y="329" text-anchor="middle" class="small">auto-apply</text>
+  <text x="775" y="344" text-anchor="middle" class="small">by policy</text>
   <rect data-thing="destination" data-outcome="rules" x="870" y="138" width="290" height="56" rx="12" class="outcome"/>
   <text data-outcome-label="rules" x="886" y="162" class="outcome-title">Rules and agent harness</text>
   <text x="886" y="180" class="small">composed into CLAUDE.md and AGENTS.md</text>
@@ -142,7 +143,7 @@
   </g>
   <g data-operation="next-session">
     <path d="M1010,418 L1010,456 L20,456 L20,181 L40,181" class="edge"/>
-    <text x="40" y="478" class="skill" data-skill="pickup">pickup</text><text x="100" y="478" class="small">the next session resumes from its handoff, under the improved rules, with the wiki to read</text>
+    <text x="40" y="478" class="skill" data-skill="pickup">pickup</text><text x="100" y="478" class="small">a later session can use pickup to resume from its handoff</text>
   </g>
-  <text data-approval-note="true" x="40" y="504" class="small">Every change is proposed first and runs only once approved.</text>
+  <text data-approval-note="true" x="40" y="504" class="small">Changes apply after review or under your configured automatic-application policy.</text>
 </svg>

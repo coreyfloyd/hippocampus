@@ -19,11 +19,11 @@ As we use our agents for longer, we collect a lot of rules, memories, and practi
 
 ## How the parts fit together
 
-Hippocampus connects three kinds of memory: what you know, how your agents should work, and where your current work stands.
+Hippocampus connects three kinds of working context: what you know, how your agents should work, and where your current work stands.
 
 Each of these can be collected with you in the loop when you want more control, and automated after you establish your own rules and practices. Hippocampus supplies the workflows to enable this, while your own documents and task systems remain the record of your work.
 
-![Hippocampus has five parts. A session writes a handoff through checkpoint or checklist and captures knowledge through knowledge-capture; sources become a meeting record through meeting-capture or a research report through research-topic. You approve or decline each proposed change: lessons reach rules and the agent harness through improve-harness, and absorb carries captures and research to the wiki through wiki-compile and to documents and follow-up work. Through pickup, the next session resumes from its handoff under the improved rules, with the wiki to read.](docs/images/overview.svg)
+![A session writes a handoff through checkpoint or checklist and captures knowledge through knowledge-capture; sources become meeting records through meeting-capture or research reports through research-topic. Changes follow the configured review or automatic-application policy. Lessons can improve rules and the agent setup, while absorb carries selected outcomes to the wiki, documents and follow-up work. Pickup uses a handoff in a later session.](docs/images/overview.svg)
 
 ## Research that leads somewhere
 
@@ -33,13 +33,15 @@ Most agent chats contain either explicit or implicit online searches to answer y
 
 Start with a question, an article, a video, a podcast or a collection of sources. Use a short research workflow for an inline answer, or a deeper one when the question needs a durable report and a fuller evidence base.
 
-Research retains its sources and distinguishes evidence from interpretation. Review the findings, then use absorb to apply the changes you authorize: update a document, retain a source, compile knowledge or file follow-up work in your own system. Research does not have to remain a backlog of conversations waiting for you to remember what to do next.
+The research report cites its sources and distinguishes evidence from interpretation. Review the findings, then use absorb to apply the changes you authorize: update a document, retain selected sources, compile knowledge or file follow-up work in your own system. Research does not have to remain a backlog of conversations waiting for you to remember what to do next.
 
-Hippocampus also works with [Gemini Notebook](https://notebooklm.google.com) (its integration still uses the former name, NotebookLM) in order to create focused research notebooks that provide more grounded answers than using either Claude or Codex on its own.
+For substantial research, the workflow organizes the source set in [NotebookLM](https://notebooklm.google.com) and uses it to check findings, source agreement and evidence gaps.
 
 Meetings follow the same principle. If you capture meetings with Wispr Flow (through the Wispr Flow plugin) or Granola (through [Granola's MCP connector](https://docs.granola.ai/help-center/sharing/integrations/mcp)), or supply a transcript from a tool like Google Meet, you can create a source-linked record and identify the people, documents and actions affected by what was discussed.
 
-![Ask a broad question or bring selected sources; Hippocampus writes a research report; absorb carries approved outcomes to people, documents, follow-up work, the wiki and a retained reference record.](docs/images/question-answer-action.svg)
+![Start with a question or named sources; look up named references, plan external discovery, use NotebookLM to check findings, write a source-linked report, then optionally absorb selected outcomes under review or configured policy.](docs/images/question-answer-action-mobile.svg)
+
+[View the full research flow diagram](docs/images/question-answer-action.svg).
 
 ![Bring a calendar event, note or transcript; Hippocampus writes a meeting record in your meeting folder; absorb carries approved outcomes to people, documents (including the original transcript, filed after approved routes complete), follow-up work, the wiki and a retained reference record.](docs/images/capture-meetings.svg)
 
@@ -57,19 +59,25 @@ Shared instructions can live alongside your knowledge. The rule composer deliver
 
 Improvement also means removing what no longer helps. `slim-harness` reviews instructions with you for duplication, conflicts and unnecessary detail. With automatic applying enabled, the system can retain size and duplication findings for `slim-unattended` to prepare review branches. It does not merge those branches for you.
 
+![Rules and skills feed a feedback loop: sessions use them, checklist captures lessons, improve-harness routes changes, review or configured policy controls application, and future sessions use the updated setup. Slim-harness is separate.](docs/images/rules-feedback-mobile.svg)
+
 These workflows preserve user-owned instructions and follow the approval policy you choose. They do not retrain the underlying model or guarantee that an agent will never repeat a mistake.
 
 ## Continue work across sessions
 
-In order to make sure you don't lose your work, Hippocampus maintains handoff files for your sessions. It captures checkpoints automatically when a session compacts or stops, not on a timer, or manually when you invoke it. The handoff complements your agent's own compaction. It preserves a structured account of the work outside the conversation, and the supported hooks restore it after compaction.
+Hippocampus maintains handoff files for your sessions. Before context compaction, a hook saves the handoff automatically. At session stop, a hook writes a minimal handoff only if one is missing; it does not run a full checkpoint. You can also save a handoff manually with `checkpoint`. The handoff complements your agent's own compaction and preserves a structured account of the work outside the conversation.
 
 Create custom checklists for the end of your sessions to make sure everything gets filed where you want and none of your work is lost. It points to your task and document systems rather than replacing them.
+
+![Recovery and wrap-up are separate: compaction saves a handoff and Stop adds a skeleton only if missing; pickup uses the handoff to resume. Checklist separately reconciles and files session items, following the configured policy. Tasks hold follow-ups; Projects hold goals and history.](docs/images/records-recovery-mobile.svg)
 
 When your long-running sessions "fall out of cache" and are expensive to continue, you can "pickup" the work in a new session without needing to compact the old conversation or spending tokens searching its transcript for lost work.
 
 It also provides a quick way to pass part of a task to a new session with a standard handoff prompt (that the new agent doesn't assume you wrote yourself).
 
-![Mid-task, checkpoint writes a handoff; a finished task wraps through checklist and writes one. Pickup in Claude Code or Codex reads the handoff and follows it back to your record.](docs/images/session-lifecycle.svg)
+![Checkpoint writes a handoff mid-task; checklist writes one at wrap-up. In a new session, the user invokes pickup, selects a handoff, verifies the current record and resumes.](docs/images/session-lifecycle-mobile.svg)
+
+[View the full session lifecycle diagram](docs/images/session-lifecycle.svg).
 
 ## Your tools, your files
 

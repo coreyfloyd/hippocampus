@@ -15,12 +15,12 @@ newer, `git`, `curl`, `gpg` and `shasum`; Claude Code also needs `jq`. On macOS
 with Homebrew: `brew install git python jq gnupg`. Other systems:
 [Prerequisites](#prerequisites).
 
-1. Download the latest signed release, verify it and install the runtime. Set
-   `V` to the newest version on the
-   [Releases page](https://github.com/coreyfloyd/hippocampus/releases):
+1. Download the latest signed release, verify it and install the runtime. The
+   command looks up GitHub's latest stable release:
 
    ```bash
-   V=0.16.14
+   set -eu
+   V=$(python3 -c 'import json, urllib.request; print(json.load(urllib.request.urlopen("https://api.github.com/repos/coreyfloyd/hippocampus/releases/latest", timeout=10))["tag_name"].removeprefix("v"))')
    mkdir -p ~/Downloads/hippocampus-$V && cd ~/Downloads/hippocampus-$V
    base=https://github.com/coreyfloyd/hippocampus/releases/download/v$V
    for f in hippocampus-$V.tar.gz hippocampus-$V.tar.gz.sha256 \
