@@ -2888,6 +2888,18 @@ def context_guard(payload: Mapping[str, Any]) -> None:
         print(prefix + " If starting a checkpoint, follow the checkpoint skill's self-started pass protocol: begin the five-minute budget before preparation, run every operation through checkpoint-pass, and never retry after expiry. Preserve saved progress and report incomplete steps. " + restart + " Only restart after a completed pass.")
 
 
+def checkpoint_boot_id() -> str | None:
+    """Identify the clock's boot; unavailable identity must never extend a pass."""
+    try:
+        if sys.platform == "darwin":
+            return subprocess.check_output(
+                ["/usr/sbin/sysctl", "-n", "kern.bootsessionuuid"],
+                timeout=1, text=True, stderr=subprocess.DEVNULL).strip() or None
+        return Path("/proc/sys/kernel/random/boot_id").read_text().strip() or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
 def checkpoint_pass(session_id: str, steps: Any, begin: bool = False) -> int:
     """One shared monotonic budget, including preparation between invocations."""
     path = timer_file(session_id, ".checkpoint-pass.json")
@@ -2901,16 +2913,16 @@ def checkpoint_pass(session_id: str, steps: Any, begin: bool = False) -> int:
                 raise ValueError("checkpoint-pass: pass already started; no replacement or retry")
             guard["pass_started"] = True
             atomic_write(str(timer_file(session_id, ".context-guard.json")), guard)
-            state = {"deadline": time.monotonic() + 300, "completed": [], "incomplete": [], "stopped": False}
+            state = {"deadline": time.monotonic() + 300, "boot_id": checkpoint_boot_id(),
+                     "completed": [], "incomplete": [], "stopped": False}
             atomic_write(str(path), state)
             print(json.dumps(state))
             return 0
         if not state or state.get("stopped"):
             raise ValueError("checkpoint-pass: begin required or pass already stopped; no retry")
-        if not isinstance(steps, list):
-            raise ValueError("checkpoint-pass.steps must be an array")
-        state["incomplete"] = [step.get("label", str(i)) if isinstance(step, dict) else str(i)
-                               for i, step in enumerate(steps)]
+        state["incomplete"] = ([step.get("label", str(i)) if isinstance(step, dict) else str(i)
+                                for i, step in enumerate(steps)]
+                               if isinstance(steps, list) else ["checkpoint-pass.steps"])
         launching = False
         interrupted = None
 
@@ -2927,6 +2939,12 @@ def checkpoint_pass(session_id: str, steps: Any, begin: bool = False) -> int:
         previous_handlers = {sig: signal.signal(sig, cancel)
                              for sig in (signal.SIGTERM, signal.SIGINT)}
         try:
+            boot_id = checkpoint_boot_id()
+            if not boot_id or boot_id != state.get("boot_id"):
+                state["reason"] = "boot identity changed or unavailable; deadline untrusted; no further repairs or restart"
+                return 124
+            if not isinstance(steps, list):
+                raise ValueError("checkpoint-pass.steps must be an array")
             if time.monotonic() >= state["deadline"]:
                 state["reason"] = "five-minute limit; preparation or filing incomplete; no further repairs or restart"
                 return 124
@@ -2969,6 +2987,9 @@ def checkpoint_pass(session_id: str, steps: Any, begin: bool = False) -> int:
                 state["completed"].append(state["incomplete"].pop(0))
             state["reason"] = "completed"
             return 0
+        except Exception as error:
+            state["reason"] = f"{type(error).__name__}: {error}; saved writes retained; no further repairs or restart"
+            raise
         finally:
             try:
                 state["stopped"] = True

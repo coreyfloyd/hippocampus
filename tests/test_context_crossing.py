@@ -16,6 +16,7 @@ import handoff as h
 @pytest.fixture
 def guard(tmp_path, monkeypatch):
     monkeypatch.setenv('HANDOFF_TIMER_DIR', str(tmp_path / 'state'))
+    monkeypatch.setattr(h, 'checkpoint_boot_id', lambda: 'controlled-boot')
     monkeypatch.setattr(h, 'is_interactive', lambda p: True)
     monkeypatch.setattr(h, 'remember_transcript', lambda p: None)
     monkeypatch.setattr(h, 'maintenance_only', lambda *a: False)
@@ -144,5 +145,43 @@ def test_runner_cancellation_stops_operation_and_persists_receipt(guard, monkeyp
     receipt = h.read_json(str(h.timer_file('one', '.checkpoint-pass.json')))
     assert receipt['stopped'] and 'interrupted' in receipt['reason']
     assert receipt['incomplete'] == ['filing'] and receipt['completed'] == []
+    with pytest.raises(ValueError):
+        h.checkpoint_pass('one', [])
+
+
+@pytest.mark.parametrize('boot_id', ['new-boot', None])
+def test_reboot_or_unavailable_clock_stops_pass(guard, monkeypatch, boot_id):
+    h.context_guard(guard)
+    monkeypatch.setattr(h.time, 'monotonic', lambda: 10000.0)
+    h.checkpoint_pass('one', None, begin=True)
+    monkeypatch.setattr(h.time, 'monotonic', lambda: 1.0)
+    monkeypatch.setattr(h, 'checkpoint_boot_id', lambda: boot_id)
+    def forbidden(*args, **kwargs):
+        pytest.fail('untrusted deadline must not launch an operation')
+    monkeypatch.setattr(h.subprocess, 'Popen', forbidden)
+    assert h.checkpoint_pass('one', [{'label': 'filing', 'argv': ['controlled']}]) == 124
+    receipt = h.read_json(str(h.timer_file('one', '.checkpoint-pass.json')))
+    assert receipt['stopped'] and 'boot identity' in receipt['reason']
+    assert receipt['incomplete'] == ['filing'] and receipt['completed'] == []
+    with pytest.raises(ValueError):
+        h.checkpoint_pass('one', [])
+
+
+@pytest.mark.parametrize('steps,expected', [
+    (None, 'checkpoint-pass.steps must be an array'),
+    ([{'label': 'lint', 'argv': []}], 'steps[0].argv'),
+    ([{'label': 'filing', 'argv': ['missing']}], 'controlled launch failure'),
+])
+def test_operation_errors_save_terminal_reason(guard, monkeypatch, steps, expected):
+    h.context_guard(guard)
+    h.checkpoint_pass('one', None, begin=True)
+    def fail_launch(*args, **kwargs):
+        raise OSError('controlled launch failure')
+    monkeypatch.setattr(h.subprocess, 'Popen', fail_launch)
+    with pytest.raises((ValueError, OSError)):
+        h.checkpoint_pass('one', steps)
+    receipt = h.read_json(str(h.timer_file('one', '.checkpoint-pass.json')))
+    assert receipt['stopped'] and expected in receipt['reason']
+    assert receipt['incomplete'] and receipt['completed'] == []
     with pytest.raises(ValueError):
         h.checkpoint_pass('one', [])

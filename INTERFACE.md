@@ -808,7 +808,11 @@ starts the nonrenewable monotonic five-minute budget before preparation. Without
 `--begin`, it reads an array of `{label, argv}` operations from stdin, runs each
 in a cancellable process group within the remaining budget, and prints and saves
 completed/incomplete steps and the stop reason. Failure stops without retries;
-exit 124 means expiry. Saved writes are retained. The receipt is
+exit 124 means expiry or an untrusted deadline after boot identity changes or
+becomes unavailable. Persisted monotonic deadlines are bound to the operating
+system boot identity; a reboot stops the pass instead of renewing its budget.
+Operation validation and launch failures save their exception as the stop reason.
+Saved writes are retained. The receipt is
 `<encoded-session>.checkpoint-pass.json` beside guard state. Operations must not
 detach; uncancellable provider calls need their own timeout within the budget.
 Scheduled and pre-compaction checkpoint policy is unchanged.
