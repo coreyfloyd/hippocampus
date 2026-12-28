@@ -1279,19 +1279,22 @@ def test_lint_reports_missing_context_once_for_typed_loop():
 
 @pytest.mark.parametrize('typed', [True, False])
 @pytest.mark.parametrize('pending_checkpoint', [True, False])
-def test_waiting_answers_settle_only_exact_waits(tmp_path, monkeypatch, typed, pending_checkpoint):
+@pytest.mark.parametrize('kind', ['ask', 'thread'])
+@pytest.mark.parametrize('prefixed', [True, False])
+@pytest.mark.parametrize('state', ['answered', 'resolved'])
+def test_waiting_answers_settle_only_exact_waits(tmp_path, monkeypatch, typed, pending_checkpoint, kind, prefixed, state):
     handoff = load_module()
     monkeypatch.setenv('HANDOFF_STATE_DIR', str(tmp_path / 'handoffs'))
     wait = dict(type='open_loop', context='Waiting for approval', status='waiting',
-                disposition='carry', anchor={'ask': 'ask:17'}, session_id='waiter',
+                disposition='carry', anchor={kind: f'{kind}:17' if prefixed else '17'}, session_id='waiter',
                 produced_at='2026-12-21T12:00:00Z')
     if not typed:
         wait.pop('type')
         wait.pop('session_id')
         wait.pop('produced_at')
     work = dict(wait, context='Implement approved work', status='active')
-    response = dict(kind='waiting_status', rows=[dict(reference='ask:17',
-                    title='Approval', state='answered', link='https://example.org/asks/17')])
+    response = dict(kind='waiting_status', rows=[dict(reference=f'{kind}:17',
+                    title='Approval', state=state, link='https://example.org/asks/17')])
     payload = valid_payload()
     payload['resume']['open_loops'] = [wait, work]
     payload['subject'] = {'session_id': 'original'}
@@ -1324,10 +1327,11 @@ def test_waiting_answers_settle_only_exact_waits(tmp_path, monkeypatch, typed, p
 
 @pytest.mark.parametrize('typed', [True, False])
 @pytest.mark.parametrize('state', ['pending', 'ambiguous', 'not_found', 'closed'])
-def test_unanswered_wait_remains_pending(state, typed):
+@pytest.mark.parametrize('anchor_value', ['1', 'thread:1'])
+def test_unanswered_wait_remains_pending(state, typed, anchor_value):
     handoff = load_module()
     wait = dict(type='open_loop', context='Waiting', status='waiting', disposition='carry',
-                anchor={'thread': 'thread:1'}, session_id='s', produced_at='2026-12-21T12:00:00Z')
+                anchor={'thread': anchor_value}, session_id='s', produced_at='2026-12-21T12:00:00Z')
     if not typed:
         wait.pop('type')
     response = dict(kind='waiting_status', rows=[dict(reference='thread:1', title='Reply',
@@ -1356,3 +1360,35 @@ def test_checkpoint_preserves_malformed_session_item_collection(tmp_path, monkey
     assert result.exit_code == 1
     assert handoff.read_json(result.path)['resume']['open_loops'] == items
     assert any('open_loops' in diagnostic for diagnostic in result.errors)
+
+
+@pytest.mark.parametrize('kind', ['ask', 'thread'])
+@pytest.mark.parametrize('value', ['17', 'ask:17', 'thread:17'])
+def test_wait_reference_preserves_source_namespace(kind, value):
+    handoff = load_module()
+    wait = dict(type='open_loop', context='Waiting', status='waiting', disposition='carry',
+                anchor={kind: value}, session_id='s', produced_at='2026-12-21T12:00:00Z')
+    original = json.loads(json.dumps(wait))
+    expected = f'{kind}:17' if value == '17' else value if value.startswith(kind + ':') else None
+    assert handoff.wait_reference(wait) == expected
+    for reference in ('ask:17', 'thread:17', f'{kind}:18'):
+        response = dict(kind='waiting_status', rows=[dict(reference=reference, title='Answer',
+                        state='answered', link='https://example.org/source/17')])
+        receipts = handoff.waiting_receipts([wait], response, 's')
+        assert bool(receipts) == (reference == expected)
+        if receipts:
+            assert handoff.receipt_key(receipts[0]['identity']) == handoff.session_item_identity(wait)
+            assert receipts[0]['destination'] == response['rows'][0]['link']
+            assert reference in receipts[0]['reason']
+    assert wait == original
+
+
+@pytest.mark.parametrize('anchor', [{}, {'ask': 17}, {'ask': ''},
+                                      {'ask': '17', 'thread': '17'}, None])
+def test_invalid_wait_anchors_do_not_settle(anchor):
+    handoff = load_module()
+    wait = dict(context='Waiting', status='waiting', anchor=anchor)
+    response = dict(kind='waiting_status', rows=[dict(reference='ask:17', title='Answer',
+                    state='answered', link='https://example.org/source/17')])
+    assert handoff.wait_reference(wait) is None
+    assert not handoff.waiting_receipts([wait], response, 's')
