@@ -790,6 +790,29 @@ cancellation and queueing without killing PIDs. State lives in `timed-checkpoint
 beside handoffs, overridden by `HANDOFF_TIMER_DIR`, so supported cancellation can
 also find old pending records.
 
+The context guard persists one warning per exact session ID at or above 50%,
+rearming below 50%. Its locked atomic record lives beside timer records as
+`<encoded-session>.context-guard.json`. Invalid or unavailable state fails closed
+through hook stderr without repeating checkpoint instructions.
+
+Launchers for either provider supply explicit `controller_owned` boolean in the
+hook payload or `HIPPOCAMPUS_CONTROLLER_OWNED=true|false` in the session environment.
+Payload identity takes precedence. Missing or invalid ownership gives a field
+diagnostic and no restart guidance. `true` leaves checkpoint and restart decisions
+to the controller; `false` retains provider-specific restart guidance under the
+checkpoint skill's five-minute bound. Both adapters use the shared guard and
+inherit the launcher environment. Repository names never establish ownership.
+
+For self-started checkpoints only, `handoff.py checkpoint-pass --begin --session-id ID`
+starts the nonrenewable monotonic five-minute budget before preparation. Without
+`--begin`, it reads an array of `{label, argv}` operations from stdin, runs each
+in a cancellable process group within the remaining budget, and prints and saves
+completed/incomplete steps and the stop reason. Failure stops without retries;
+exit 124 means expiry. Saved writes are retained. The receipt is
+`<encoded-session>.checkpoint-pass.json` beside guard state. Operations must not
+detach; uncancellable provider calls need their own timeout within the budget.
+Scheduled and pre-compaction checkpoint policy is unchanged.
+
 The pre-compaction hook writes one itself from
 ledger history, touched tickets and projects, and git state; it preserves any
 agent-written continuation and appends a factual history entry. It keeps the

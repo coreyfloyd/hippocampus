@@ -2860,38 +2860,95 @@ def context_guard(payload: Mapping[str, Any]) -> None:
     percentage = int(used * 100 / window)
     session_id = payload.get("session_id")
     if not isinstance(session_id, str) or not session_id.strip():
-        raise ValueError("context guard: session_id must be a non-empty string")
-    # Exact identity, independent of subject and safe for arbitrary session IDs.
-    directory = Path(state_dir()) / "context-guard"
-    directory.mkdir(parents=True, exist_ok=True)
-    key = hashlib.sha256(session_id.encode()).hexdigest()
-    record = directory / (key + ".json")
-    with (directory / (key + ".lock")).open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        state = json.loads(record.read_text()) if record.exists() else {"warned": False}
+        raise ValueError("context guard: session_id must be a nonempty string")
+    # Both adapters inherit this explicit launcher identity; payload takes precedence.
+    ownership = payload.get("controller_owned")
+    if "controller_owned" not in payload:
+        ownership = {"true": True, "false": False}.get(os.environ.get("HIPPOCAMPUS_CONTROLLER_OWNED"))
+    with timer_lock(session_id):
+        state_path = timer_file(session_id, ".context-guard.json")
+        state = read_json(str(state_path)) if state_path.exists() else {"warned": False}
         if not isinstance(state, dict) or type(state.get("warned")) is not bool:
             raise ValueError("context guard: state.warned must be boolean")
-        warned = state["warned"]
-        if percentage >= 50 and not warned:
-            ownership = payload.get("controller_owned", os.environ.get("HIPPOCAMPUS_CONTROLLER_OWNED"))
-            if ownership in ("true", "false"):
-                ownership = ownership == "true"
-            if type(ownership) is not bool:
-                print("context guard: controller_owned must be explicitly true or false", file=sys.stderr)
-                return
-        atomic_write(str(record), {"warned": percentage >= 50})
-    if percentage < 50 or warned:
-        return
-    if ownership:
-        print(f"CONTEXT USAGE: {percentage}% of context window. The external controller owns restart decisions.")
-        return
-    path = resolve_path(str(payload.get("cwd") or ""), str(payload.get("session_id") or ""))
+        if percentage < 50:
+            atomic_write(str(state_path), {"warned": False})
+            return
+        if state["warned"]:
+            return
+        atomic_write(str(state_path), {"warned": True, "controller_owned": ownership})
     window_note = "checkpoint threshold 50%" if codex else "warn 50%, auto-compaction 75%"
-    restart = "Only after the pass succeeds, start a fresh session when at a clean boundary." if codex else "Only after the pass succeeds, /clear when at a clean boundary."
-    if path:
-        print(f"CONTEXT USAGE: {percentage}% of context window ({window_note}). Use the five-minute self-started pass in the checkpoint skill; never run an unbounded operation or retry after expiry. First save durable progress to your record (the checklist's record step). Then checkpoint: source {HANDOFF_SH} and pipe your continuation JSON (resume.headline/next_action/open_loops[], spawned_processes, session_items[]) to handoff_checkpoint — it resolves the subject, composes subject/git, and lints. {SESSION_ITEMS_ASK} {restart}")
+    prefix = f"CONTEXT USAGE: {percentage}% of context window ({window_note})."
+    if type(ownership) is not bool:
+        print("context guard: controller_owned must be an explicit boolean", file=sys.stderr)
+        print(prefix + " Restart ownership is unknown; await the session owner.")
+    elif ownership:
+        print(prefix + " The external controller owns restart decisions; continue incoming work.")
     else:
-        print(f"CONTEXT USAGE: {percentage}% of context window ({window_note}). Use the five-minute self-started pass in the checkpoint skill. Save durable progress to your record NOW, because the record is what outlives this context. {restart}")
+        restart = "Then start a fresh session when at a clean boundary." if codex else "Then /clear when at a clean boundary."
+        print(prefix + " If starting a checkpoint, follow the checkpoint skill's self-started pass protocol: begin the five-minute budget before preparation, run every operation through checkpoint-pass, and never retry after expiry. Preserve saved progress and report incomplete steps. " + restart + " Only restart after a completed pass.")
+
+
+def checkpoint_pass(session_id: str, steps: Any, begin: bool = False) -> int:
+    """One shared monotonic budget, including preparation between invocations."""
+    path = timer_file(session_id, ".checkpoint-pass.json")
+    with timer_lock(session_id):
+        guard = read_json(str(timer_file(session_id, ".context-guard.json")))
+        if not guard.get("warned") or guard.get("controller_owned") is not False:
+            raise ValueError("checkpoint-pass: requires a user-owned context crossing")
+        state = read_json(str(path)) if path.exists() else {}
+        if begin:
+            if guard.get("pass_started"):
+                raise ValueError("checkpoint-pass: pass already started; no replacement or retry")
+            guard["pass_started"] = True
+            atomic_write(str(timer_file(session_id, ".context-guard.json")), guard)
+            state = {"deadline": time.monotonic() + 300, "completed": [], "incomplete": [], "stopped": False}
+            atomic_write(str(path), state)
+            print(json.dumps(state))
+            return 0
+        if not state or state.get("stopped"):
+            raise ValueError("checkpoint-pass: begin required or pass already stopped; no retry")
+        if not isinstance(steps, list):
+            raise ValueError("checkpoint-pass.steps must be an array")
+        state["incomplete"] = [step.get("label", str(i)) if isinstance(step, dict) else str(i)
+                               for i, step in enumerate(steps)]
+        try:
+            if time.monotonic() >= state["deadline"]:
+                state["reason"] = "five-minute limit; preparation or filing incomplete; no further repairs or restart"
+                return 124
+            for i, step in enumerate(steps):
+                remaining = state["deadline"] - time.monotonic()
+                if remaining <= 0:
+                    state["reason"] = "five-minute limit; no further repairs or restart"
+                    return 124
+                if (not isinstance(step, dict) or not isinstance(step.get("argv"), list)
+                        or not step["argv"] or any(not isinstance(v, str) for v in step["argv"])):
+                    raise ValueError(f"checkpoint-pass.steps[{i}].argv must be a nonempty string array")
+                # Children must remain in this group; provider requests need their own timeout.
+                child = subprocess.Popen(step["argv"], start_new_session=True)
+                try:
+                    code = child.wait(timeout=max(0.001, state["deadline"] - time.monotonic()))
+                except subprocess.TimeoutExpired:
+                    os.killpg(child.pid, signal.SIGKILL)
+                    child.wait()
+                    state["reason"] = "five-minute limit; no further repairs or restart"
+                    return 124
+                finally:
+                    # Reap descendants even if the group leader exited first.
+                    with suppress(ProcessLookupError):
+                        os.killpg(child.pid, signal.SIGKILL)
+                if time.monotonic() >= state["deadline"]:
+                    state["reason"] = "five-minute limit; no further repairs or restart"
+                    return 124
+                if code:
+                    state["reason"] = f"step {i} failed (exit {code}); inspect lint output; saved writes retained"
+                    return code
+                state["completed"].append(state["incomplete"].pop(0))
+            state["reason"] = "completed"
+            return 0
+        finally:
+            state["stopped"] = True
+            atomic_write(str(path), state)
+            print(json.dumps(state))
 
 
 def pre_compact(payload: Mapping[str, Any], raw_input: str | None = None) -> None:
@@ -2979,6 +3036,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     guard = sub.add_parser("guard-decide"); guard.add_argument("--path", default=os.environ.get("HANDOFF_GUARD_OVERRIDE_PATH", "")); guard.add_argument("--ledger", default=os.environ.get("HANDOFF_GUARD_OVERRIDE_LEDGER", ""))
     sub.add_parser("post-compact")
     sub.add_parser("context-guard")
+    bounded = sub.add_parser("checkpoint-pass")
+    bounded.add_argument("--session-id", default=ambient_session_id())
+    bounded.add_argument("--begin", action="store_true")
     sub.add_parser("pre-compact")
     warm = sub.add_parser("keep-warm", help="Explicit on/off. Enable only while waiting on a specific result/reply that will message this session, expected within about two hours.")
     warm.add_argument("mode", choices=("on", "off"))
@@ -3086,6 +3146,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             if decision["decision"] == "block": print(json.dumps(decision, separators=(",", ":")))
         elif args.command == "post-compact": post_compact(_read_stdin_json())
         elif args.command == "context-guard": context_guard(_read_stdin_json())
+        elif args.command == "checkpoint-pass":
+            return checkpoint_pass(args.session_id, None if args.begin else json.load(sys.stdin), args.begin)
         elif args.command == "timer-cancel":
             print(json.dumps(cancel_timer(args.session_id)))
         elif args.command == "keep-warm":

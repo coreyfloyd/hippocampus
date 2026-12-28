@@ -192,7 +192,7 @@ def test_invalid_outcome_checkpoint_still_writes_and_reports_validation(tmp_path
     result = run(tmp_path, 'handoff.py', 'checkpoint', '--cwd', tmp_path, '--session-id', 'session', payload=source)
     assert result.returncode == 1
     assert (tmp_path / 'checkpoint.json').exists()
-    assert 'close outcome' in result.stderr
+    assert 'close_outcomes[0].kind/state' in result.stderr
 
 
 def test_reported_close_survives_missing_write_receipt(tmp_path):

@@ -14,33 +14,33 @@ or monitor doctrine.
 
 ## Self-started pass after a context nudge
 
-This section applies only to a pass started in response to the context guard,
-in both Claude Code and Codex. Scheduled checkpoints and pre-compaction are unchanged.
-A controller-owned session does not start this pass; its controller owns restart.
+This applies only to an ordinary user-owned session responding to a context
+guard nudge, in both providers. Controller-owned sessions continue incoming work;
+their controller decides when to checkpoint or restart.
 
-Before any preparation or filing, start the monotonic budget:
-`python3 <context_checkpoint.py> begin --state <pass-state.json>`.
-`<context_checkpoint.py>` is `../../scripts/lib/context_checkpoint.py` relative to
-this skill. Use one state path for this session's crossing. Never delete, replace,
-or renew it to retry. The five minutes include preparation, writing, lint and filing.
+Before preparation, run `python3 <handoff.py> checkpoint-pass --begin --session-id <session>`.
+This starts a persisted monotonic five-minute deadline for the entire pass,
+including preparation, record filing, checkpoint writing and lint. It cannot be
+renewed. Scheduled checkpoints and pre-compaction are unchanged.
 
-Prepare a JSON array of `{"argv": ["command", "argument", "..."]}` steps, then
-pipe it to `python3 <context_checkpoint.py> run --state <pass-state.json>`.
-Run every blocking operation through this command; it uses only the remaining
-budget and cancels each operation's process group on timeout. Do not use detached
-processes. Do not launch a provider operation unless it supports a timeout within
-the remaining budget and safe cancellation. If an operation cannot be represented
-and bounded this way, stop and report it as incomplete rather than starting it.
-Check `status --state <pass-state.json>` before each preparation step and before
-submission; if expired, immediately answer the incoming message with the stop report.
-Do not continue preparation or repair after expiry. Submit the entire ordered pass
-once: a failed operation stops it, including lint failure. Do not retry this pass.
+Prepare the continuation and an ordered JSON array of operations, each with a
+`label` and string-array `argv`. Pipe that array once to
+`python3 <handoff.py> checkpoint-pass --session-id <session>`.
+Include every blocking operation in this runner; never run separate filing or
+repair commands. Operations must stay in their process group; never detach or
+submit background work. An uncancellable provider operation requires its own
+timeout within the remaining budget, or must remain incomplete. Do not launch
+interactive provider requests during this pass. If preparation reaches the
+deadline, submit an empty array to report expiry and stop immediately.
 
-The state report lists completed operations with exit codes and incomplete operations.
-Retain their output to identify lint failure. Report actual saved handoff/record paths,
-completed steps, incomplete filing, any lint failure and any five-minute stop.
-A saved handoff remains saved even when lint fails. Never roll back saved progress,
-claim incomplete filing succeeded, or start a replacement session after expiry.
+The runner kills the operation's process group at expiry and stops on failure.
+Keep its completed/incomplete labels and lint diagnostics. Never retry a failed
+or expired pass, repair lint after stopping, or start a replacement session after
+expiry. Preserve saved handoffs and records. Report completed and incomplete
+steps, whether lint failed, and whether the five-minute limit stopped the pass.
+Only successful receipts prove filing. Answer the next message without another
+checkpoint attempt. If the calling tool was interrupted, read the saved runner
+receipt before reporting the result.
 
 ## Checkpoint with `durable`
 
