@@ -1215,8 +1215,13 @@ def wait_reference(item: Any) -> str | None:
     anchor = item.get("anchor")
     if not isinstance(anchor, Mapping):
         return None
-    refs = [anchor[key] for key in ("ask", "thread") if anchor.get(key)]
-    return refs[0] if len(refs) == 1 and isinstance(refs[0], str) else None
+    refs = [(key, anchor[key]) for key in ("ask", "thread") if anchor.get(key)]
+    if len(refs) != 1 or not isinstance(refs[0][1], str):
+        return None
+    kind, value = refs[0]
+    if value.startswith(("ask:", "thread:")):
+        return value if value.startswith(kind + ":") else None
+    return f"{kind}:{value}"
 
 
 def outside_keep_window(item: Any) -> bool:
