@@ -2872,14 +2872,15 @@ def context_guard(payload: Mapping[str, Any]) -> None:
         if not isinstance(state, dict) or type(state.get("warned")) is not bool:
             raise ValueError("context guard: state.warned must be boolean")
         warned = state["warned"]
+        if percentage >= 50 and not warned:
+            ownership = payload.get("controller_owned", os.environ.get("HIPPOCAMPUS_CONTROLLER_OWNED"))
+            if ownership in ("true", "false"):
+                ownership = ownership == "true"
+            if type(ownership) is not bool:
+                print("context guard: controller_owned must be explicitly true or false", file=sys.stderr)
+                return
         atomic_write(str(record), {"warned": percentage >= 50})
     if percentage < 50 or warned:
-        return
-    ownership = payload.get("controller_owned", os.environ.get("HIPPOCAMPUS_CONTROLLER_OWNED"))
-    if ownership in ("true", "false"):
-        ownership = ownership == "true"
-    if type(ownership) is not bool:
-        print("context guard: controller_owned must be explicitly true or false", file=sys.stderr)
         return
     if ownership:
         print(f"CONTEXT USAGE: {percentage}% of context window. The external controller owns restart decisions.")

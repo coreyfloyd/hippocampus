@@ -37,7 +37,12 @@ def run(path, steps):
         state['incomplete'] = steps[index:]
         save(path, state)
         # Commands inherit neither a shell nor permission to outlive this pass.
-        process = subprocess.Popen(step['argv'], start_new_session=True)
+        try:
+            process = subprocess.Popen(step['argv'], start_new_session=True)
+        except (OSError, ValueError):
+            state['status'] = f'stopped: steps[{index}].argv could not launch'
+            save(path, state)
+            raise
         try:
             code = process.wait(timeout=max(0.001, state['deadline'] - time.monotonic()))
         except subprocess.TimeoutExpired:

@@ -34,7 +34,7 @@ h._lookup.prompt_reminder = lambda *a: None
 os.environ['HANDOFF_STATE_DIR'] = sys.argv[2]
 os.environ['HIPPOCAMPUS_HARNESS'] = sys.argv[5]
 h.context_guard({'session_id': sys.argv[3], 'transcript_path': sys.argv[6],
-                 'controller_owned': {'true': True, 'false': False}.get(sys.argv[7])})
+                 'controller_owned': {'true': True, 'false': False, 'missing': None}.get(sys.argv[7], sys.argv[7])})
 '''
     transcript = tmp_path / 'transcript'
     transcript.write_text(' ' * (512 * 1024))
@@ -55,7 +55,11 @@ h.context_guard({'session_id': sys.argv[3], 'transcript_path': sys.argv[6],
     assert 'CONTEXT USAGE' in controlled
     assert 'checkpoint' not in controlled and '/clear' not in controlled
     assert 'fresh session' not in controlled
-    assert invoke('missing', owned='missing') == ''
+    for invalid in ('missing', 'invalid'):
+        session = 'ownership-' + invalid
+        assert invoke(session, owned=invalid) == ''
+        assert 'CONTEXT USAGE' in invoke(session, owned='false')
+        assert invoke(session, owned='false') == ''
 
 
 def test_deadline_preserves_progress_and_never_launches_retry(tmp_path, monkeypatch):
@@ -116,3 +120,27 @@ def test_failed_lint_stops_without_discarding_written_handoff(tmp_path, monkeypa
     assert result['incomplete'] == [{'argv': ['file']}]
     runner.run(path, [{'argv': ['retry']}])
     assert start.call_count == 1
+
+
+@pytest.mark.parametrize('error', [FileNotFoundError('missing executable'),
+                                   PermissionError('not executable'),
+                                   ValueError('embedded null byte')])
+def test_launch_failure_preserves_progress_and_stops_retry(tmp_path, monkeypatch, error):
+    runner = load('context_checkpoint')
+    path = tmp_path / 'pass.json'
+    runner.save(path, {'deadline': 300, 'status': 'active', 'completed': [], 'incomplete': []})
+    monkeypatch.setattr(runner.time, 'monotonic', lambda: 10)
+    process = Mock(pid=123)
+    process.wait.return_value = 0
+    start = Mock(side_effect=[process, error])
+    monkeypatch.setattr(runner.subprocess, 'Popen', start)
+    monkeypatch.setattr(runner.os, 'killpg', Mock())
+    steps = [{'argv': ['save']}, {'argv': ['cannot-launch']}, {'argv': ['file']}]
+    with pytest.raises(type(error)):
+        runner.run(path, steps)
+    state = json.loads(path.read_text())
+    assert state['status'] == 'stopped: steps[1].argv could not launch'
+    assert state['completed'] == [{'argv': ['save'], 'exit_code': 0}]
+    assert state['incomplete'] == steps[1:]
+    assert runner.run(path, [{'argv': ['replacement']}]) == state
+    assert start.call_count == 2
