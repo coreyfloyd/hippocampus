@@ -12,6 +12,36 @@ require reconciliation or persistence before checkpointing. Never commit, merge,
 as part of a checkpoint. Do not carry a live ticket list, project status, runtime posture,
 or monitor doctrine.
 
+## Self-started pass after a context nudge
+
+This section applies only to a pass started in response to the context guard,
+in both Claude Code and Codex. Scheduled checkpoints and pre-compaction are unchanged.
+A controller-owned session does not start this pass; its controller owns restart.
+
+Before any preparation or filing, start the monotonic budget:
+`python3 <context_checkpoint.py> begin --state <pass-state.json>`.
+`<context_checkpoint.py>` is `../../scripts/lib/context_checkpoint.py` relative to
+this skill. Use one state path for this session's crossing. Never delete, replace,
+or renew it to retry. The five minutes include preparation, writing, lint and filing.
+
+Prepare a JSON array of `{"argv": ["command", "argument", "..."]}` steps, then
+pipe it to `python3 <context_checkpoint.py> run --state <pass-state.json>`.
+Run every blocking operation through this command; it uses only the remaining
+budget and cancels each operation's process group on timeout. Do not use detached
+processes. Do not launch a provider operation unless it supports a timeout within
+the remaining budget and safe cancellation. If an operation cannot be represented
+and bounded this way, stop and report it as incomplete rather than starting it.
+Check `status --state <pass-state.json>` before each preparation step and before
+submission; if expired, immediately answer the incoming message with the stop report.
+Do not continue preparation or repair after expiry. Submit the entire ordered pass
+once: a failed operation stops it, including lint failure. Do not retry this pass.
+
+The state report lists completed operations with exit codes and incomplete operations.
+Retain their output to identify lint failure. Report actual saved handoff/record paths,
+completed steps, incomplete filing, any lint failure and any five-minute stop.
+A saved handoff remains saved even when lint fails. Never roll back saved progress,
+claim incomplete filing succeeded, or start a replacement session after expiry.
+
 ## Checkpoint with `durable`
 
 When explicitly requested with `durable`, or when this session's configured

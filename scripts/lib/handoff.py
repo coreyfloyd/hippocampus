@@ -1798,24 +1798,35 @@ def ask_links(resume: Mapping[str, Any], session_id: str) -> list[Any]:
 
 def validate_ticket_facts(resume: Mapping[str, Any]) -> None:
     tickets = resume.get("touched_tickets", [])
-    if not isinstance(tickets, list) or any(not isinstance(t, str) or not t.strip() for t in tickets):
-        raise ValueError("touched_tickets must be an array of non-empty ticket references")
+    if not isinstance(tickets, list):
+        raise ValueError("resume.touched_tickets must be an array")
+    for index, ticket in enumerate(tickets):
+        if not isinstance(ticket, str) or not ticket.strip():
+            raise ValueError(f"resume.touched_tickets[{index}] must be a non-empty ticket reference")
     outcomes = resume.get("close_outcomes", [])
     if not isinstance(outcomes, list):
-        raise ValueError("close_outcomes must be an array")
-    for outcome in outcomes:
+        raise ValueError("resume.close_outcomes must be an array")
+    for index, outcome in enumerate(outcomes):
+        field = f"resume.close_outcomes[{index}]"
         if not isinstance(outcome, dict):
-            raise ValueError("close outcome must be an object")
-        if outcome.get("kind") not in ("milestone", "epic") or outcome.get("state") not in ("open", "closed"):
-            raise ValueError("close outcome requires milestone or epic kind and open or closed state")
+            raise ValueError(f"{field} must be an object")
+        for key, allowed in (("kind", ("milestone", "epic")), ("state", ("open", "closed"))):
+            if outcome.get(key) not in allowed:
+                raise ValueError(f"{field}.{key} must be one of {allowed}")
         for key in ("title", "triggering_ticket", "produced_at"):
             if not isinstance(outcome.get(key), str) or not outcome[key].strip():
-                raise ValueError(f"close outcome requires {key}")
-        if any(type(outcome.get(k)) is not int or outcome[k] < 0 for k in ("done", "total")) or outcome["done"] > outcome["total"]:
-            raise ValueError("close outcome requires valid done of total counts")
-        stamp = datetime.fromisoformat(outcome["produced_at"].replace("Z", "+00:00"))
+                raise ValueError(f"{field}.{key} must be a non-empty string")
+        for key in ("done", "total"):
+            if type(outcome.get(key)) is not int or outcome[key] < 0:
+                raise ValueError(f"{field}.{key} must be a non-negative integer")
+        if outcome["done"] > outcome["total"]:
+            raise ValueError(f"{field}.done must not exceed {field}.total")
+        try:
+            stamp = datetime.fromisoformat(outcome["produced_at"].replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError(f"{field}.produced_at must be an ISO timestamp") from exc
         if stamp.tzinfo is None:
-            raise ValueError("close outcome time requires timezone")
+            raise ValueError(f"{field}.produced_at requires timezone")
 
 
 def record_ticket(session_id: str, ticket: str) -> None:
@@ -2847,15 +2858,39 @@ def context_guard(payload: Mapping[str, Any]) -> None:
         return
     used, window = usage
     percentage = int(used * 100 / window)
-    if percentage < 50:
+    session_id = payload.get("session_id")
+    if not isinstance(session_id, str) or not session_id.strip():
+        raise ValueError("context guard: session_id must be a non-empty string")
+    # Exact identity, independent of subject and safe for arbitrary session IDs.
+    directory = Path(state_dir()) / "context-guard"
+    directory.mkdir(parents=True, exist_ok=True)
+    key = hashlib.sha256(session_id.encode()).hexdigest()
+    record = directory / (key + ".json")
+    with (directory / (key + ".lock")).open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        state = json.loads(record.read_text()) if record.exists() else {"warned": False}
+        if not isinstance(state, dict) or type(state.get("warned")) is not bool:
+            raise ValueError("context guard: state.warned must be boolean")
+        warned = state["warned"]
+        atomic_write(str(record), {"warned": percentage >= 50})
+    if percentage < 50 or warned:
+        return
+    ownership = payload.get("controller_owned", os.environ.get("HIPPOCAMPUS_CONTROLLER_OWNED"))
+    if ownership in ("true", "false"):
+        ownership = ownership == "true"
+    if type(ownership) is not bool:
+        print("context guard: controller_owned must be explicitly true or false", file=sys.stderr)
+        return
+    if ownership:
+        print(f"CONTEXT USAGE: {percentage}% of context window. The external controller owns restart decisions.")
         return
     path = resolve_path(str(payload.get("cwd") or ""), str(payload.get("session_id") or ""))
     window_note = "checkpoint threshold 50%" if codex else "warn 50%, auto-compaction 75%"
-    restart = "Then start a fresh session when at a clean boundary." if codex else "Then /clear when at a clean boundary."
+    restart = "Only after the pass succeeds, start a fresh session when at a clean boundary." if codex else "Only after the pass succeeds, /clear when at a clean boundary."
     if path:
-        print(f"CONTEXT USAGE: {percentage}% of context window ({window_note}). First save durable progress to your record (the checklist's record step). Then checkpoint: source {HANDOFF_SH} and pipe your continuation JSON (resume.headline/next_action/open_loops[], spawned_processes, session_items[]) to handoff_checkpoint — it resolves the subject, composes subject/git, and lints. {SESSION_ITEMS_ASK} {restart}")
+        print(f"CONTEXT USAGE: {percentage}% of context window ({window_note}). Use the five-minute self-started pass in the checkpoint skill; never run an unbounded operation or retry after expiry. First save durable progress to your record (the checklist's record step). Then checkpoint: source {HANDOFF_SH} and pipe your continuation JSON (resume.headline/next_action/open_loops[], spawned_processes, session_items[]) to handoff_checkpoint — it resolves the subject, composes subject/git, and lints. {SESSION_ITEMS_ASK} {restart}")
     else:
-        print(f"CONTEXT USAGE: {percentage}% of context window ({window_note}). Save durable progress to your record NOW, because the record is what outlives this context. {restart}")
+        print(f"CONTEXT USAGE: {percentage}% of context window ({window_note}). Use the five-minute self-started pass in the checkpoint skill. Save durable progress to your record NOW, because the record is what outlives this context. {restart}")
 
 
 def pre_compact(payload: Mapping[str, Any], raw_input: str | None = None) -> None:

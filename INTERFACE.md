@@ -1824,3 +1824,22 @@ Handoffs, asks and sweep records are primary; reconstruct conversation history
 only as a fallback to locate a missing source, then verify it through the reader.
 
 Sweep skips exact typed and untyped identities with settlement receipts, counting them in the handoff report, including spilled items. A written typed copy kept open after an earlier receipt is named and prevents archival. With auto-apply enabled, a settled lesson or knowledge ledger entry is not offered and its delivery is completed through its native apply step.
+
+### Context guard ownership and self-started checkpoint budget
+
+Both provider hook paths accept an explicit boolean `controller_owned` in the hook
+payload, or the launcher's `HIPPOCAMPUS_CONTROLLER_OWNED=true|false` environment
+value. The payload wins. Launchers must supply the ownership for the calling session;
+it must not be inferred from subject, directory or model. Missing or invalid ownership
+reports `controller_owned` on stderr and emits no restart directive. Codex relays these
+diagnostics; Claude's shared command writes them directly.
+
+The guard stores a locked, atomically replaced warning flag under the existing
+session state directory's `context-guard` subdirectory, keyed by the SHA-256 of the
+exact session ID. At or above 50% only the armed-to-warned transition emits; any
+reading below 50% rearms. Invalid identity or state fails closed with diagnostics.
+Controller-owned sessions receive a threshold notice only. Ordinary sessions follow
+the checkpoint skill's five-minute self-started pass before provider restart guidance.
+The shared `scripts/lib/context_checkpoint.py` begin/run/status command owns its
+monotonic deadline and bounded subprocess groups; it never retries failed steps or
+renews an existing pass. Saved progress is retained on failure or expiry.
