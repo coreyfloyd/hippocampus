@@ -1,6 +1,7 @@
 """Controlled guard crossings and self-started checkpoint deadlines."""
 import json
 import os
+import signal
 from pathlib import Path
 import subprocess
 import sys
@@ -109,3 +110,39 @@ def test_indexed_rejection(outcome, field):
     with pytest.raises(ValueError, match='close_outcomes') as error:
         h.validate_ticket_facts({'close_outcomes': [outcome]})
     assert field in str(error.value)
+
+
+@pytest.mark.parametrize('cancel_during', ['spawn', 'wait'])
+def test_runner_cancellation_stops_operation_and_persists_receipt(guard, monkeypatch, cancel_during):
+    h.context_guard(guard)
+    h.checkpoint_pass('one', None, begin=True)
+    previous = signal.getsignal(signal.SIGTERM)
+    killed = []
+    reaped = []
+
+    class Child:
+        pid = 12345
+
+        def wait(self, timeout=None):
+            if timeout is not None:
+                signal.raise_signal(signal.SIGTERM)
+            reaped.append(self.pid)
+            return -9
+
+    def spawn(*args, **kwargs):
+        if cancel_during == 'spawn':
+            signal.raise_signal(signal.SIGTERM)
+        return Child()
+
+    monkeypatch.setattr(h.subprocess, 'Popen', spawn)
+    monkeypatch.setattr(h.os, 'killpg', lambda pid, sig: killed.append((pid, sig)))
+    with pytest.raises(SystemExit) as error:
+        h.checkpoint_pass('one', [{'label': 'filing', 'argv': ['controlled']}])
+    assert error.value.code == 128 + signal.SIGTERM
+    assert killed == [(Child.pid, signal.SIGKILL)] and reaped == [Child.pid]
+    assert signal.getsignal(signal.SIGTERM) == previous
+    receipt = h.read_json(str(h.timer_file('one', '.checkpoint-pass.json')))
+    assert receipt['stopped'] and 'interrupted' in receipt['reason']
+    assert receipt['incomplete'] == ['filing'] and receipt['completed'] == []
+    with pytest.raises(ValueError):
+        h.checkpoint_pass('one', [])

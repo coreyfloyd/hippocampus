@@ -2911,6 +2911,21 @@ def checkpoint_pass(session_id: str, steps: Any, begin: bool = False) -> int:
             raise ValueError("checkpoint-pass.steps must be an array")
         state["incomplete"] = [step.get("label", str(i)) if isinstance(step, dict) else str(i)
                                for i, step in enumerate(steps)]
+        launching = False
+        interrupted = None
+
+        def cancel(signum: int, _frame: Any) -> None:
+            nonlocal interrupted
+            if interrupted is not None:
+                return
+            interrupted = signum
+            state["reason"] = "interrupted; saved writes retained; no further repairs or restart"
+            # Defer unwinding until Popen returns its process-group identity.
+            if not launching:
+                raise SystemExit(128 + signum)
+
+        previous_handlers = {sig: signal.signal(sig, cancel)
+                             for sig in (signal.SIGTERM, signal.SIGINT)}
         try:
             if time.monotonic() >= state["deadline"]:
                 state["reason"] = "five-minute limit; preparation or filing incomplete; no further repairs or restart"
@@ -2924,8 +2939,15 @@ def checkpoint_pass(session_id: str, steps: Any, begin: bool = False) -> int:
                         or not step["argv"] or any(not isinstance(v, str) for v in step["argv"])):
                     raise ValueError(f"checkpoint-pass.steps[{i}].argv must be a nonempty string array")
                 # Children must remain in this group; provider requests need their own timeout.
-                child = subprocess.Popen(step["argv"], start_new_session=True)
+                child = None
                 try:
+                    launching = True
+                    try:
+                        child = subprocess.Popen(step["argv"], start_new_session=True)
+                    finally:
+                        launching = False
+                    if interrupted is not None:
+                        raise SystemExit(128 + interrupted)
                     code = child.wait(timeout=max(0.001, state["deadline"] - time.monotonic()))
                 except subprocess.TimeoutExpired:
                     os.killpg(child.pid, signal.SIGKILL)
@@ -2934,8 +2956,10 @@ def checkpoint_pass(session_id: str, steps: Any, begin: bool = False) -> int:
                     return 124
                 finally:
                     # Reap descendants even if the group leader exited first.
-                    with suppress(ProcessLookupError):
-                        os.killpg(child.pid, signal.SIGKILL)
+                    if child is not None:
+                        with suppress(ProcessLookupError):
+                            os.killpg(child.pid, signal.SIGKILL)
+                        child.wait()
                 if time.monotonic() >= state["deadline"]:
                     state["reason"] = "five-minute limit; no further repairs or restart"
                     return 124
@@ -2946,9 +2970,13 @@ def checkpoint_pass(session_id: str, steps: Any, begin: bool = False) -> int:
             state["reason"] = "completed"
             return 0
         finally:
-            state["stopped"] = True
-            atomic_write(str(path), state)
-            print(json.dumps(state))
+            try:
+                state["stopped"] = True
+                atomic_write(str(path), state)
+                print(json.dumps(state))
+            finally:
+                for sig, handler in previous_handlers.items():
+                    signal.signal(sig, handler)
 
 
 def pre_compact(payload: Mapping[str, Any], raw_input: str | None = None) -> None:
