@@ -2875,17 +2875,17 @@ def context_guard(payload: Mapping[str, Any]) -> None:
             return
         if state["warned"]:
             return
+        if type(ownership) is not bool:
+            print("context guard: controller_owned must be an explicit boolean", file=sys.stderr)
+            return
         atomic_write(str(state_path), {"warned": True, "controller_owned": ownership})
-    window_note = "checkpoint threshold 50%" if codex else "warn 50%, auto-compaction 75%"
-    prefix = f"CONTEXT USAGE: {percentage}% of context window ({window_note})."
-    if type(ownership) is not bool:
-        print("context guard: controller_owned must be an explicit boolean", file=sys.stderr)
-        print(prefix + " Restart ownership is unknown; await the session owner.")
-    elif ownership:
-        print(prefix + " The external controller owns restart decisions; continue incoming work.")
+    if ownership:
+        print(f"CONTEXT USAGE: {percentage}% of context window. The external controller owns restart decisions; continue incoming work.")
     else:
+        window_note = "checkpoint threshold 50%" if codex else "warn 50%, auto-compaction 75%"
+        prefix = f"CONTEXT USAGE: {percentage}% of context window ({window_note})."
         restart = "Then start a fresh session when at a clean boundary." if codex else "Then /clear when at a clean boundary."
-        print(prefix + " If starting a checkpoint, follow the checkpoint skill's self-started pass protocol: begin the five-minute budget before preparation, run every operation through checkpoint-pass, and never retry after expiry. Preserve saved progress and report incomplete steps. " + restart + " Only restart after a completed pass.")
+        print(prefix + f" First save durable progress to your record (the checklist's record step). Begin the five-minute budget before preparation, run each pass operation through checkpoint-pass, and never retry after expiry. Then source {HANDOFF_SH} and pipe continuation JSON (resume.headline/next_action/open_loops[], spawned_processes, session_items[]) to handoff_checkpoint; it resolves the subject, composes subject/git, and lints. In session_items, add every new lesson, decision and knowledge item since your last checkpoint, each with type, context, disposition, session_id and produced_at; a lesson's context holds its target file and section, the proposed text, and the evidence. Items an earlier checkpoint saved are kept until the wrap files them; do not re-supply them. " + restart + " Only restart after a completed pass.")
 
 
 def checkpoint_boot_id() -> str | None:

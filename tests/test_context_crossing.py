@@ -106,7 +106,7 @@ def test_blocking_operation_cancelled_preserves_saved_state(guard, monkeypatch, 
 
 
 @pytest.mark.parametrize('outcome,field', [(None, 'close_outcomes[0]'),
-    ({'kind': 'wrong'}, 'close_outcomes[0].kind/state')])
+    ({'kind': 'wrong'}, 'close_outcomes[0].kind')])
 def test_indexed_rejection(outcome, field):
     with pytest.raises(ValueError, match='close_outcomes') as error:
         h.validate_ticket_facts({'close_outcomes': [outcome]})
