@@ -156,10 +156,21 @@ Runtime rubric: correctness, failure retention, trust-boundary validation, dupli
 
 ## Further Notes
 
-Needs several independently verifiable tickets: original-request retry; settlement/checkpoint recovery; pickup/representation/prerequisites; sweep/setup. Ticket breakdown follows spec approval. These are proposed slice boundaries, not published implementation assignments.
+The approved implementation slices are [hippocampus#753](https://github.com/coreyfloyd/hippocampus/issues/753), [hippocampus#754](https://github.com/coreyfloyd/hippocampus/issues/754), [hippocampus#755](https://github.com/coreyfloyd/hippocampus/issues/755), and [hippocampus#756](https://github.com/coreyfloyd/hippocampus/issues/756). Their approved integration order and gates are in the [execution plan](2026-12-29-owed-work-execution-plan.md).
 
-Decision provenance: the approval coordinator confirmed the four-slice direction and protected types at 8:36 AM MST on 2026-12-29; settled checkpoint contract at 8:46 AM MST; the complete exact approval evidence is retained in the session’s private decision record. This direction authorizes drafting and review, not implementation. Final spec approval remains pending.
+Decision provenance: the approval coordinator confirmed the four-slice direction and protected types at 8:36 AM MST on 2026-12-29; settled checkpoint contract at 8:46 AM MST; the complete exact approval evidence is retained in the session’s private decision record. That initial direction authorized drafting and review; the later approval below authorizes native implementation.
 
 Independent review: [full report](../reports/2026-12-29-699-spec-review.md), PASS with no material defects or open product questions. External report-adapter integration is separately tracked by its owner and required before final end-to-end recovery acceptance; no private tracker reference is published here.
 
 Approval: the approval coordinator approved spec commit `b9c92b7` on 2026-12-29 under the maintainer’s P1 direction and explicitly authorized native implementation. Activation and release stay separate. Exact provenance is retained in the private approval record; this line records the decision without exposing its private tracker.
+
+
+## Engineering transport agreement
+
+The report sender includes optional root `package_version`, read from the executing package installation's own `VERSION` for this invocation. The request remains `{operation: "report", kind: "durable_checkpoint", package_version: "0.23.0", report: {...}}`; the version shown is illustrative, not a sender constant. Unknown/unreadable/invalid version supplies no support proof. The consumer omits root response `settlements` for absent, unknown, invalid or unsupported versions and for 0.22.0. Known numeric versions from 0.23.0 support the agreed response on this operation; no additional flag is added.
+
+The existing report consumer rejects additional root fields. Its receiver update must be available before the eventual package sender rollout. Source work may integrate separately, while existing deployment, release and activation gates remain unchanged. An old receiver's refusal retains owed work and reports publication failure; it must not trigger an alternate publication that risks duplicates. No production write probe is introduced.
+
+The preserved original-request proof travels inside the existing carried item/filing data in `report.unfiled` and `report.items`; no new root envelope is introduced. Exact preserved-request semantics are owned by the original-request slice and must be consumed without reconstructing missing fields or translating an original request into an older schema. The adapter and package owners retain final cross-package verification. This agreement clarifies engineering transport; acceptance criteria are unchanged.
+
+The four-slice breakdown and execution plan were separately approved and published on 2026-12-29.
