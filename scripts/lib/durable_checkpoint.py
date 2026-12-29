@@ -39,16 +39,19 @@ def publication_settlements(module, request, response, report, data, session_id,
         return []
     record_read._settlements(rows)
     items = {module.carry_identity(item): item for item in report['unfiled']}
-    entries = {module.carry_identity(row['item']): row for row in report.get('items', [])}
+    entries = {}
+    for entry in report.get('items', []):
+        entries.setdefault(module.carry_identity(entry['item']), []).append(entry)
     kept = {module.carry_identity(row['item']) for row in report.get('items', [])
             if checklist.explicit_retention(row)}
     accepted, receipts = [], []
     for row in rows:
         key = module.receipt_key(row['identity'])
         item = items.get(key)
-        entry = entries.get(key)
-        if item is None or entry is None or key in kept:
+        covered = entries.get(key)
+        if item is None or not covered or key in kept:
             continue
+        entry = covered[-1]
         disposition, destination = row['disposition'], row['destination']
         if disposition == 'dropped' and item.get('type') not in ('progress', 'open_loop', 'artifact'):
             continue
@@ -81,25 +84,33 @@ def publication_settlements(module, request, response, report, data, session_id,
         if not receipt:
             continue
         receipts.append(receipt)
-        accepted.append((item, entry, row, ask_receipt))
+        accepted.append((item, covered, row, ask_receipt))
     # A durable receipt precedes ledger and handoff filtering, so retries cannot resurrect it.
     module.write_settlement_receipts(receipts)
     module.settle_session_items([item for item, *_ in accepted], session_id)
-    for item, entry, evidence, ask_receipt in accepted:
-        old_error = f"{item['context']}: {entry.get('binding')} write {entry.get('status')}: {entry.get('error')}"
-        report['errors'] = [error for error in report['errors'] if error != old_error]
-        if 'filing' in data:
-            data['filing']['failures'] = [error for error in data['filing']['failures'] if error != old_error]
-        entry.pop('error', None)
-        entry.update(status='dropped' if evidence['disposition'] == 'dropped' else 'filed',
-                     settlement=evidence)
+    for item, covered, evidence, ask_receipt in accepted:
+        for entry in covered:
+            if entry.get('error'):
+                label = entry['item']['context']
+                resolved = [f"{label}: {entry.get('binding')}{write} {entry.get('status')}: {entry['error']}"
+                            for write in ('', ' write')]
+                resolved.append(f"{label}: {entry['error']}")
+                for errors in (report['errors'], data.get('filing', {}).get('failures', [])):
+                    for error in resolved:
+                        if error in errors:
+                            errors.remove(error)
+            entry.pop('error', None)
+            entry.pop('missing_binding', None)
+            entry.update(status='dropped' if evidence['disposition'] == 'dropped' else 'filed',
+                         settlement=evidence)
+            if ask_receipt:
+                entry.update(ask_status='filed', ask_receipt=ask_receipt)
+            elif evidence['disposition'] == 'dropped':
+                entry.update(binding=None, reason=evidence['destination'])
         if ask_receipt:
             checklist.note_owed_ask_filed(item)
-            entry.update(ask_status='filed', ask_receipt=ask_receipt)
-            link = {'ask': ask_receipt['destination'], 'ticket': entry.get('ask_ticket')}
+            link = {'ask': ask_receipt['destination'], 'ticket': covered[-1].get('ask_ticket')}
             module.append_ledger(session_id, {'kind': 'ask_link', 'link': link})
-        elif evidence['disposition'] == 'dropped':
-            entry['reason'] = evidence['destination']
     if accepted:
         settled = {module.carry_identity(item) for item, *_ in accepted}
         report['unfiled'] = [item for item in report['unfiled'] if module.carry_identity(item) not in settled]

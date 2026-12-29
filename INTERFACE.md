@@ -137,9 +137,10 @@ drops. If any filing row explicitly keeps a copy, publication cannot settle that
 identity or remove any of its carried copies, regardless of row order. Original requests travel unchanged inside `report.unfiled` items and
 `report.items` filing rows; recommendations stay outside the executable request.
 
-Accepted evidence writes settlement receipts, settles the ledger and rewrites the
-handoff and local report before the checkpoint returns. Resolved filing failures
-are cleared while unrelated failures remain. The next pickup and a retry see the
+Accepted evidence writes settlement receipts, settles the ledger and rewrites every
+covered filing row in the handoff and local report before the checkpoint returns.
+Accepted drops succeed without a record binding. Only the covered rows' resolved
+filing failures are cleared; unrelated failures remain. The next pickup and a retry see the
 same result; a recovered ask is not written twice. A backend must accept the optional
 root version before sender rollout. An old receiver’s refusal keeps work and the
 local publication error; no alternate publication is attempted. Source delivery

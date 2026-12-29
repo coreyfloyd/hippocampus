@@ -372,8 +372,12 @@ def note_owed_ask_due(item: Mapping[str, Any], *tickets: Any) -> None:
     """
     anchor = item.get("anchor")
     own = (item.get("ticket"), anchor.get("ticket") if isinstance(anchor, Mapping) else None)
-    lines = _owed_asks_lines(item)[2]
-    _add_owed_asks_line(item, tickets=sorted({t for t in (*tickets, *own) if isinstance(t, str) and t.strip()}),
+    _, name, lines = _owed_asks_lines(item)
+    tickets = sorted({t for t in (*tickets, *own) if isinstance(t, str) and t.strip()})
+    if any(all(line.get(field) == value for field, value in name.items())
+           and line.get('tickets') == tickets for line in lines):
+        return
+    _add_owed_asks_line(item, tickets=tickets,
                         **({'request_pending': True} if not lines else {}))
 
 
@@ -408,8 +412,10 @@ def file_owed_ask(row: Mapping[str, Any], kind: str, item: Mapping[str, Any], su
             binding = ask_payload(item, subject, binding)['original_request']['binding']
         if not binding:
             return {**row, "status": "unbound", "missing_binding": "ask", "error": "missing ask binding"}
-        lines = _owed_asks_lines(item)[2]
-        if not item.get('original_request') and not any(line.get('request_pending') for line in lines):
+        _, name, lines = _owed_asks_lines(item)
+        if not item.get('original_request') and not any(
+                line.get('request_pending') and all(line.get(field) == value for field, value in name.items())
+                for line in lines):
             raise ValueError('missing original request proof; owed item retained without another ask write')
         payload = owed_ask_payload(item, subject, binding, row["ask_ticket"])
         if item.get('original_request'):

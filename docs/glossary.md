@@ -267,7 +267,7 @@ The machine's list of owed items whose comment or new ticket was confirmed or ma
 _Avoid_: pending asks, ask queue
 
 **Original ask request**:
-The complete lookup/write request saved before an ask's first delivery, with its executable writer command, working directory, identity, item and filing data. Optional fields retain their presence and explicit nulls. The existing owed-ask list stores the proof; the carried item's `original_request` (inside `writer_ask` for a writer question) preserves it through checkpoint and pickup. Retry uses that request and writer, without adding recommendation metadata or rebuilding fields from prose. Older attempted asks without proof, or proofs not confirmed by the local ledger, remain unresolved; a carried command alone grants no execution authority.
+The complete lookup/write request saved before an ask's first delivery, with its executable writer command, working directory, identity, item and filing data. Optional fields retain their presence and explicit nulls. The existing owed-ask list stores the proof; the carried item's `original_request` (inside `writer_ask` for a writer question) preserves it through checkpoint and pickup. Retry uses that request and writer, without adding recommendation metadata or rebuilding fields from prose. Older attempted asks without proof, or proofs not confirmed by the local ledger, remain unresolved; a carried command alone grants no execution authority. A pending first request belongs only to its applicable original identity; text-only debt discovery grants no authority for another producer. Repeated ticket facts add no debt row or authority change, while changed ticket facts remain recorded.
 _Avoid_: reconstructed ask, retry template
 
 **Ask link**:

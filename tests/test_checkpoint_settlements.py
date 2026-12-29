@@ -150,7 +150,7 @@ def test_ticket_equivalents_respect_current_owed_setting(tmp_path, tool, enabled
     assert len(receipts(tmp_path)) == (0 if enabled else 1)
 
 
-def report_adapter(tmp_path, mode):
+def report_adapter(tmp_path, mode, target=None):
     adapter = tmp_path / 'report-adapter.py'
     adapter.write_text('''import json, sys
 from pathlib import Path
@@ -160,8 +160,9 @@ r = json.load(sys.stdin)
 p = Path(__file__).with_suffix('.requests.jsonl')
 with p.open('a') as log: log.write(json.dumps(r) + '\\n')
 response = {'status': 'saved', 'receipt': {'destination': 'scheduled:fixture', 'counts': {'filed': 1}}}
-if r['report']['unfiled']:
-    item = r['report']['unfiled'][0]
+candidates = [i for i in r['report']['unfiled'] if TARGET is None or i['context'] == TARGET]
+if candidates:
+    item = candidates[0]
     identity = {k: item[k] for k in ('session_id', 'produced_at', 'type')}
     identity['text'] = item['context']
     evidence = {'identity': identity, 'disposition': 'filed', 'destination': 'asks:0'}
@@ -179,12 +180,70 @@ if r['report']['unfiled']:
     if MODE == 'ticket': evidence['destination'] = 'https://github.com/example/project/issues/7'
     if MODE == 'alternate': evidence['destination'] = 'asks:unrelated'
     if MODE == 'malformed': evidence['extra'] = True
+    if MODE == 'drop': evidence.update(disposition='dropped', destination='No longer needed')
     if MODE not in ('missing', 'legacy'):
         response['settlements'] = [evidence]
     if MODE == 'refused': response = {'status': 'refused', 'error': 'extra root field'}
 print(json.dumps(response))
-'''.replace('LIB', repr(str(ROOT / 'scripts/lib'))).replace('MODE', repr(mode)))
+'''.replace('LIB', repr(str(ROOT / 'scripts/lib'))).replace('MODE', repr(mode)).replace('TARGET', repr(target)))
     return {'command': [sys.executable, str(adapter)]}
+
+
+@PROVIDERS
+@pytest.mark.parametrize('mode', ['recover', 'drop'])
+@pytest.mark.parametrize('copies', [1, 2])
+@pytest.mark.parametrize('unrelated', [False, True])
+def test_publication_reconciles_all_covered_rows_only(tmp_path, tool, mode, copies, unrelated):
+    adapter = report_adapter(tmp_path, mode, target='Shared item')
+    owned_profile(tmp_path, ask='failed', owed=mode == 'recover', scheduled_report=adapter,
+                  record_read={'command': '/read-work'})
+    configure(tmp_path, {'pickup': {'filing': True}})
+    items = [owed_item('Shared item', location=f'https://example.org/copy/{n}') for n in range(copies)]
+    rows = [comment(n, owed=True) if mode == 'recover' else
+            comment(n, status='failed', error='fixture failure') for n in range(copies)]
+    if unrelated:
+        items.append(owed_item('Unrelated failure'))
+        rows.append(comment(copies, status='failed', error='unrelated failure'))
+    decisions = tmp_path / 'rows.json'
+    decisions.write_text(json.dumps(rows))
+    result = checkpoint(tmp_path, 'S', items, tool=tool, extra=[
+        '--durable', '--user-profile', tmp_path / 'config/hippocampus/checklist-profile.md',
+        '--filing', decisions, '--report', tmp_path / 'report.json'])
+    report = json.loads((tmp_path / 'report.json').read_text())
+    reopened = handoff(tmp_path, 'S')
+    expected = items[copies:]
+    assert report['unfiled'] == reopened['resume']['open_loops'] == expected
+    assert result.returncode == int(unrelated), report['errors']
+    assert [row['status'] for row in report['items'][:copies]] == [
+        'filed' if mode == 'recover' else 'dropped'] * copies
+    assert all('error' not in row for row in report['items'][:copies])
+    assert reopened['filing']['items'] == report['items']
+    assert reopened['filing']['failures'] == ([
+        'Unrelated failure: tickets failed: unrelated failure'] if unrelated else [])
+    assert not any('Shared item' in error for error in report['errors'])
+    assert bool(report['errors']) is unrelated
+    if unrelated:
+        assert 'unrelated failure' in '\n'.join(report['errors'])
+        assert report['items'][-1]['status'] == 'failed'
+    assert len(report['filed']) == (copies if mode == 'recover' else 0)
+    [receipt] = receipts(tmp_path)
+    assert receipt['disposition'] == ('filed' if mode == 'recover' else 'dropped')
+    ledger = [json.loads(line) for line in
+              (tmp_path / 'ledger/session-touched-paths.S.jsonl').read_text().splitlines()]
+    assert any(row['kind'] == 'session_item_settled' for row in ledger)
+    assert pickup(tmp_path, 'B', 'S', tool)['resume']['open_loops'] == expected
+    # A retry resubmits the original copies; accepted work must not be published again.
+    decisions.write_text(json.dumps(rows))
+    retry = checkpoint(tmp_path, 'S', items, tool=tool, extra=[
+        '--durable', '--user-profile', tmp_path / 'config/hippocampus/checklist-profile.md',
+        '--filing', decisions, '--report', tmp_path / 'report.json'])
+    assert retry.returncode == int(unrelated), retry.stderr
+    assert json.loads((tmp_path / 'report.json').read_text())['publication_status'] == 'saved'
+    assert handoff(tmp_path, 'S')['resume']['open_loops'] == expected
+    if mode == 'recover':
+        assert len(json.loads((tmp_path / 'asks.json').read_text())) == 1
+    else:
+        assert writes(tmp_path, 'asks') == []
 
 
 @PROVIDERS
