@@ -339,8 +339,10 @@ def _add_owed_asks_line(item: Mapping[str, Any], **facts: Any) -> None:
 
 def owed_ask_due(item: Mapping[str, Any]) -> bool:
     """A record write made, or may have made, this item owe an ask that has no receipt yet."""
-    lines = _owed_asks_lines(item)[2]
-    return bool(lines) and not any(line.get("asked") for line in lines)
+    _, name, lines = _owed_asks_lines(item)
+    # Text can carry debt, but only the original producer can confirm its ask.
+    return bool(lines) and not ("identity" in name and any(
+        line.get("identity") == name["identity"] and line.get("asked") for line in lines))
 
 
 def owed_ask_tickets(item: Mapping[str, Any]) -> set[str]:

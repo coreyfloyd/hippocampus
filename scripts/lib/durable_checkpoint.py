@@ -40,12 +40,14 @@ def publication_settlements(module, request, response, report, data, session_id,
     record_read._settlements(rows)
     items = {module.carry_identity(item): item for item in report['unfiled']}
     entries = {module.carry_identity(row['item']): row for row in report.get('items', [])}
+    kept = {module.carry_identity(row['item']) for row in report.get('items', [])
+            if checklist.explicit_retention(row)}
     accepted, receipts = [], []
     for row in rows:
         key = module.receipt_key(row['identity'])
         item = items.get(key)
         entry = entries.get(key)
-        if item is None or entry is None or checklist.explicit_retention(entry):
+        if item is None or entry is None or key in kept:
             continue
         disposition, destination = row['disposition'], row['destination']
         if disposition == 'dropped' and item.get('type') not in ('progress', 'open_loop', 'artifact'):

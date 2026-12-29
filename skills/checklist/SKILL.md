@@ -629,7 +629,9 @@ Publication can recover an owed ask before pickup. Only supported per-item
 `settlements` matching the original identity and exact required destination settle
 it; the original local writer proof and saved ask receipt must agree. The ledger,
 handoff and local report are reconciled before returning. Counts or a publication
-receipt alone settle nothing. Unknown/unsupported versions, missing or mismatched
+receipt alone settle nothing. Any explicit keep blocks publication settlement for
+all copies of that identity. Same-text saved asks from another producer do not
+confirm legacy debt. Unknown/unsupported versions, missing or mismatched
 proof, and backend refusal retain work; never retry on another report surface.
 The sender reads its own package version for this invocation; receiving support
 must ship before sender rollout. See the [publication contract](../../INTERFACE.md#durable-checkpoint-and-file-4h).

@@ -359,7 +359,7 @@
         "Spine: record, knowledge, lessons, persist, handoff. The first four are slots.",
         "The checklist engine checks and composes; it does not execute skills or write a handoff.",
         "Handoffs, ledger, compaction backups and checklist state live outside either tool's data area.",
-        "Durable publication: versioned per-item proof reconciles ledger, handoff and local report; insufficient evidence keeps owed work."
+        "Durable publication: versioned per-item proof reconciles ledger, handoff and local report; any explicit keep preserves all copies. Same-text saved asks never confirm another producer’s debt."
       ]
     },
     {

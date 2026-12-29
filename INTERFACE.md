@@ -133,7 +133,8 @@ original-writer proof before invoking only that writer’s lookup; the found rec
 must confirm the original owed-ask identity, saved owner and exact destination.
 Carried command/cwd fields alone authorize no execution. Missing, stale, mismatched
 or unsupported evidence leaves work carried, as do explicit keeps and protected
-drops. Original requests travel unchanged inside `report.unfiled` items and
+drops. If any filing row explicitly keeps a copy, publication cannot settle that
+identity or remove any of its carried copies, regardless of row order. Original requests travel unchanged inside `report.unfiled` items and
 `report.items` filing rows; recommendations stay outside the executable request.
 
 Accepted evidence writes settlement receipts, settles the ledger and rewrites the
@@ -764,7 +765,9 @@ for the item (the item's own ticket, the filing row's destination or the write's
 receipt destination, including equivalent short references, ticket URLs and comment URLs). The item stays carried, the row is reported,
 and the next filing attempt files the ask. When the setting is off, valid ticket-only
 settlements work. Recorded marks cannot bypass an unconfirmed owed ask while enabled;
-legacy text-only copies and identity-bearing copies use the same guard. A `filed` row with any other destination,
+legacy text-only copies and identity-bearing copies use the same guard. Text
+matches carry outstanding debt and ticket references, but a saved-ask confirmation
+counts only for its original producer identity; text-only debt remains unresolved. A `filed` row with any other destination,
 taken as naming an ask, or a `done` row, settles it.
 
 ## 5. Hooks

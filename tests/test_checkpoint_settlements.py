@@ -1,6 +1,7 @@
 """Checkpoint recovery trusts exact per-item evidence and retains unconfirmed asks."""
 import json
 import sys
+from datetime import date, timedelta
 
 import pytest
 
@@ -9,6 +10,109 @@ from test_owed_asks import (ROOT, TICKET, comment, durable, filing, finish, hand
 from test_pickup_filing import checkpoint, configure
 
 PROVIDERS = pytest.mark.parametrize('tool', ['claude', 'codex'])
+
+
+@PROVIDERS
+@pytest.mark.parametrize('enabled', [True, False])
+@pytest.mark.parametrize('keep_first', [True, False])
+@pytest.mark.parametrize('evidence', [True, False])
+def test_publication_keeps_every_copy_when_any_filing_row_keeps_identity(
+        tmp_path, tool, enabled, keep_first, evidence):
+    adapter = tmp_path / 'report-keep.py'
+    adapter.write_text('''import json, sys
+r = json.load(sys.stdin)
+i = r['report']['unfiled'][0]
+identity = {k: i[k] for k in ('session_id', 'produced_at', 'type')}
+identity['text'] = i['context']
+response = {'status': 'saved', 'receipt': {'destination': 'reports:fixture'}}
+if EVIDENCE:
+    response['settlements'] = [{'identity': identity, 'disposition': 'dropped',
+                                'destination': 'No longer needed'}]
+print(json.dumps(response))
+'''.replace('EVIDENCE', repr(evidence)))
+    owned_profile(tmp_path, owed=enabled,
+                  scheduled_report={'command': [sys.executable, str(adapter)]})
+    items = [owed_item('Shared item', location='https://example.org/first'),
+             owed_item('Shared item', location='https://example.org/second')]
+    keep_index = 0 if keep_first else 1
+    rows = [{'index': keep_index, 'status': 'pending', 'reason': 'Keep this copy',
+             'due': (date.today() + timedelta(days=1)).isoformat()},
+            comment(1 - keep_index, status='failed', owed=False, error='fixture failure')]
+    rows_path = tmp_path / 'rows.json'
+    rows_path.write_text(json.dumps(rows))
+    # Repeat publication itself, without pickup, to exercise durable ledger retention.
+    for _ in range(2):
+        result = checkpoint(tmp_path, 'S', items, tool=tool, extra=[
+            '--durable', '--user-profile', tmp_path / 'config/hippocampus/checklist-profile.md',
+            '--filing', rows_path, '--report', tmp_path / 'report.json'])
+        assert result.returncode == 1, result.stderr
+        report = json.loads((tmp_path / 'report.json').read_text())
+        reopened = handoff(tmp_path, 'S')
+        assert len(report['kept']) == 1
+        assert {i['location'] for i in report['unfiled']} == {i['location'] for i in items}
+        assert reopened['resume']['open_loops'] == report['unfiled']
+        assert reopened['filing']['items'] == report['items']
+        assert sorted(row['status'] for row in report['items']) == ['failed', 'pending']
+        assert receipts(tmp_path) == []
+        ledger = [json.loads(line) for line in
+                  (tmp_path / 'ledger/session-touched-paths.S.jsonl').read_text().splitlines()]
+        assert not any(row['kind'] == 'session_item_settled' for row in ledger)
+        assert {i['location'] for row in ledger if row['kind'] == 'session_item'
+                for i in row['items']} == {
+            i['location'] for i in items}
+
+
+@PROVIDERS
+@pytest.mark.parametrize('unrelated', [True, False])
+@pytest.mark.parametrize('legacy', [True, False])
+@pytest.mark.parametrize('enabled', [True, False])
+@pytest.mark.parametrize('route', ['R1', 'recorded', 'ticket'])
+def test_same_text_saved_ask_never_confirms_another_producers_debt(
+        tmp_path, tool, unrelated, legacy, enabled, route):
+    user_profile(tmp_path, record_read={'command': '/read-work'})
+    configure(tmp_path, {'pickup': {'filing': True}})
+    if unrelated:
+        assert filing(tmp_path, [owed_item('Repeat work', session='other')],
+                      [comment(owed=True)], tool=tool).returncode == 0
+        saved = json.loads((tmp_path / 'asks.json').read_text())
+        assert len(saved) == 1 and saved[0]['identity']['session_id'] == 'other'
+    item = owed_item('Repeat work')
+    if legacy:
+        item.pop('session_id')
+        item.pop('produced_at')
+        name = {'text': item['context']}
+    else:
+        name = {'identity': {**{k: item[k] for k in ('session_id', 'produced_at')},
+                             'text': item['context']}}
+    ledger = tmp_path / 'ledger/owed-asks.jsonl'
+    ledger.parent.mkdir(exist_ok=True)
+    with ledger.open('a') as handle:
+        handle.write(json.dumps({**name, 'tickets': [TICKET]}) + '\n')
+    user_profile(tmp_path, owed=enabled, record_read={'command': '/read-work'})
+    before_receipts = len(receipts(tmp_path))
+    if route == 'R1':
+        result = filing(tmp_path, [item], [{'index': 0, 'rule': 'R1', 'status': 'dropped',
+                          'read_status': 'ok', 'reason': 'already recorded'}], tool=tool)
+        output = json.loads(result.stdout)
+        assert result.returncode == 0, result.stderr
+        assert output['filing']['items'][0]['status'] == ('failed' if enabled else 'dropped')
+    else:
+        assert checkpoint(tmp_path, 'S', [item], tool=tool).returncode == 0
+        carried = handoff(tmp_path, 'S')['resume']['open_loops'][0]
+        if route == 'recorded':
+            assert checkpoint(tmp_path, 'S', [{**carried, 'recorded': True}], tool=tool).returncode == 0
+            output = handoff(tmp_path, 'S')
+        else:
+            output = finish(tmp_path, 'B', pickup(tmp_path, 'B', 'S', tool), {
+                'kind': 'commitments', 'rows': [], 'settlements': [settlement(
+                    carried, 'filed', 'https://github.com/example/project/issues/7')]}, tool)
+        if enabled:
+            assert len(receipts(tmp_path)) == before_receipts
+    assert bool(output['resume']['open_loops']) is enabled
+    if unrelated:
+        assert len(json.loads((tmp_path / 'asks.json').read_text())) == 1
+    else:
+        assert not (tmp_path / 'asks.json').exists()
 
 
 @PROVIDERS
