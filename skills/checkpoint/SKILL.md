@@ -111,6 +111,10 @@ pass files an owed item's ask after its ticket write and links it in the handoff
 keeps the item carried and names a failed or missing ask binding (see
 [record](../record/SKILL.md#owed-work)).
 
+Preserve each returned `original_request`, including inside `writer_ask`, unchanged
+through handoff and retry. The module reuses the complete original request and writer;
+missing proof stays unresolved. Never rebuild optional fields from visible prose.
+
 For an ask awaiting the user's answer that must be delivered now, use
 `status: "pending"` with `ask_delivery: "requested"`. This explicitly requests
 lookup and delivery; it is not a receipt. Plain pending, dropped, failed,

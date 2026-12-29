@@ -212,6 +212,10 @@ report why unavailable before delivering the briefing. Validation establishes
 response shape and requested-reference coverage, not independent record accuracy;
 attribute the state to the binding and do not invent additional current state.
 
+Preserve each returned `original_request`, including inside `writer_ask`, unchanged
+through handoff and retry. The module reuses the complete original request and writer;
+missing proof stays unresolved. Never rebuild optional fields from visible prose.
+
 A `commitments` response may carry `settlements`: items of the handoff the read
 filed, dropped or found done. The helper writes a settlement receipt for each one
 that matches and leaves it out of the report, so do not list it as open. Render its

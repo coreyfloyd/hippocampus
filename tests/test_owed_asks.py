@@ -100,8 +100,9 @@ def test_comment_and_new_ticket_each_get_a_ticket_receipt_and_an_ask_receipt(tmp
     asks = [request['item'] for request in writes(tmp_path, 'asks')]
     assert [ask['ticket'] for ask in asks] == [TICKET, second['receipt']['destination']]
     for ask, item in zip(asks, items):
-        assert {key: ask[key] for key in ('session_id', 'produced_at', 'context')} == {
-            key: item[key] for key in ('session_id', 'produced_at', 'context')}
+        assert {key: ask[key] for key in ('session_id', 'produced_at')} == {
+            key: item[key] for key in ('session_id', 'produced_at')}
+        assert ask['context'] == 'Owed work: ' + item['context']
         assert ask['text'] == item['context']
     assert asks[0]['owed_by'] == 'the maintainer' and asks[0]['choices'] == ['done', 'later']
     assert asks[1]['choices']
@@ -116,7 +117,7 @@ def test_the_row_says_whether_the_item_is_owed(tmp_path):
     assert [row['status'] for row in output['filing']['items']] == ['filed', 'filed', 'failed']
     assert 'owed' in output['filing']['items'][2]['error']
     assert [request['item']['context'] for request in writes(tmp_path, 'tickets')] == ['Owed', 'Progress note']
-    assert [request['item']['context'] for request in writes(tmp_path, 'asks')] == ['Owed']
+    assert [request['item']['text'] for request in writes(tmp_path, 'asks')] == ['Owed']
     assert [loop['context'] for loop in output['resume']['open_loops']] == ['Unsaid']
 
 
@@ -128,7 +129,9 @@ def test_a_failed_ask_is_the_only_thing_the_next_attempt_files(tmp_path, tool, r
     failed = filing(tmp_path, [item], [row], tool=tool)
     assert failed.returncode == 1
     output = json.loads(failed.stdout)
-    assert output['resume']['open_loops'] == [item]
+    assert [{k: v for k, v in loop.items() if k != 'original_request'}
+            for loop in output['resume']['open_loops']] == [item]
+    assert output['resume']['open_loops'][0]['original_request'] == output['filing']['items'][0]['original_request']
     assert 'ask' in output['filing']['items'][0]['error'] and 'ask_links' not in output['resume']
     user_profile(tmp_path)
     again = filing(tmp_path, [item], [row], tool=tool)
@@ -462,7 +465,7 @@ def test_an_answered_question_about_the_item_is_no_receipt_for_its_owed_ask(tmp_
     (tmp_path / 'asks.json').write_text(json.dumps([{'identity': key, 'destination': 'asks:question'}]))
     result = filing(tmp_path, [item], [comment(owed=True)], tool=tool)
     assert result.returncode == 0, result.stderr
-    assert [row['item']['context'] for row in writes(tmp_path, 'asks')] == ['Finish the report']
+    assert [row['item']['text'] for row in writes(tmp_path, 'asks')] == ['Finish the report']
     assert json.loads(result.stdout)['resume']['ask_links'][0]['ask'] == 'asks:1'
 
 
@@ -489,7 +492,8 @@ def test_an_item_whose_ask_failed_cannot_be_dropped(tmp_path, rule):
     assert filing(tmp_path, [item], [comment(owed=True)]).returncode == 1
     drop = {'index': 0, 'rule': rule, 'status': 'dropped', 'reason': 'Already on the ticket', 'read_status': 'ok'}
     output = json.loads(filing(tmp_path, [item], [drop]).stdout)
-    assert output['resume']['open_loops'] == [item]
+    assert [{k: v for k, v in loop.items() if k != 'original_request'}
+            for loop in output['resume']['open_loops']] == [item]
     assert 'R2 or R5' in output['filing']['items'][0]['error']
 
 
