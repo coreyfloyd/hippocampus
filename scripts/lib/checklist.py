@@ -508,7 +508,8 @@ def slot_inputs(plan: Sequence[Mapping[str, Any]], slot: str,
         raise ValueError("resume.open_loops must be an array")
     return [{"index": index, "item": copy.deepcopy(item)}
             for index, item in enumerate(resume.get("open_loops", []))
-            if isinstance(item, dict) and item.get("type") in consumes]
+            if isinstance(item, dict) and item.get("type") in consumes
+            and not (slot == "persist" and item.get("user_fact"))]
 
 
 def settle(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
@@ -525,7 +526,8 @@ def settle(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
     for slot, indexes in receipts.items():
         if slot == "record":
             raise ValueError("record requires per-item record-write receipts; use file or record")
-        eligible = {entry["index"] for entry in slot_inputs(plan, slot, handoff)}
+        eligible = {entry["index"] for entry in slot_inputs(plan, slot, handoff)
+                    if not entry["item"].get("user_fact")}
         if not isinstance(indexes, list) or any(type(i) is not int or i not in eligible for i in indexes):
             raise ValueError(f"{slot}: receipt includes an item this binding cannot consume")
         removed.update(indexes)
