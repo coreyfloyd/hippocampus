@@ -1294,7 +1294,24 @@ def _head_pushed(checkout: Path, branch: str) -> bool:
     if not destination.startswith("refs/heads/"):
         return False
     target = destination.removeprefix("refs/heads/")
-    return not target.startswith(lessons.LESSON_BRANCHES) and lessons._on_remote(checkout, remote, target, "HEAD")
+    if target.startswith(lessons.LESSON_BRANCHES):
+        return False
+    fetch = lessons._git(checkout, "config", "--get-all", f"remote.{remote}.fetch")
+    for refspec in lessons._text(fetch).splitlines():
+        source, separator, tracking = refspec.lstrip("+").partition(":")
+        if not separator or not tracking:
+            continue
+        if "*" in source:
+            prefix, suffix = source.split("*", 1)
+            if not destination.startswith(prefix) or not destination.endswith(suffix):
+                continue
+            matched = destination[len(prefix):len(destination) - len(suffix) if suffix else None]
+            tracking = tracking.replace("*", matched)
+        elif source != destination:
+            continue
+        if lessons._git(checkout, "merge-base", "--is-ancestor", "HEAD", tracking).returncode == 0:
+            return True
+    return False
 
 
 def _load_handoff_module() -> Any:

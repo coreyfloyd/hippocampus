@@ -338,7 +338,8 @@ def test_edit_tool_records_file_checkout_and_every_tool_records_cwd(tmp_path, to
 
 @pytest.mark.parametrize('bound', [False, True])
 @pytest.mark.parametrize('destination', ['origin', 'branch-override', 'default-override',
-                                      'renamed', 'refspec', 'missing', 'invalid-remote',
+                                      'renamed', 'refspec', 'fetch-wildcard', 'fetch-exact',
+                                      'missing', 'invalid-remote',
                                       'no-remote', 'detached'])
 def test_selected_push_destination(tmp_path, tool_flow, bound, destination):
     repo = pushed_repository(tmp_path)
@@ -362,6 +363,12 @@ def test_selected_push_destination(tmp_path, tool_flow, bound, destination):
     elif destination == 'refspec':
         target = 'destination'
         git(repo, 'config', 'remote.origin.push', f'refs/heads/{branch}:refs/heads/{target}')
+    elif destination in ('fetch-wildcard', 'fetch-exact'):
+        source = '*' if destination == 'fetch-wildcard' else branch
+        git(repo, 'config', 'remote.origin.fetch',
+            f'+refs/heads/{source}:refs/remotes/origin/prefixed/{source}')
+        # Remove the old default tracking ref so only the configured mapping can pass.
+        git(repo, 'update-ref', '-d', f'refs/remotes/origin/{branch}')
     elif destination == 'invalid-remote':
         git(repo, 'config', f'branch.{branch}.pushRemote', 'unavailable')
     elif destination == 'no-remote':
