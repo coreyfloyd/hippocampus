@@ -1225,16 +1225,13 @@ def saved_state(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
         branch = module._run_git(checkout, "symbolic-ref", "--short", "HEAD") or "detached HEAD"
         scope.append(f"{checkout} ({branch})")
         dirty = module._run_git(checkout, "status", "--porcelain=v1", "--untracked-files=all")
-        # A lesson branch does not count as pushed: a commit there may have no pull request.
-        unpublished = module._run_git(checkout, "rev-list", "HEAD", "--not",
-                                      f"--exclude=*/{lessons.LESSON_BRANCHES}*", "--remotes")
         reasons = []
-        if dirty is None or unpublished is None:
+        if dirty is None:
             reasons.append("cannot check commit and push state")
         else:
             if dirty:
                 reasons.append("uncommitted changes")
-            if unpublished:
+            if not _head_pushed(Path(checkout), branch, applied):
                 reasons.append("changes were not pushed")
         if reasons:
             repository_problems[checkout] = reasons
@@ -1259,6 +1256,69 @@ def saved_state(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
     if not_saved:
         parts.append("Not saved: " + "; ".join(not_saved))
     return " | ".join(parts) or ("All saved and pushed: " + (", ".join(scope) or "no checkouts listed")), not_saved, warnings
+
+
+def _head_pushed(checkout: Path, branch: str, applied: Sequence[Mapping[str, Any]]) -> bool:
+    """Check only the configured push destination, never another remote's copy."""
+    if branch == "detached HEAD":
+        return False
+    remote = lessons._remote(checkout, branch)
+    if not remote:
+        return False
+    # An explicitly configured but unavailable remote must not fall back to origin.
+    for key in (f"branch.{branch}.pushRemote", "remote.pushDefault", f"branch.{branch}.remote"):
+        configured = lessons._text(lessons._git(checkout, "config", key))
+        if configured:
+            if configured != remote:
+                return False
+            break
+    result = lessons._git(checkout, "for-each-ref", "--format=%(push:remoteref)",
+                          f"refs/heads/{branch}")
+    destination = lessons._text(result)
+    if result.returncode:
+        return False
+    mode = lessons._text(lessons._git(checkout, "config", "push.default")) or "simple"
+    upstream_remote = lessons._text(lessons._git(checkout, "config", f"branch.{branch}.remote"))
+    refspecs = lessons._text(lessons._git(checkout, "config", "--get-all", f"remote.{remote}.push"))
+    if not refspecs and mode in ("upstream", "tracking"):
+        if remote != upstream_remote:
+            return False
+        destination = lessons._text(lessons._git(checkout, "config", f"branch.{branch}.merge"))
+    if not destination:
+        # Git cannot always resolve triangular simple pushes through @{push}.
+        if refspecs or mode not in ("current", "matching", "simple"):
+            return False
+        if mode == "simple" and (not upstream_remote or remote == upstream_remote):
+            upstream = lessons._text(lessons._git(checkout, "config", f"branch.{branch}.merge"))
+            # Lesson delivery explicitly pushes to the same branch without setting an upstream.
+            lesson_push = not upstream and any(
+                row.get("checkout") == str(checkout) and row.get("branch") == branch
+                and row.get("delivery") == "pushed" for row in applied
+            )
+            if upstream != f"refs/heads/{branch}" and not lesson_push:
+                return False
+        destination = f"refs/heads/{branch}"
+    if not destination.startswith("refs/heads/"):
+        return False
+    target = destination.removeprefix("refs/heads/")
+    if target.startswith(lessons.LESSON_BRANCHES):
+        return False
+    fetch = lessons._git(checkout, "config", "--get-all", f"remote.{remote}.fetch")
+    for refspec in lessons._text(fetch).splitlines():
+        source, separator, tracking = refspec.lstrip("+").partition(":")
+        if not separator or not tracking:
+            continue
+        if "*" in source:
+            prefix, suffix = source.split("*", 1)
+            if not destination.startswith(prefix) or not destination.endswith(suffix):
+                continue
+            matched = destination[len(prefix):len(destination) - len(suffix) if suffix else None]
+            tracking = tracking.replace("*", matched)
+        elif source != destination:
+            continue
+        if lessons._git(checkout, "merge-base", "--is-ancestor", "HEAD", tracking).returncode == 0:
+            return True
+    return False
 
 
 def _load_handoff_module() -> Any:

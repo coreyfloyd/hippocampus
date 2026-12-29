@@ -839,8 +839,11 @@ additive list feeds the saved line: every tool call's working-directory checkout
 every edit-tool file's checkout, and agent-named checkouts. Agent naming is best
 effort and cannot remove recorded entries.
 
-Each checkout is checked for uncommitted changes, including deletions, and commits
-on current HEAD absent from all remote-tracking branches. With persist bound,
+Each checkout is checked for uncommitted changes, including deletions, and HEAD ancestry
+against the configured push remote and destination branch. Remote selection follows
+branch pushRemote, remote.pushDefault, branch remote, then Git’s default remote.
+Another remote or branch does not count; missing destinations and detached HEAD
+remain unpushed. With persist bound,
 either condition fails wrap; with persist unbound, it warns that changes were
 not pushed and passes. An uninspectable checkout is not saved and fails.
 

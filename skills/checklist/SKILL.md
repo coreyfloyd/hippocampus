@@ -35,8 +35,11 @@ checkout and each edit-tool file's checkout. Read each listed checkout's additiv
 The saved-state check does not parse shell command text, inspect other worktrees or local
 branches, or carry a predecessor's checked scope. A shell-only target not named
 by the agent is an accepted limit. Each listed checkout is checked for all
-uncommitted changes (including deletions) and current-HEAD commits absent from
-all remote-tracking branches.
+uncommitted changes (including deletions) and HEAD ancestry against the configured
+push remote and destination branch.
+Remote selection follows branch pushRemote, remote.pushDefault, branch remote,
+then Git’s default remote. Another remote or branch does not count; missing
+destinations and detached HEAD remain unpushed.
 
 Profiles with a `checklist-profile` JSON fence are composed by the standard-library
 module `scripts/lib/checklist.py`. The fence declares `name`, optional `bindings`,
