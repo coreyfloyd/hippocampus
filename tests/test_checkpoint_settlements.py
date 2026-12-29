@@ -1,0 +1,235 @@
+"""Checkpoint recovery trusts exact per-item evidence and retains unconfirmed asks."""
+import json
+import sys
+
+import pytest
+
+from test_owed_asks import (ROOT, TICKET, comment, durable, filing, finish, handoff, owed_item,
+                           owned_profile, pickup, receipts, settlement, user_profile, writes)
+from test_pickup_filing import checkpoint, configure
+
+PROVIDERS = pytest.mark.parametrize('tool', ['claude', 'codex'])
+
+
+@PROVIDERS
+@pytest.mark.parametrize('legacy', [False, True])
+def test_recorded_mark_cannot_erase_missing_ask(tmp_path, tool, legacy):
+    user_profile(tmp_path, ask='failed')
+    item = owed_item('Finish owed work')
+    assert filing(tmp_path, [item], [comment(owed=True)], tool=tool).returncode == 1
+    if legacy:
+        path = tmp_path / 'ledger/owed-asks.jsonl'
+        path.write_text(json.dumps({'text': item['context'], 'tickets': [TICKET]}) + '\n')
+    assert checkpoint(tmp_path, 'S', [item], tool=tool).returncode == 0
+    assert checkpoint(tmp_path, 'S', [{**item, 'recorded': True}], tool=tool).returncode == 0
+    assert [i['context'] for i in handoff(tmp_path, 'S')['resume']['open_loops']] == [item['context']]
+    assert receipts(tmp_path) == []
+
+
+@PROVIDERS
+@pytest.mark.parametrize('enabled', [True, False])
+@pytest.mark.parametrize('destination', [TICKET, 'https://github.com/example/project/issues/7',
+    'https://github.com/example/project/issues/7#issuecomment-123',
+    'https://github.com/example/project/issues/7/?source=fixture#issuecomment-123',
+    'http://github.com/example/project/issues/7'])
+def test_ticket_equivalents_respect_current_owed_setting(tmp_path, tool, enabled, destination):
+    user_profile(tmp_path, ask='failed', record_read={'command': '/read-work'})
+    configure(tmp_path, {'pickup': {'filing': True}})
+    item = owed_item('Finish owed work', session='A', anchor={'ticket': TICKET})
+    assert filing(tmp_path, [item], [comment(owed=True)], tool=tool).returncode == 1
+    assert checkpoint(tmp_path, 'A', [item], tool=tool).returncode == 0
+    if not enabled:
+        user_profile(tmp_path, owed=False, ask='failed', record_read={'command': '/read-work'})
+    done = finish(tmp_path, 'B', pickup(tmp_path, 'B', 'A', tool), {
+        'kind': 'commitments', 'rows': [], 'settlements': [settlement(item, 'filed', destination)]}, tool)
+    assert bool(done['resume']['open_loops']) is enabled
+    assert len(receipts(tmp_path)) == (0 if enabled else 1)
+
+
+def report_adapter(tmp_path, mode):
+    adapter = tmp_path / 'report-adapter.py'
+    adapter.write_text('''import json, sys
+from pathlib import Path
+sys.path.insert(0, LIB)
+import record_write
+r = json.load(sys.stdin)
+p = Path(__file__).with_suffix('.requests.jsonl')
+with p.open('a') as log: log.write(json.dumps(r) + '\\n')
+response = {'status': 'saved', 'receipt': {'destination': 'scheduled:fixture', 'counts': {'filed': 1}}}
+if r['report']['unfiled']:
+    item = r['report']['unfiled'][0]
+    identity = {k: item[k] for k in ('session_id', 'produced_at', 'type')}
+    identity['text'] = item['context']
+    evidence = {'identity': identity, 'disposition': 'filed', 'destination': 'asks:0'}
+    if MODE == 'recover':
+        proof = item['original_request']
+        assert r['report']['items'][0]['original_request'] == proof
+        script = Path(proof['binding']['command'][-1])
+        script.write_text(script.read_text().replace("if 'failed' == 'failed':", "if False:"))
+        outcome = record_write.execute(proof['binding'], 'asks',
+            {**proof['request']['item'], 'original_request': proof}, {'original_request': proof})
+        assert outcome['status'] == 'filed', outcome
+        evidence['destination'] = outcome['receipt']['destination']
+    if MODE == 'stale': evidence['identity']['produced_at'] = '2026-10-01T12:00:00Z'
+    if MODE == 'mismatch': evidence['identity']['text'] = 'Another item'
+    if MODE == 'ticket': evidence['destination'] = 'https://github.com/example/project/issues/7'
+    if MODE == 'alternate': evidence['destination'] = 'asks:unrelated'
+    if MODE == 'malformed': evidence['extra'] = True
+    if MODE not in ('missing', 'legacy'):
+        response['settlements'] = [evidence]
+    if MODE == 'refused': response = {'status': 'refused', 'error': 'extra root field'}
+print(json.dumps(response))
+'''.replace('LIB', repr(str(ROOT / 'scripts/lib'))).replace('MODE', repr(mode)))
+    return {'command': [sys.executable, str(adapter)]}
+
+
+@PROVIDERS
+@pytest.mark.parametrize('mode', ['recover', 'legacy', 'missing', 'stale', 'mismatch', 'ticket',
+                                  'alternate', 'malformed', 'refused'])
+def test_publication_recovery_agrees_across_four_surfaces(tmp_path, tool, mode):
+    adapter = report_adapter(tmp_path, mode)
+    owned_profile(tmp_path, ask='failed', scheduled_report=adapter, record_read={'command': '/read-work'})
+    configure(tmp_path, {'pickup': {'filing': True}})
+    item = owed_item('Finish owed work', anchor={'ticket': TICKET}, default=None)
+    result = durable(tmp_path, tool, item, comment(owed=True))
+    report = json.loads((tmp_path / 'report.json').read_text())
+    sent = json.loads((tmp_path / 'report-adapter.requests.jsonl').read_text().splitlines()[0])
+    assert sent['package_version'] == (ROOT / 'VERSION').read_text().strip()
+    recovered = mode == 'recover'
+    assert bool(report['unfiled']) is not recovered, json.dumps(report, indent=2)
+    assert bool(handoff(tmp_path, 'S')['resume']['open_loops']) is not recovered
+    assert len(receipts(tmp_path)) == int(recovered)
+    # The next pickup sees the checkpoint result; it is not what recovers the item.
+    resumed = pickup(tmp_path, 'B', 'S', tool)
+    assert bool(resumed['resume']['open_loops']) is not recovered
+    if recovered:
+        assert result.returncode == 0, result.stderr
+        assert report['errors'] == []
+        assert report['items'][0]['ask_receipt']['destination'] == 'asks:0'
+        assert report['filed'][0] == report['items'][0]
+        assert handoff(tmp_path, 'S')['filing']['items'][0] == report['items'][0]
+        ledger = [json.loads(line) for line in (tmp_path / 'ledger/session-touched-paths.S.jsonl').read_text().splitlines()]
+        assert any(row['kind'] == 'session_item_settled' for row in ledger)
+        assert durable(tmp_path, tool, item, comment(owed=True)).returncode == 0
+        assert len(json.loads((tmp_path / 'asks.json').read_text())) == 1
+        assert len([r for r in writes(tmp_path, 'asks') if r['operation'] == 'write']) == 2  # failed then saved
+    else:
+        assert result.returncode == 1
+        assert not (tmp_path / 'asks.json').exists()
+
+
+@pytest.mark.parametrize('version,supported', [('0.23.0', True), ('0.24.1', True), ('1.0.0', True),
+    ('0.22.0', False), (None, False), ('', False), ('unknown', False), ('0.23', False),
+    ('0.23.0rc1', False), ('0.23.0+dev', False)])
+def test_only_executing_package_version_establishes_publication_context(tmp_path, monkeypatch, version, supported):
+    import durable_checkpoint as checkpoint_module
+    import handoff as handoff_module
+    package = tmp_path / 'executing'
+    script = package / 'scripts/lib/durable_checkpoint.py'
+    script.parent.mkdir(parents=True)
+    monkeypatch.setattr(checkpoint_module, '__file__', str(script))
+    if version is not None:
+        (package / 'VERSION').write_text(version)
+    # A different installed package's version is not authority for this execution.
+    unrelated = tmp_path / 'installed'
+    unrelated.mkdir()
+    (unrelated / 'VERSION').write_text('99.0.0')
+    monkeypatch.chdir(unrelated)
+    report = {'unfiled': [], 'items': []}
+    request = checkpoint_module.publication_request(report)
+    assert ('package_version' in request) is (version is not None and version.count('.') == 2
+                                              and all(part.isdecimal() for part in version.split('.')))
+    response = {'settlements': 'invalid array'}
+    if supported:
+        with pytest.raises(ValueError, match='settlements must be an array'):
+            checkpoint_module.publication_settlements(handoff_module, request, response, report, {}, 'S')
+    else:
+        assert checkpoint_module.publication_settlements(handoff_module, request, response, report, {}, 'S') == []
+    for field, value in [('operation', 'lookup'), ('kind', 'commitments')]:
+        assert checkpoint_module.publication_settlements(handoff_module, {**request, field: value},
+                                                         response, report, {}, 'S') == []
+
+
+@PROVIDERS
+@pytest.mark.parametrize('proof_problem', ['missing', 'altered', 'untrusted'])
+def test_recovery_proof_cannot_authorize_carried_command(tmp_path, monkeypatch, tool, proof_problem):
+    import durable_checkpoint as checkpoint_module
+    import handoff as handoff_module
+    from test_record_writes import requests
+    owned_profile(tmp_path, ask='lost')
+    item = owed_item('Finish owed work', anchor={'ticket': TICKET})
+    assert durable(tmp_path, tool, item, comment(owed=True)).returncode == 1
+    report = json.loads((tmp_path / 'report.json').read_text())
+    carried = report['unfiled'][0]
+    if proof_problem == 'missing':
+        carried.pop('original_request')
+    elif proof_problem == 'altered':
+        carried['original_request']['binding']['command'] = ['/must-not-execute']
+    else:
+        (tmp_path / 'ledger/owed-asks.jsonl').write_text('')
+    monkeypatch.setenv('HANDOFF_LEDGER_DIR', str(tmp_path / 'ledger'))
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'config'))
+    before = requests(tmp_path, 'asks')
+    request = dict(operation='report', kind='durable_checkpoint', package_version='0.23.0')
+    assert checkpoint_module.publication_settlements(handoff_module, request,
+        {'settlements': [settlement(item, 'filed', 'asks:0')]}, report, handoff(tmp_path, 'S'), 'S') == []
+    assert report['unfiled'] and receipts(tmp_path) == []
+    assert requests(tmp_path, 'asks') == before  # Refusal precedes even lookup through a carried command.
+    assert len(json.loads((tmp_path / 'asks.json').read_text())) == 1
+
+
+@PROVIDERS
+def test_explicit_durable_profile_controls_recorded_guard(tmp_path, tool):
+    profile = user_profile(tmp_path, ask='failed')
+    item = owed_item('Finish owed work')
+    assert filing(tmp_path, [item], [comment(owed=True)], tool=tool).returncode == 1
+    assert checkpoint(tmp_path, 'S', [item], tool=tool).returncode == 0
+    explicit = tmp_path / 'explicit-profile.md'
+    profile.rename(explicit)
+    rows = tmp_path / 'rows.json'
+    rows.write_text(json.dumps([comment(owed=True)]))
+    result = checkpoint(tmp_path, 'S', [{**item, 'recorded': True}], tool=tool,
+        extra=['--durable', '--user-profile', explicit, '--filing', rows, '--report', tmp_path / 'report.json'])
+    assert result.returncode == 1
+    assert [i['context'] for i in handoff(tmp_path, 'S')['resume']['open_loops']] == [item['context']]
+    assert receipts(tmp_path) == []
+
+
+@PROVIDERS
+@pytest.mark.parametrize('version', [None, '0.22.0', 'unknown', '0.23'])
+def test_unsupported_publication_evidence_keeps_existing_work(tmp_path, monkeypatch, tool, version):
+    import durable_checkpoint as checkpoint_module
+    import handoff as handoff_module
+    owned_profile(tmp_path, ask='failed')
+    item = owed_item('Finish owed work', anchor={'ticket': TICKET})
+    assert durable(tmp_path, tool, item, comment(owed=True)).returncode == 1
+    report = json.loads((tmp_path / 'report.json').read_text())
+    before = json.loads(json.dumps(report))
+    monkeypatch.setenv('HANDOFF_LEDGER_DIR', str(tmp_path / 'ledger'))
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'config'))
+    request = dict(operation='report', kind='durable_checkpoint')
+    if version is not None:
+        request['package_version'] = version
+    assert checkpoint_module.publication_settlements(handoff_module, request,
+        {'settlements': [settlement(item, 'filed', 'asks:0')]}, report, handoff(tmp_path, 'S'), 'S') == []
+    assert report == before and report['unfiled'] and receipts(tmp_path) == []
+    assert handoff(tmp_path, 'S')['resume']['open_loops']
+
+
+@pytest.mark.parametrize('kind', ['progress', 'artifact'])
+def test_publication_drop_uses_existing_carry_identity(tmp_path, monkeypatch, kind):
+    import durable_checkpoint as checkpoint_module
+    import handoff as handoff_module
+    monkeypatch.setenv('HANDOFF_LEDGER_DIR', str(tmp_path / 'ledger'))
+    monkeypatch.setenv('HANDOFF_PATH', str(tmp_path / 'handoff.json'))
+    item = owed_item('No longer needed', type=kind, location='https://example.org/page')
+    entry = {'item': item, 'rule': 'R6', 'status': 'failed', 'binding': None}
+    report = {'unfiled': [item], 'items': [entry], 'errors': [], 'next_action': 'Continue'}
+    data = {'subject': {'working_directory': str(tmp_path), 'session_id': 'S'},
+            'resume': {'open_loops': [item], 'next_action': 'Continue'}}
+    result = checkpoint_module.publication_settlements(handoff_module,
+        dict(operation='report', kind='durable_checkpoint', package_version='0.23.0'),
+        {'settlements': [settlement(item, 'dropped', 'No longer needed')]}, report, data, 'S', owed_asks=False)
+    assert len(result) == 1
+    assert report['unfiled'] == [] and data['resume']['open_loops'] == []
+    assert receipts(tmp_path)[0]['disposition'] == 'dropped'

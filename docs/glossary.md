@@ -275,8 +275,15 @@ The handoff's pointer to an ask filed for owed work: the ask's destination and i
 _Avoid_: ask pointer, ask copy
 
 **Settlements**:
-The optional list in a commitments read's response naming items of the resumed handoff that the read filed, dropped or found done. Pickup writes a settlement receipt for each one that matches.
+The optional per-item evidence list in a commitments read or supported durable-checkpoint publication response. It names original carried items filed, dropped or found done. Matching identity, destination and operation context are required before writing settlement receipts.
 _Avoid_: resolutions, closures
+
+A durable checkpoint’s publication receipt proves publication only. Supported
+per-item settlement evidence must name the original carried identity and required
+destination before the ledger, handoff and local report are reconciled. An owed
+ask additionally requires the original local writer proof and saved ask receipt;
+recorded marks and equivalent ticket references cannot stand in for it while the
+setting is enabled.
 
 **Sweep**:
 An unattended-safe pass over the handoffs in one scope: a directory together with every worktree of its repository, or every handoff on the machine. For each abandoned session in scope it applies the filing rules to the handoff's items, removes the session's clean, merged worktrees, archives the handoff once nothing in it is left unhandled, and writes a sweep report. With the auto-apply setting on, in act mode, it applies the session's carried lessons and knowledge by a wrap's rules. A sweep never acts on a session that is still open.

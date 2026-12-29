@@ -279,6 +279,16 @@ Configured publication records `saved` and `scheduled_receipt`, or `failed` and 
 error; failures retain local reports and filing receipts. Reporting is attempted
 even after filing failures. Enrollment is separate and explicit: a backend refusal
 fails publication and never enrolls the session.
+
+Publication can recover an owed ask before pickup. Only supported per-item
+`settlements` matching the original identity and exact required destination settle
+it; the original local writer proof and saved ask receipt must agree. The ledger,
+handoff and local report are reconciled before returning. Counts or a publication
+receipt alone settle nothing. Unknown/unsupported versions, missing or mismatched
+proof, and backend refusal retain work; never retry on another report surface.
+The sender reads its own package version for this invocation; receiving support
+must ship before sender rollout. See the [publication contract](../../INTERFACE.md#durable-checkpoint-and-file-4h).
+
 Setup's profile writer accepts `--scheduled-report` as a JSON command object,
 `null` to remove the binding, or omission to preserve it.
 

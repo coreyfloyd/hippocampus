@@ -321,7 +321,9 @@ def _owed_asks_lines(item: Mapping[str, Any]) -> tuple[str, dict[str, Any], list
     """The list, this item's name in it, and the item's lines."""
     path, name = _owed_asks_record(item)
     lines = [line for line in _load_handoff_module()._ledger_records(path)
-             if all(line.get(field) == value for field, value in name.items())]
+             if all(line.get(field) == value for field, value in name.items())
+             or line.get('text') == item.get('context')
+             or ('text' in name and (line.get('identity') or {}).get('text') == name['text'])]
     return path, name, lines
 
 
@@ -344,6 +346,21 @@ def owed_ask_due(item: Mapping[str, Any]) -> bool:
 def owed_ask_tickets(item: Mapping[str, Any]) -> set[str]:
     """Every ticket reference known for a listed item. Naming one of these names no ask."""
     return {ticket for line in _owed_asks_lines(item)[2] for ticket in line.get("tickets", [])}
+
+
+def owed_ask_required(item: Mapping[str, Any], *, enabled: bool | None = None) -> bool:
+    """Settlement guards use the current user setting, including when it has been disabled."""
+    if enabled is None:
+        enabled = (load_user_profile() or {}).get('owed_asks') is True
+    return enabled and owed_ask_due(item)
+
+
+def owed_ticket_destination(item: Mapping[str, Any], destination: str) -> bool:
+    """A ticket URL, comment URL and short reference name the same ticket."""
+    def ticket(value):
+        match = re.fullmatch(r'https?://github\.com/([^/]+/[^/]+)/issues/(\d+)/?(?:[?#].*)?', value, re.I)
+        return (match[1] + '#' + match[2] if match else value).lower()
+    return ticket(destination) in {ticket(value) for value in owed_ask_tickets(item)}
 
 
 def note_owed_ask_due(item: Mapping[str, Any], *tickets: Any) -> None:

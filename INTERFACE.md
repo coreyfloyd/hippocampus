@@ -112,8 +112,37 @@ listed under `already_settled`, present (possibly empty) on every report. A row 
 cannot place is skipped and listed under `skipped_rows` with its reason; the pass goes on.
 `--scheduled-report COMMAND` invokes the configured adapter as a binding command
 (§6 Binding commands), JSON stdin and JSON stdout. The request is
-`{"operation":"report","kind":"durable_checkpoint","report":{...}}`.
+`{"operation":"report","kind":"durable_checkpoint","package_version":"0.23.0","report":{...}}`.
+`package_version` is optional and comes from the executing package’s own `VERSION`,
+read for this invocation. The example is not a sender constant. An unreadable or
+invalid numeric version is omitted; no other installed package supplies it.
 Success requires `{"status":"saved","receipt":{"destination":"..."}}`.
+A supported response may additionally return root `settlements`, an array of rows
+with exactly `identity: {session_id, produced_at, type, text}`, `disposition`
+(`filed`, `dropped`, `done`) and a nonempty `destination`. Each row names the original
+carried item, not the owed ask’s prefixed identity. A dropped destination is its
+reason. Only this `report` / `durable_checkpoint` operation with a known numeric
+package version from 0.23.0 supports these rows; the consumer omits the field for
+0.22.0, absent, invalid or unknown versions. Commitments-read support proves nothing
+about publication support. Invalid arrays fail publication without settling items.
+
+A publication receipt or aggregate counts prove no item was saved. Settlement
+requires the exact carried identity and required destination. For an owed ask,
+the package checks the unchanged original request against its locally saved
+original-writer proof before invoking only that writer’s lookup; the found receipt
+must confirm the original owed-ask identity, saved owner and exact destination.
+Carried command/cwd fields alone authorize no execution. Missing, stale, mismatched
+or unsupported evidence leaves work carried, as do explicit keeps and protected
+drops. Original requests travel unchanged inside `report.unfiled` items and
+`report.items` filing rows; recommendations stay outside the executable request.
+
+Accepted evidence writes settlement receipts, settles the ledger and rewrites the
+handoff and local report before the checkpoint returns. Resolved filing failures
+are cleared while unrelated failures remain. The next pickup and a retry see the
+same result; a recovered ask is not written twice. A backend must accept the optional
+root version before sender rollout. An old receiver’s refusal keeps work and the
+local publication error; no alternate publication is attempted. Source delivery
+does not authorize installation, release or enabling owed asks.
 The adapter publishes filed and unfiled items on Scheduled, including failed
 passes. Refused/malformed responses are errors and exit 1; the local report remains.
 Without an adapter, local filing can succeed but Scheduled delivery is unproven.
@@ -729,11 +758,13 @@ or `done` receipt keeps `destination`; a `dropped` receipt keeps the reason in
 invalid response, or no current session id, settles nothing. An untyped loop settles
 only as `dropped`.
 
-One row does not settle: a `filed` row for an [owed item](#owed-work-asks) whose ask
+With owed asks enabled in the current user profile, one row does not settle: a `filed` row for an [owed item](#owed-work-asks) whose ask
 has no receipt, when its `destination` is a ticket reference the owed-ask list holds
 for the item (the item's own ticket, the filing row's destination or the write's
-receipt destination, matched exactly). The item stays carried, the row is reported,
-and the next filing attempt files the ask. A `filed` row with any other destination,
+receipt destination, including equivalent short references, ticket URLs and comment URLs). The item stays carried, the row is reported,
+and the next filing attempt files the ask. When the setting is off, valid ticket-only
+settlements work. Recorded marks cannot bypass an unconfirmed owed ask while enabled;
+legacy text-only copies and identity-bearing copies use the same guard. A `filed` row with any other destination,
 taken as naming an ask, or a `done` row, settles it.
 
 ## 5. Hooks
