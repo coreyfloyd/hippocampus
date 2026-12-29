@@ -874,7 +874,9 @@ def _push(checkout: Path, remote: str, branch: str, tip: str, land: Any) -> tupl
     merged = _git(checkout, "merge-tree", "--write-tree", tip, theirs)
     if merged.returncode:
         land()
-        return False, f"could not bring in the remote's commits: {_text(merged) or _error(merged)}", 1, True
+        return False, (f"could not bring in the remote's commits: {_text(merged) or _error(merged)}; "
+                       "listing this repository under lesson-pull-requests in the knowledge profile "
+                       "avoids the direct push"), 1, True
     merge = _must(checkout, "commit-tree", _text(merged).splitlines()[0], "-p", tip, "-p", theirs,
                   "-m", f"Merge remote-tracking branch '{remote}/{branch}'")
     second = _git(checkout, "push", remote, f"{merge}:refs/heads/{branch}")

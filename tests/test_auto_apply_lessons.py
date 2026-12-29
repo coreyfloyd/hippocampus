@@ -671,6 +671,52 @@ def test_refused_push_with_no_pull_request_command_is_reported_not_saved(tmp_pat
     assert_checkout_untouched(checkout)
 
 
+@pytest.mark.parametrize('listed', [False, True])
+def test_retry_merge_conflict_explains_explicit_routing(tmp_path, tool, listed):
+    checkout, remote, other = clone_pair(tmp_path)
+    log, command = pull_request_command(tmp_path)
+    routing = command
+    if listed:
+        routing += f'lesson-pull-requests:\n  - {tmp_path.name}/rules\n'
+    wrap = Wrap(tmp_path, tool, routing=routing)
+    wrap.plan()
+    data = wrap.apply([lesson()], [row(0, checkout / 'rules.md')])
+    (other / 'rules.md').write_text('# Rules\n\nKeep tests green.\nA different rule.\n')
+    git(other, 'add', '.')
+    git(other, 'commit', '-qm', 'remote rule')
+    git(other, 'push', '-q', 'origin', 'main')
+    refuse_main(remote)
+    pushes = tmp_path / 'pushes.log'
+    hook = checkout / '.git/hooks/pre-push'
+    hook.write_text(f'#!/bin/sh\ncat >> "{pushes}"\n')
+    hook.chmod(0o755)
+    head = git(checkout, 'rev-parse', 'HEAD')
+    original = (checkout / 'rules.md').read_text()
+    report, check, _ = wrap.finish(wrap.file(wrap.deliver(data)))
+    [applied] = report['lessons']['applied']
+    if listed:
+        assert_pull_request_delivery(report, check, checkout, remote, log)
+        assert 'refs/heads/main' not in pushes.read_text()
+        assert git(checkout, 'rev-parse', 'HEAD') == head
+        assert (checkout / 'rules.md').read_text() == original
+    else:
+        assert (applied['delivery'], applied['attempts']) == ('committed, not pushed', 1)
+        assert 'CONFLICT' in applied['error']
+        assert 'lesson-pull-requests' in applied['error']
+        assert 'knowledge profile' in applied['error']
+        assert 'avoids the direct push' in applied['error']
+        assert check.returncode == 1
+        assert 'Not saved:' in report['saved_line']
+        assert not log.exists()
+        assert len(pushes.read_text().splitlines()) == 1
+        assert git(checkout, 'rev-parse', 'HEAD') == applied['commit']
+    assert git(checkout, 'status', '--porcelain') == ''
+    assert not (checkout / '.git/MERGE_HEAD').exists()
+    assert not (checkout / '.git/MERGE_MSG').exists()
+    assert '<<<<<<<' not in (checkout / 'rules.md').read_text()
+    assert git(remote, 'rev-parse', 'main') == git(other, 'rev-parse', 'HEAD')
+
+
 def test_lesson_routing_requires_a_pull_request_for_a_repository(tmp_path, tool):
     checkout, remote, _ = clone_pair(tmp_path)
     _, command = pull_request_command(tmp_path)
