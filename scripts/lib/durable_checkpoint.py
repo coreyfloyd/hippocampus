@@ -112,12 +112,15 @@ def publication_settlements(module, request, response, report, data, session_id,
                 if entry.get('status') == 'read failed':
                     error = f"{label}: read failed: {entry['error']}"
                 elif (checklist.evidence_settlement(entry.get('rule'), entry['item'])
+                        and judgments.get(entry['index'], {}).get('status') in ('filed', 'dropped')
                         and entry['error'] == 'R1 requires destination naming the evidence'):
                     error = f"{label}: missing R1 destination evidence"
                 elif entry.get('ask_source'):
                     if entry.get('ask_status') != 'filed':
                         error = f"{label}: {entry['error']}"
                 elif (entry.get('binding') in (*checklist.record_write.KINDS, 'ask')
+                      and entry.get('status') not in ('unbound', 'filed')
+                      and not (entry.get('native_step') in checklist.NATIVE and entry.get('ask_status') == 'filed')
                       and entry['index'] in judgments):
                     binding = entry.get('binding')
                     status = entry.get('status')

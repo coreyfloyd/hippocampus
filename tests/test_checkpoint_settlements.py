@@ -194,8 +194,9 @@ print(json.dumps(response))
 @pytest.mark.parametrize('unrelated', [False, True])
 @pytest.mark.parametrize('copies', [1, 2])
 @pytest.mark.parametrize('reverse', [False, True])
+@pytest.mark.parametrize('r1_judgment', ['filed', 'dropped'])
 def test_publication_reconciles_r1_destination_diagnostic_once_per_covered_row(
-        tmp_path, tool, evidence, unrelated, copies, reverse):
+        tmp_path, tool, evidence, unrelated, copies, reverse, r1_judgment):
     adapter = tmp_path / 'report-r1.py'
     adapter.write_text('''import json, sys
 r = json.load(sys.stdin)
@@ -221,7 +222,7 @@ print(json.dumps(response))
                                anchor={'ticket': TICKET}))
     if reverse:
         items.reverse()
-    rows = [{'index': n, 'rule': 'R1', 'status': 'filed', 'read_status': 'ok'}
+    rows = [{'index': n, 'rule': 'R1', 'status': r1_judgment, 'read_status': 'ok'}
             for n in range(len(items))]
     path = tmp_path / 'rows.json'
     path.write_text(json.dumps(rows))
@@ -297,10 +298,12 @@ print(json.dumps(response))
 
 
 @PROVIDERS
-def test_publication_does_not_guess_an_error_for_a_delivered_writer_ask(tmp_path, tool):
+@pytest.mark.parametrize('evidence', [False, True])
+def test_publication_does_not_guess_an_error_for_a_delivered_writer_ask(tmp_path, tool, evidence):
     from test_record_writes import store
     label = 'Same label: tickets failed'
-    owned_profile(tmp_path, owed=False, scheduled_report=report_adapter(tmp_path, 'drop', target=label))
+    owned_profile(tmp_path, owed=False,
+                  scheduled_report=report_adapter(tmp_path, 'drop' if evidence else 'missing', target=label))
     store(tmp_path, 'ask', 'tickets')
     items = [owed_item(label), owed_item('Same label', number=2)]
     path = tmp_path / 'rows.json'
@@ -315,7 +318,7 @@ def test_publication_does_not_guess_an_error_for_a_delivered_writer_ask(tmp_path
     expected = ['Same label: tickets failed: write: no scope row matches']
     assert [e for e in sent['errors'] if not e.startswith('unsuccessful filing rows:')] == expected
     assert result.returncode == 1
-    assert report['unfiled'] == [items[1]]
+    assert report['unfiled'] == ([items[1]] if evidence else sent['unfiled'])
     assert handoff(tmp_path, 'S')['filing']['failures'] == expected
     assert [e for e in report['errors'] if not e.startswith('unsuccessful filing rows:')] == expected
 

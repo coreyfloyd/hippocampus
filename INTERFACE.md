@@ -141,7 +141,8 @@ Accepted evidence writes settlement receipts, settles the ledger and rewrites ev
 covered filing row in the handoff and local report before the checkpoint returns.
 Accepted drops succeed without a record binding. Only the covered rows' resolved
 filing failures are cleared once per row in their actual emitted format; unrelated
-failures remain. Publication evidence cannot override filing policy: invalid record
+failures remain. A retained raw error alone does not prove that a failure was emitted: original
+R1 judgments and final row state exclude silent evidence, unbound and delivered-ask rows. Publication evidence cannot override filing policy: invalid record
 routes, missing owed judgments and unapproved user facts remain carried with their
 failures. The next pickup and a retry see the
 same result; a recovered ask is not written twice. A backend must accept the optional

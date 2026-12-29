@@ -284,7 +284,9 @@ Publication can recover an owed ask before pickup. Only supported per-item
 `settlements` matching the original identity and exact required destination settle
 it; the original local writer proof and saved ask receipt must agree. The ledger,
 handoff and every covered local filing row are reconciled before returning. Accepted
-drops succeed; only each covered row's actual diagnostic is cleared, once. Unrelated
+drops succeed; only each covered row's actual diagnostic is cleared, once. Original
+R1 judgments and final row state distinguish emitted failures from silent evidence,
+unbound rows and delivered asks; a retained raw error does not prove emission. Unrelated
 failures and filing-policy refusals remain; publication evidence grants no user
 approval or permission to use an invalid record route. Counts or a publication
 receipt alone settle nothing. Any explicit keep blocks publication settlement for
