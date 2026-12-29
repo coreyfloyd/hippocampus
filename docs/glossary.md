@@ -365,7 +365,7 @@ _Avoid_: retention, cleanup, report rotation
 
 ## Touched repository
 
-A checkout in the current session's ledger, recorded from a tool call's working directory or an edit tool's changed file, plus checkouts the agent names during checklist. The shared checked-checkout list is additive: the agent can add, never remove. Each checkout is checked for uncommitted changes and current-HEAD commits absent from every remote-tracking branch. The saved line names each checkout and branch; its claim covers only that list. Shell-only targets not named by the agent, other local branches, other worktrees, and predecessor-only checkouts are accepted limits.
+A checkout in the current session's ledger, recorded from a tool call's working directory or an edit tool's changed file, plus checkouts the agent names during checklist. The shared checked-checkout list is additive: the agent can add, never remove. Each checkout is checked for uncommitted changes and HEAD ancestry against the configured push remote and destination branch. Remote selection follows branch pushRemote, remote.pushDefault, branch remote, then Git’s default remote. Another remote or branch does not count; missing destinations and detached HEAD remain unpushed. The saved line names each checkout and branch; its claim covers only that list. Shell-only targets not named by the agent, other local branches, other worktrees, and predecessor-only checkouts are accepted limits.
 
 ## Harness placement
 

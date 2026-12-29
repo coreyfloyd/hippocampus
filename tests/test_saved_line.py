@@ -294,6 +294,8 @@ def test_agent_names_are_additive_and_share_the_checked_list(tmp_path, tool_flow
         (linked / 'folder/change.txt').write_text('Named work')
         if state == 'unpushed':
             git(linked, 'commit', '-qam', 'Named commit')
+    if state == 'pushed':
+        git(linked, 'push', '-u', 'origin', 'HEAD')
     expected = sorted([str(repo), str(linked)])
     assert touched(tmp_path, linked) == expected
     assert touched(tmp_path) == expected
@@ -332,3 +334,54 @@ def test_edit_tool_records_file_checkout_and_every_tool_records_cwd(tmp_path, to
     assert touched(tmp_path) == sorted([str(repo), str(linked)])
     (linked / 'folder/change.txt').write_text('Edited work')
     check_repository_problem(tmp_path, True, linked, 'uncommitted changes')
+
+
+@pytest.mark.parametrize('bound', [False, True])
+@pytest.mark.parametrize('destination', ['origin', 'branch-override', 'default-override',
+                                      'renamed', 'refspec', 'missing', 'invalid-remote',
+                                      'no-remote', 'detached'])
+def test_selected_push_destination(tmp_path, tool_flow, bound, destination):
+    repo = pushed_repository(tmp_path)
+    branch = git(repo, 'branch', '--show-current').stdout.strip()
+    backup = tmp_path / 'backup.git'
+    subprocess.run(['git', 'init', '--bare', '-q', str(backup)], check=True)
+    git(repo, 'remote', 'add', 'backup', str(backup))
+    git(repo, 'push', 'backup', f'HEAD:refs/heads/{branch}')
+    remote, target = 'origin', branch
+    if destination in ('branch-override', 'default-override'):
+        key = f'branch.{branch}.pushRemote' if destination == 'branch-override' else 'remote.pushDefault'
+        git(repo, 'config', key, 'backup')
+        remote = 'backup'
+        if destination == 'branch-override':
+            git(repo, 'config', 'remote.pushDefault', 'origin')
+    elif destination == 'renamed':
+        target = 'destination'
+        git(repo, 'config', 'push.default', 'upstream')
+        git(repo, 'config', f'branch.{branch}.merge', f'refs/heads/{target}')
+        git(repo, 'push', 'origin', f'HEAD:refs/heads/{target}')
+    elif destination == 'refspec':
+        target = 'destination'
+        git(repo, 'config', 'remote.origin.push', f'refs/heads/{branch}:refs/heads/{target}')
+    elif destination == 'invalid-remote':
+        git(repo, 'config', f'branch.{branch}.pushRemote', 'unavailable')
+    elif destination == 'no-remote':
+        git(repo, 'remote', 'remove', 'origin')
+        git(repo, 'remote', 'remove', 'backup')
+    elif destination == 'detached':
+        git(repo, 'checkout', '--detach')
+    (repo / 'folder/change.txt').write_text('new commit')
+    git(repo, 'commit', '-qam', 'New work')
+    if destination != 'no-remote':
+        other = 'backup' if remote == 'origin' else 'origin'
+        git(repo, 'push', other, f'HEAD:refs/heads/{branch}')
+        git(repo, 'push', remote, 'HEAD:refs/heads/unrelated')
+    ledger_command(tmp_path, tool_flow, repo, 'git status')
+    check_repository_problem(tmp_path, bound, repo, 'changes were not pushed')
+    if destination not in ('missing', 'invalid-remote', 'no-remote', 'detached'):
+        git(repo, 'push', remote, f'HEAD:refs/heads/{target}')
+        profile = {'name': 'user'}
+        if bound:
+            profile['bindings'] = {'persist': {'command': '/persist', 'consumes': []}}
+        report, wrap = check(tmp_path, profile, payload([]))
+        assert report.returncode == wrap.returncode == 0
+        assert json.loads(report.stdout)['saved_line'].startswith('All saved and pushed:')
