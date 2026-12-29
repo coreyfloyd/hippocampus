@@ -57,3 +57,15 @@ directory. All four files remain uncommitted in the assigned worktree; the
 operator must commit them with the required branch assertion, explicit pathspecs,
 Run-Id and tool coauthor trailer. No permission widening was attempted.
 (validated: Git error and worktree status)
+
+## Operator resolution
+
+The operator committed the four files as f8de4d2 after independently rerunning
+the focused suites (228 passed, 12 skipped) and all five required quick checks.
+The earlier sandbox block is resolved. (validated: commit and owner-check output)
+
+Independent code review and acceptance evaluation both passed at f8de4d2, with
+no actionable findings. Their reports are in ../reviews/664-native-review.md
+and ../reviews/664-native-evaluation.md. Only these evidence documents were added
+after the frozen code candidate; PR and CI gates still precede merge.
+(validated: report readbacks, hashes and unchanged code diff)
