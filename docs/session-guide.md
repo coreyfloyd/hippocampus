@@ -766,10 +766,18 @@ owed-asks.jsonl                         # append-only JSON lines
 ├── identity                            # session_id, produced_at, text (the item's context)
 ├── text                                # instead, for an item without its own session and time
 ├── tickets                             # ticket references known when the write was noted
-└── asked                               # true on the line added once the ask has its receipt
+├── asked                               # true on the line added once the ask has its receipt
+├── request_pending                     # a new record write precedes the first ask attempt
+├── request_identity                    # separate request-proof row: the ask's exact identity
+└── original_request                    # proof row: original binding and complete protocol request
 ```
 
-No example is required: it is a list of item names, outside the three captured
+Request-proof rows share this file but do not mark an item owed. For a new owed
+ask, request identity and payload context both use `Owed work: ` plus the original
+context; display text and the carried item's identity keep the original context.
+A saved proof with mismatched identity and payload remains unresolved.
+
+No example is required: these are bookkeeping rows, outside the three captured
 output formats above.
 
 ### Pre-compaction backups
@@ -875,3 +883,13 @@ lookup. That writer chooses the folder from the record's scope; a scope it canno
 place comes back as an ask. Missing words, source, bindings, or receipts keep the item
 carried. The documents record write refuses decisions.
 See the [record contract](../skills/record/SKILL.md#decision-records) for fields.
+
+### Original ask requests on retry
+
+Before first delivery the ask writer path saves the complete request in the existing
+owed-ask list. A failed delivery carries `original_request`; a writer question keeps
+it inside `writer_ask`. Both providers preserve that data through record, checkpoint,
+pickup and retry. Null and absent fields remain distinct, recommendation metadata
+stays separate, and retry invokes the original writer with the original request.
+A lookup finds a saved ask after a lost reply, avoiding a second write. Older
+attempted asks without proof stay unresolved instead of being rebuilt from prose.

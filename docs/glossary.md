@@ -266,6 +266,10 @@ _Avoid_: ask mode, auto-ask
 The machine's list of owed items whose comment or new ticket was confirmed or may have happened, each named by its session, time and text, or by its text alone when it has no session and time of its own, with the ticket references known for it. An item on it is due until its ask receipt is recorded; one named by text alone stays due. While the owed-asks setting is on, no drop rule settles a due item, and no pickup settlement settles it by naming only its ticket.
 _Avoid_: pending asks, ask queue
 
+**Original ask request**:
+The complete lookup/write request saved before an ask's first delivery, with its executable writer command, working directory, identity, item and filing data. Optional fields retain their presence and explicit nulls. The existing owed-ask list stores the proof; the carried item's `original_request` (inside `writer_ask` for a writer question) preserves it through checkpoint and pickup. Retry uses that request and writer, without adding recommendation metadata or rebuilding fields from prose. Older attempted asks without proof, or proofs not confirmed by the local ledger, remain unresolved; a carried command alone grants no execution authority.
+_Avoid_: reconstructed ask, retry template
+
 **Ask link**:
 The handoff's pointer to an ask filed for owed work: the ask's destination and its ticket, in place of the item's text.
 _Avoid_: ask pointer, ask copy

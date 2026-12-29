@@ -134,7 +134,9 @@ REQUESTED = {'index': 0, 'status': 'pending', 'ask_delivery': 'requested', 'read
                          ids=['requested-R3', 'requested-R4', 'writer-question'])
 def test_a_delivered_ask_for_a_kept_item_holds_no_carry_bookkeeping(tmp_path, provider, mode, filing):
     # The item also holds an earlier writer's ask, as one carried after a failed write does.
-    loop = source('Kept then asked', writer_ask={'text': 'Which earlier scope?', 'choices': ['this', 'that']})
+    loop = source('Kept then asked')
+    if mode != 'ask':
+        loop['writer_ask'] = {'text': 'Which earlier scope?', 'choices': ['this', 'that']}
     seed(tmp_path, loop, record(1, 3))
     result = invoke(tmp_path, provider, mode, items=[loop], rows=[filing], profile=with_asks(tmp_path))
     [entry] = report(tmp_path)['items']

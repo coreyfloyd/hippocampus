@@ -354,6 +354,10 @@ also needs `priority` and `priority_reason`. R3 and R4-to-ask need `choices`.
 With `owed_asks: true` on the plan's record step, R2 and R5 rows also need `owed`;
 the module files an owed item's ask and links it in the handoff (see
 [record](../record/SKILL.md#owed-work)). Do not invoke the ask command for it.
+Preserve each returned `original_request`, including inside `writer_ask`, unchanged
+through handoff and retry. The module reuses the complete original request and writer;
+missing proof stays unresolved. Never rebuild optional fields from visible prose.
+
 A fact about the user (`user_fact: true`) files only through R4 `destination: "ask"` until the
 user answers; the row that then settles it carries `answer`, the choice the user picked. Only
 the item's `approve` choice lets a row be `filed`; any other answer only drops it, with its

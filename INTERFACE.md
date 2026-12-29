@@ -985,11 +985,28 @@ A per-kind record-write command receives one JSON
 request on stdin and returns one JSON response on stdout. `lookup` and `write`
 carry the item as filing judged it and the filing row with the unchanged identity:
 neither the `item` nor an item copy inside the filing row holds the item's
-`keep_record`, `delivered_ask` or the writer's earlier ask (`writer_ask`). Claude Code and Codex send
+`keep_record`, `delivered_ask`, `original_request` or the writer's earlier ask (`writer_ask`). Claude Code and Codex send
 the same requests, asks included. Before any
 write, lookup returns either `{"status":"not_found"}` or
 `{"status":"found","receipt":{"identity":<same identity>,"destination":"durable location"}}`.
 A write returns `{"status":"saved","receipt":<same receipt shape>}`.
+
+Before an ask writer is invoked, the existing `owed-asks.jsonl` ledger saves an
+`original_request` object: `binding` holds the expanded executable command and
+working directory; `request` holds the complete `lookup` request. A write changes
+only `operation` to `write`. Failed delivery carries the proof on the item;
+a writer question carries it inside `writer_ask`. Record, checkpoint and pickup
+preserve it unchanged, including explicit nulls and omitted optional fields.
+Recommendation metadata stays outside the request. Retry looks up with the same
+request and writer under the existing ledger lock, then validates the receipt
+against that original owner. A carried proof alone does not authorize a command:
+the existing local request-proof ledger must confirm the exact original writer
+and request before replay. Unverified proof stays unresolved. For a new owed ask,
+identity text and payload context both have the `Owed work: ` prefix; display text
+and the carried source item's identity remain unchanged. A mismatched saved proof
+is refused before lookup, never rewritten to another identity. A saved success with a lost reply therefore needs
+no second write. A carried writer question or previously attempted owed ask
+without proof stays unresolved; the package does not reconstruct it from prose.
 
 Ticket requests validate `item.anchor` before invoking the binding: an object,
 omission or null is supported; any other shape produces a structured failure
@@ -1029,7 +1046,8 @@ delivery does not substitute for a capture receipt.
 
 The ask command receives `text`, source `session_id`, `directory`, linked
 `ticket` or null, and `choices`. With `owner_agent` configured in the binding,
-its value overrides any carried owner in every writer invocation. The writer
+its value sets the owner before the first delivery. A retry uses the saved original
+request and its original owner binding. The writer
 must store this durable agent as owner, never substitute the user or source
 session, and acknowledge only after ownership is saved. For configured ownership the
 acknowledgement is a JSON object in `receipt` with `owner_agent` equal to the
@@ -1741,7 +1759,8 @@ the record-write protocol. The item names `entry`, `author`, `author_role`, and
 `scope` names exactly one of `{"area": "..."}`, `{"repository": "owner/repo"}` or
 `{"project": "slug"}`. The writer chooses the folder from the scope; the package
 supplies none. A writer that cannot place the scope answers `failed` with an `ask`
-(`text`, `choices`, the request's `identity` and `item`). The module keeps the item
+(`text`, `choices`, the request's `identity` and `item`, plus any supplied optional fields).
+The module preserves all supplied fields and keeps the item
 and adds the ask, owned as configured, to the filing report's `asks`; the agent
 files it through the ask binding; durable checkpoint and catch-up deliver it through
 the ask writer. The carried item keeps it as `writer_ask`, so a later wrap does not

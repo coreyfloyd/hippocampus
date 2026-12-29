@@ -124,6 +124,12 @@ ask has a receipt, an R1 or R6 row for an item whose comment or ticket was writt
 may have been (`uncertain`), is refused: that write is no reason to drop it. See
 [INTERFACE.md](../../INTERFACE.md#owed-work-asks). Claude Code and Codex behave the same.
 
+Keep the returned `original_request` unchanged, including one inside `writer_ask`.
+It is the complete request and original writer proof, not a prompt to rewrite.
+Retry through the module with the returned item; preserve nulls and omitted fields,
+and keep recommendations outside the request. An older attempted ask without proof
+stays carried with its refusal; never rebuild missing fields from prose.
+
 A `commitments` read may file asks and return `settlements`, which pickup applies,
 so a caller that must not write skips it with `--no-commitments`. `ticket_status`,
 `open_ticket_search` and `waiting_status` stay read-only.

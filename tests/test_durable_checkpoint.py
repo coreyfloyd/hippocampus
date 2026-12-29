@@ -19,7 +19,7 @@ DUE = (datetime.now(timezone.utc) + timedelta(days=3)).date().isoformat()
 
 def bare(items):
     """The items without the keep record and delivered ask a durable pass adds."""
-    return [{key: value for key, value in item.items() if key not in ('keep_record', 'delivered_ask')}
+    return [{key: value for key, value in item.items() if key not in ('keep_record', 'delivered_ask', 'original_request')}
             for item in items]
 
 
@@ -395,8 +395,8 @@ def test_requested_ask_guards_retain_source_and_actual_outcome(tmp_path, problem
                     items=[source], rows=[row], profile=profile)
     assert result.returncode == 1
     report = json.loads((tmp_path / 'report.json').read_text())
-    assert report['filed'] == [] and report['unfiled'] == [source]
-    assert json.loads((tmp_path / 'handoff.json').read_text())['resume']['open_loops'] == [source]
+    assert report['filed'] == [] and bare(report['unfiled']) == [source]
+    assert bare(json.loads((tmp_path / 'handoff.json').read_text())['resume']['open_loops']) == [source]
     if problem in ('no-owner', 'no-choices'):
         assert not (tmp_path / 'store.json').exists()
     if problem == 'uncertain':
@@ -768,7 +768,7 @@ def test_native_pending_ask_requires_real_owned_receipt(tmp_path, provider, kind
     result = invoke(tmp_path, provider, mode='failed' if problem == 'failed' else 'ok',
                     items=[source], rows=[row], profile=profile)
     assert result.returncode == 1
-    assert json.loads((tmp_path / 'report.json').read_text())['unfiled'] == [source]
+    assert bare(json.loads((tmp_path / 'report.json').read_text())['unfiled']) == [source]
 
 
 

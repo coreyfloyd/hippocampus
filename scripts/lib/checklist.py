@@ -238,6 +238,10 @@ def load_close_source_binding() -> dict[str, Any] | None:
 def require_ask_receipt(binding: Mapping[str, str] | None, receipt: Any,
                         payload: Mapping[str, Any] | None = None, *, required_owner: bool = False) -> None:
     """An agent-owned ask settles only with the writer's saved-owner acknowledgement."""
+    if payload and payload.get('original_request'):
+        key = record_write.identity(payload)
+        proof = record_write.validate_original_request(payload['original_request'], key)
+        binding, payload = proof['binding'], proof['request']['item']
     owner = (binding or {}).get("owner_agent") or (payload or {}).get("owner_agent")
     if not owner and (binding or {}).get("routed_owner"):
         routed = receipt.get("owner_agent") if isinstance(receipt, Mapping) else None
@@ -253,6 +257,8 @@ def require_ask_receipt(binding: Mapping[str, str] | None, receipt: Any,
 def owned_ask(payload: Mapping[str, Any], binding: Mapping[str, str] | None) -> dict[str, Any]:
     """Use the configured agent owner without changing the producing session or item."""
     result = copy.deepcopy(dict(payload))
+    if result.get('original_request'):
+        return result
     if binding and "owner_agent" in binding:
         result["owner_agent"] = binding["owner_agent"]
     return result
@@ -283,9 +289,12 @@ def owed_ticket(rule: str, kind: str, item: Mapping[str, Any], destination: str,
 def owed_ask_payload(item: Mapping[str, Any], subject: Mapping[str, Any],
                      binding: Mapping[str, str] | None, ticket: str | None) -> dict[str, Any]:
     """The ask for owed work a record write confirmed: the item's identity and full text, and its ticket."""
+    if item.get('original_request'):
+        return ask_payload(item, subject, binding)
     source = {k: v for k, v in item.items() if k != "writer_ask"}
     ask = ask_payload({**source, "choices": source.get("choices") or list(OWED_CHOICES)}, subject, binding)
-    ask.update(text=item["context"], ticket=ticket, owed=True)
+    ask.update(context=owed_ask_identity(record_write.identity(item))['text'],
+               text=item["context"], ticket=ticket, owed=True)
     return ask
 
 
@@ -344,7 +353,9 @@ def note_owed_ask_due(item: Mapping[str, Any], *tickets: Any) -> None:
     """
     anchor = item.get("anchor")
     own = (item.get("ticket"), anchor.get("ticket") if isinstance(anchor, Mapping) else None)
-    _add_owed_asks_line(item, tickets=sorted({t for t in (*tickets, *own) if isinstance(t, str) and t.strip()}))
+    lines = _owed_asks_lines(item)[2]
+    _add_owed_asks_line(item, tickets=sorted({t for t in (*tickets, *own) if isinstance(t, str) and t.strip()}),
+                        **({'request_pending': True} if not lines else {}))
 
 
 def note_owed_ask_filed(item: Mapping[str, Any]) -> None:
@@ -374,14 +385,26 @@ def file_owed_ask(row: Mapping[str, Any], kind: str, item: Mapping[str, Any], su
     try:
         # Kept on the row: a resubmitted row's destination is the write's receipt, not its ticket.
         row["ask_ticket"] = owed_ticket(row["rule"], kind, item, row["destination"], target)
+        if item.get('original_request'):
+            binding = ask_payload(item, subject, binding)['original_request']['binding']
         if not binding:
             return {**row, "status": "unbound", "missing_binding": "ask", "error": "missing ask binding"}
+        lines = _owed_asks_lines(item)[2]
+        if not item.get('original_request') and not any(line.get('request_pending') for line in lines):
+            raise ValueError('missing original request proof; owed item retained without another ask write')
         payload = owed_ask_payload(item, subject, binding, row["ask_ticket"])
+        if item.get('original_request'):
+            payload['original_request'] = item['original_request']
         row["ask"] = payload
         if required_owner and not (payload.get("owner_agent") or has_ask_owner(binding)):
             raise ValueError("durable asks require a configured or carried owner_agent, or routed_owner")
         result = record_write.execute(binding, "asks", payload, row,
-                                      key=owed_ask_identity(record_write.identity(payload)))
+                                      key=record_write.identity(payload))
+        if 'original_request' in result:
+            row['original_request'] = result['original_request']
+            payload = {**copy.deepcopy(result['original_request']['request']['item']),
+                       'original_request': result['original_request']}
+            row['ask'] = payload
         if result["status"] != "filed":
             return {**row, "status": result["status"], "error": "ask: " + result["error"]}
         require_ask_receipt(binding, result["receipt"], payload)
@@ -595,6 +618,14 @@ def validate_ask_payload(ask: Mapping[str, Any]) -> None:
 def ask_payload(item: Mapping[str, Any], subject: Mapping[str, Any],
                 binding: Mapping[str, str] | None = None) -> dict[str, Any]:
     """Keep the complete proposal and provenance alongside the ask's text and choices."""
+    if 'original_request' in item:
+        key = record_write.identity(item)
+        value = item['original_request']
+        request = value.get('request') if isinstance(value, Mapping) else None
+        if isinstance(request, Mapping) and request.get('identity') == owed_ask_identity(key):
+            key = owed_ask_identity(key)
+        proof = record_write.validate_original_request(value, key)
+        return {**copy.deepcopy(proof['request']['item']), 'original_request': proof}
     text = (item["ask_text"] if item.get("applied") or item.get("user_fact") or item.get("proposed")
             or (record_write.user_decision(item) and item.get("ask_text"))
             else item.get("context", str(record_write._as_judged(item))))
@@ -615,9 +646,11 @@ WRITER_ASK_REASON = "awaiting the user's answer to the writer's ask"
 def writer_ask_payload(item: Mapping[str, Any], writer_ask: Mapping[str, Any], subject: Mapping[str, Any],
                       binding: Mapping[str, str] | None = None) -> dict[str, Any]:
     """A writer that matched no destination returns an ask; the item stays carried until it is answered."""
-    source = {k: copy.deepcopy(v) for k, v in item.items() if k != "writer_ask"}
-    ask = ask_payload({**source, "choices": copy.deepcopy(writer_ask.get("choices"))}, subject, binding)
-    ask["text"] = writer_ask.get("text")
+    source = {k: copy.deepcopy(v) for k, v in item.items()
+              if k not in ('writer_ask', 'original_request', 'recommendation')}
+    ask = {**source, 'session_id': source.get('session_id') or subject.get('session_id')}
+    ask.update(copy.deepcopy(dict(writer_ask)))
+    ask = owned_ask(ask, binding)
     validate_ask_payload(ask)
     return ask
 
@@ -634,7 +667,13 @@ def settle_writer_ask(row: Mapping[str, Any], item: Mapping[str, Any], subject: 
     if writer_ask is None:
         return row
     try:
-        payload = writer_ask_payload(item, writer_ask, subject, binding)
+        previous = item.get('writer_ask')
+        if previous is not None and not previous.get('original_request'):
+            raise ValueError('missing original request proof for the carried writer ask')
+        payload = (copy.deepcopy(previous) if previous is not None else
+                   writer_ask_payload(item, writer_ask, subject, binding))
+        if binding:
+            payload['original_request'] = record_write.prepare_ask_request(binding, payload, {**row, 'item': item, 'ask': payload})
     except ValueError as error:
         return {**row, "error": f"{row.get('error')}; writer ask unusable: {error}"}
     return {**row, "status": "pending", "reason": WRITER_ASK_REASON, "ask": payload, "ask_source": "writer",
@@ -879,6 +918,8 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
             item = {**copy.deepcopy(item), "choices": copy.deepcopy(row.get("choices", item.get("choices")))}
         if status in NATIVE_STATUSES and binding not in NATIVE:
             raise ValueError(f"{status} is only a native-step outcome")
+        if binding == "ask" and row.get('original_request'):
+            item = {**item, 'original_request': copy.deepcopy(row['original_request'])}
         if binding == "ask" and status == "filed" and execute_writes:
             try:
                 require_ask_receipt(ask, row.get("receipt"), item)
@@ -915,8 +956,8 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
         else:
             if binding == "ask":
                 entry["ask"] = ask_payload(item, handoff.get("subject", {}), ask)
-                report["asks"].setdefault(entry["ask"]["directory"] or "unknown directory", []).append(entry["ask"])
-            if bindings[binding] is None:
+                report["asks"].setdefault(entry["ask"].get("directory") or "unknown directory", []).append(entry["ask"])
+            if bindings[binding] is None and not (binding == 'ask' and item.get('original_request')):
                 entry["status"] = "unbound"
                 report["warnings"].append(f"{label}: missing {binding} binding; kept in handoff")
                 kept.append(copy.deepcopy(item))
@@ -962,7 +1003,7 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
                 entry.update(row)
                 if row.get("ask_source") == "writer":
                     if row["ask_raised"]:
-                        report["asks"].setdefault(row["ask"]["directory"] or "unknown directory", []).append(row["ask"])
+                        report["asks"].setdefault(row["ask"].get("directory") or "unknown directory", []).append(row["ask"])
                     # The carried item keeps the ask, so the next wrap does not raise it again.
                     item = {**item, "writer_ask": row["ask"]}
                     entry["item"] = copy.deepcopy(item)
@@ -979,6 +1020,9 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
                 row = file_owed_ask(row, binding, item, handoff.get("subject", {}), ask, target,
                                     required_owner=required_owner)
                 entry.update(row)
+                if row.get('original_request'):
+                    item = {**item, 'original_request': row['original_request']}
+                    entry['item'] = copy.deepcopy(item)
                 if row.get("missing_binding"):
                     report["warnings"].append(f"{label}: record written; missing ask binding; kept in handoff")
                     kept.append(copy.deepcopy(item))
@@ -1032,6 +1076,9 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
             destination = entry.get("destination")
             return ("filed", f"filed by the wrap's {entry.get('binding') or 'native'} step",
                     destination if isinstance(destination, str) and destination.strip() else None)
+        ticket_module.retain_session_items(
+            [item for item in kept if item.get('original_request') or item.get('writer_ask', {}).get('original_request')],
+            session_id, foreign=True, judged=True)
         ticket_module.settle_session_items(
             [item for item in loops if ticket_module.session_item_identity(item) not in kept_identities],
             session_id, settlement=settlement)

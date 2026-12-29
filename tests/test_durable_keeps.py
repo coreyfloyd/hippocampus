@@ -87,7 +87,7 @@ def loops(tmp_path):
 
 
 def bare(items):
-    return [{key: value for key, value in loop.items() if key not in ('keep_record', 'delivered_ask')}
+    return [{key: value for key, value in loop.items() if key not in ('keep_record', 'delivered_ask', 'original_request')}
             for loop in items]
 
 
@@ -337,13 +337,15 @@ def test_an_ended_wait_does_not_keep_its_later_due_date(tmp_path, provider):
     assert (overdue['text'], overdue['due']) == ('Item 1', day(20))
 
 
-def test_a_keep_record_does_not_make_the_same_ask_new():
+def test_a_keep_record_does_not_make_the_same_ask_new(tmp_path, monkeypatch):
+    monkeypatch.setenv("HANDOFF_LEDGER_DIR", str(tmp_path / "ledger"))
     [loop] = sources(1)
     loop = {**loop, 'choices': ['approve', 'decline']}
     writer_ask = {'text': 'Where does this go?', 'choices': ['here', 'there']}
 
     def settle(item):
-        return checklist.settle_writer_ask({'writer_ask': writer_ask}, item, {'session_id': 'fixture'})
+        return checklist.settle_writer_ask({'writer_ask': writer_ask}, item, {'session_id': 'fixture'},
+                                            {'command': ['fixture-writer']})
 
     asked = settle(loop)['ask']
     kept = {**loop, 'writer_ask': asked, 'keep_record': record(1, 2)}
