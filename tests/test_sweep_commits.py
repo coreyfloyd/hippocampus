@@ -320,10 +320,15 @@ def test_journals_recorded_by_0_22_0_complete_and_undo(sandbox, monkeypatch, kin
     journal = journal_path(report)
     journal.write_text(json.dumps(envelope, indent=2))
     if kind == 'unfinished':
+        expected_marks = {
+            candidate['path']: [{key: item[key] for key in ('identity', 'offered', 'judged')}
+                                for item in candidate['items']]
+            for candidate in run['discovery']['candidates']}
         engine.pending_path().write_text(json.dumps(dict(run_id=run['run_id'], mode='act', journal=str(journal))))
         run = drive(engine, sandbox, {'report': str(report)}, written)
         assert not any('unfiled_items' in section for section in run['directories'].values())
-        assert not any('items' in candidate for candidate in run['discovery']['candidates'])
+        assert {candidate['path']: candidate['items']
+                for candidate in run['discovery']['candidates']} == expected_marks
     assert not list(store.glob('*.json'))
     undo = json.loads(command(sandbox, 'undo', '--run-id', run['run_id'], '--user-started').stdout)
     undone = drive(engine, sandbox, undo, lambda work: dict(write_id=work['write_id'], status='reversed'),

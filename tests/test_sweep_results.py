@@ -536,10 +536,15 @@ def test_retention_asks_wait_for_post_write_eligibility(sandbox, bound, merged_a
     run = read_run(payload['report'])
     assert [row['operation'] for row in run['work']] == ['create_ticket']
     assert not run['directories'][str(directory)]['asks_raised']
+    original_marks = run['discovery']['candidates'][0]['items']
+    source(sandbox, 'later-source', loops=[{'context': 'Later item', 'disposition': 'consider'}])
     if merged_after_filing:
         git('push', 'origin', 'HEAD:main')
     checked = complete(sandbox, run)
     section = checked['directories'][str(directory)]
+    assert checked['discovery']['candidates'][0]['items'] == original_marks
+    assert 'items' not in next(c for c in checked['discovery']['candidates']
+                               if c['session_id'] == 'later-source')
     if merged_after_filing:
         assert not root.exists()
         assert not section['asks_raised']
@@ -553,6 +558,8 @@ def test_retention_asks_wait_for_post_write_eligibility(sandbox, bound, merged_a
         if bound:
             finished = complete(sandbox, checked)
             assert len(finished['directories'][str(directory)]['asks_raised']) == 1
+            assert finished['phase'] == 'completed'
+            assert finished['discovery']['candidates'][0]['items'] == original_marks
 
 
 @pytest.mark.parametrize('change', ['closed', 'active', 'unchanged', 'new-idle-activity'])

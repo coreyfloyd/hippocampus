@@ -1448,11 +1448,17 @@ def plan_apply(section, row, session, index, directory, ask):
         section['would_apply'].append(row)
 
 
+def compact_batch_marks(candidate):
+    """Keep the original accounting join without duplicating item bodies."""
+    candidate['items'] = [{key: item[key] for key in ('identity', 'offered', 'judged') if key in item}
+                          for item in candidate.get('items', [])]
+
+
 def plan_act(report, discovery, ask, config, path, persist=None):
     """Journal intents only. The driving agent performs all profile bindings."""
     for candidate in discovery['candidates']:
         candidate['planned_source'] = True
-        candidate.pop('items', None)  # Judged into filing_outcomes; completion never reads them.
+        compact_batch_marks(candidate)
     report.update(mode='act', phase='planned', work=[], undo_items=[],
                   driver_session_id=handoff.ambient_session_id(),
                   discovery=discovery, ask_bound=ask is not None, ask_binding=ask)
@@ -1998,7 +2004,10 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
         elif not candidate['abandoned']:
             originals[candidate['path']]['abandoned'] = False
     for candidate in discovery['candidates']:
-        candidate.pop('items', None)
+        if candidate.get('planned_source'):
+            compact_batch_marks(candidate)
+        else:
+            candidate.pop('items', None)
         if discovery_failed or checks['failed'] or candidate['session_id'] in checks['session_ids']:
             candidate['abandoned'] = False
     # Open producers and ledger owners may have no handoff in discovery.

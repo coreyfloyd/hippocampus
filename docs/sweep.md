@@ -259,13 +259,17 @@ journal directly; never parse Markdown for recovery. The report names its journa
 and revision. It can be stale or missing without losing recovery state.
 
 The act payload keeps `run_id`, mode, phase, host, times, scope, checks, errors,
-`batch`, full discovery including unoffered candidates, directory outcome views,
+`batch`, discovery including unoffered candidates, directory outcome views,
 work and undo records. Its directory arrays retain every detailed filing outcome,
 including pending, ambiguous, failed, read-failed and unbound items, plus original
 identities, commands, bindings, attempts and receipts. Repeated recovery views
 remain intact and shared work rows are rehydrated by write identity on completion.
-Undo preserves original receipts and reversal commands. The journal is not
-compacted or bounded by this change; it still incurs full-state rewrite costs.
+Original discovery candidates retain compact `items` with only `identity`,
+`offered` and `judged` marks for joining filing outcomes by source and identity.
+These marks survive every completion round; newly discovered sources do not
+enter the original batch. Full item bodies are omitted.
+Undo preserves original receipts and reversal commands. The journal still incurs
+full-state rewrite costs.
 
 Watch-only and retention write only the human report, with no journal, embedded
 payload or reservation. Nothing reads these reports for completion or undo; a

@@ -314,3 +314,75 @@ def test_undo_has_restored_items_judged_again_and_a_conflict_keeps_its_record(sa
     texts = {row['identity']['text'] for _, row in offered(inspect(sandbox))}
     assert 'restored item' in texts and 'occupied item' not in texts
     assert len(json.loads(record_path(sandbox).read_text())['judged']) == 1
+
+
+def accounting_marks(run):
+    return {(candidate['path'], json.dumps(row['identity'], sort_keys=True)): row
+            for candidate in run['discovery']['candidates']
+            for row in candidate.get('items', [])}
+
+
+@pytest.mark.parametrize('distribution', [
+    {'failed': 7, 'carried': 6, 'dropped': 4, 'written': 1, 'read failed': 2},
+    {'dropped': 12, 'carried': 3, 'read failed': 5},
+])
+def test_original_twenty_item_batch_reconciles_after_completion(sandbox, distribution):
+    pending = distribution['read failed']
+    outcomes = [status for status, count in distribution.items() for _ in range(count)]
+    ticket = dict(rule='R5', destination='new ticket', read_status='ok',
+                  priority='p2', priority_reason='Stated outcome')
+    source(sandbox, loops=[dict(item(f'item {n}', '2026-11-01T00:00:00Z'),
+                               detail='large payload ' * 1000) for n in range(20)])
+    configure_sweep(sandbox, mode='act', batch_size=20, new_ticket_limit=20)
+    batch = offered(inspect(sandbox))
+    # Failed reads remain pending judgment; the rest have a settled decision.
+    path = sandbox[0] / 'decisions.json'
+    path.write_text(json.dumps([dict(handoff=handoff, identity=row['identity'],
+                                     **(FAILED_READ if outcomes[n] == 'read failed' else
+                                        DROP if outcomes[n] == 'dropped' else
+                                        dict(rule='R4', destination='lessons') if outcomes[n] == 'carried' else ticket))
+                                for n, (handoff, row) in enumerate(batch)]))
+    payload, run = run_act(sandbox, ['--decisions', str(path)])
+    original = accounting_marks(run)
+    assert len(original) == 20
+    assert all(set(mark) == {'identity', 'offered', 'judged'} for mark in original.values())
+    assert all(mark['offered'] and not mark['judged'] for mark in original.values())
+    source(sandbox, 'later', loops=[item('later discovery', '2026-11-02T00:00:00Z')])
+    expected = {row['identity']['text']: outcomes[n] for n, (_, row) in enumerate(batch)}
+    done = complete(sandbox, run, [expected[w['identity']['text']] for w in run['work']])
+    assert done['phase'] == 'completed'
+    actual = {}
+    for section in done['directories'].values():
+        for row in section['filing_outcomes']:
+            actual[row['outcome']] = actual.get(row['outcome'], 0) + 1
+    assert actual == distribution
+    assert accounting_marks(done) == original
+    assert any(c['session_id'] == 'later' for c in done['discovery']['candidates'])
+    counts = {'judged': 0, 'pending': 0}
+    for section in done['directories'].values():
+        for row in section['filing_outcomes']:
+            mark = original.get((row['source_handoff'], json.dumps(row['identity'], sort_keys=True)))
+            if mark and mark['offered']:
+                counts['pending' if row['outcome'] in ('pending judgment', 'read failed') else 'judged'] += 1
+    assert counts == {'judged': 20 - pending, 'pending': pending}
+    assert sum(counts.values()) == done['batch']['items_offered']
+
+
+def test_plan_keeps_previously_judged_and_unoffered_marks_without_bodies(sandbox):
+    source(sandbox, 'earlier', loops=[item('held ticket', '2026-11-01T00:00:00Z')])
+    configure_sweep(sandbox, mode='act', batch_size=1, new_ticket_limit=0)
+    ticket = dict(rule='R5', destination='new ticket', read_status='ok',
+                  priority='p2', priority_reason='Stated outcome')
+    payload, _ = run_act(sandbox, judge(sandbox, offered(inspect(sandbox)), ticket))
+    complete_empty(sandbox, payload)
+    for n in range(2):
+        source(sandbox, f'fresh-{n}', loops=[
+            dict(item(f'fresh {n}', '2026-11-02T00:00:00Z'), detail='body' * 10000)])
+    inspected = inspect(sandbox)
+    expected = {(c['path'], json.dumps(i['identity'], sort_keys=True)):
+                {k: i[k] for k in ('identity', 'offered', 'judged')}
+                for c in inspected['candidates'] for i in c['items']}
+    _, run = run_act(sandbox, judge(sandbox, offered(inspected), DROP))
+    assert accounting_marks(run) == expected
+    assert {(i['offered'], i['judged']) for i in expected.values()} == {
+        (True, False), (False, True), (False, False)}
