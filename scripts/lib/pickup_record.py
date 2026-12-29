@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 import sys
 
-from checklist import (UNFILED, ask_binding, compose, explicit_retention, has_ask_owner, load_profile, owed_ask_identity, owed_ask_required, owed_ticket_destination,
+from checklist import (UNFILED, ask_binding, compose, explicit_retention, has_ask_owner, load_profile, owed_ask_identity, owed_ask_required, owed_ticket_destination, owned_ask,
                        record_read_binding)
 import record_write
 from record_read import verdict
@@ -194,13 +194,19 @@ def filing_prerequisite(items):
                 return 'original request proof unavailable: ' + str(error)
         else:
             fresh.append(item)
-    if profile.get('owed_asks') and any(item.get('type') in ('progress', 'open_loop', 'commitment') for item in fresh):
+    owed = [item for item in fresh if profile.get('owed_asks')
+            and item.get('type') in ('progress', 'open_loop', 'commitment')]
+    if owed:
         if not ask:
             return 'missing ask binding for inherited owed work'
-        if not has_ask_owner(ask) and not all(item.get('owner_agent') for item in fresh):
+        if not has_ask_owner(ask) and not all(owned_ask(item, ask).get('owner_agent') for item in owed):
             return 'no ask owner for inherited owed work'
-    # Clear user decisions can file without an ask; other choices may still need one.
-    if any(item.get('type') != 'decision' and item.get('choices') for item in fresh) and not has_ask_owner(ask):
+    # Native capture proposals and applied lessons can ask without choices.
+    asks = [item for item in fresh if not record_write.user_decision(item)
+            and (item.get('choices') or item.get('applied') or item.get('proposed') or item.get('user_fact'))]
+    if asks and not ask:
+        return 'missing ask binding for inherited items that need an ask'
+    if not has_ask_owner(ask) and any(not owned_ask(item, ask).get('owner_agent') for item in asks):
         return 'no ask owner (ask.owner_agent or ask.routed_owner) for the inherited items that need an ask'
     return None
 

@@ -181,7 +181,8 @@ def test_missing_filing_prerequisite_files_nothing_and_carries_everything(tmp_pa
     elif case == 'no record writes':
         configure(tmp_path, {'pickup': {'filing': True}}, {'name': 'user'})
     else:
-        configure(tmp_path, {'pickup': {'filing': True}}, profile(tmp_path, decisions='ok'))
+        configure(tmp_path, {'pickup': {'filing': True}},
+                  {**profile(tmp_path, decisions='ok'), 'ask': {'command': '/ask'}})
     items = [item('A', 1), item('A', 2)]
     if case == 'no ask owner':
         items.append(item('A', 3, choices=['approve', 'decline']))

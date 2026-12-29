@@ -187,3 +187,83 @@ def test_kept_receipt_identity_chain(tmp_path, tool, enabled, kind, disposition)
     assert not handoff(tmp_path, 'D').get('filing', {}).get('items')
     assert checkpoint(tmp_path, 'D', tool=tool).returncode == 0
     assert handoff(tmp_path, 'D')['resume']['open_loops'] == []
+
+
+@PROVIDERS
+def test_owned_progress_with_ownerless_approved_decision(tmp_path, tool):
+    from test_owed_asks import owned_profile, OWNER
+    from test_record_writes import store
+    from decision_fixture import complete_user_decision
+    path = owned_profile(tmp_path)
+    profile = json.loads(path.read_text().split('\n', 1)[1].rsplit('```', 1)[0])
+    profile['ask'].pop('owner_agent')
+    profile['record_writes']['decisions'] = store(tmp_path, 'ok', 'decisions')
+    configure(tmp_path, {'pickup': {'filing': True}}, profile)
+    items = [owed_item('Owned progress', session='A', owner_agent=OWNER, anchor={'ticket': TICKET}),
+             complete_user_decision(owed_item('Approved decision', 2, 'A', type='decision')) |
+             {'author': 'Fixture user', 'location': 'fixture conversation'}]
+    assert checkpoint(tmp_path, 'A', items, tool=tool).returncode == 0
+    report = pickup(tmp_path, 'B', 'A', tool)
+    assert report['inherited_to_file']['items'] == items
+    rows = [comment(owed=True), dict(index=1, rule='R7', status='pending',
+                                    answer='approve', approval_source='Fixture response')]
+    (tmp_path / 'rows').write_text(json.dumps(rows))
+    result = checkpoint(tmp_path, 'B', items, tool=tool, extra=[
+        '--durable', '--user-profile', path, '--filing', tmp_path / 'rows', '--report', tmp_path / 'report'])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [len(writes(tmp_path, kind)) for kind in ['tickets', 'asks', 'decisions']] == [1, 1, 1]
+
+
+@PROVIDERS
+@pytest.mark.parametrize('kind', ['progress', 'open_loop', 'commitment', 'lesson', 'knowledge', 'proposed'])
+@pytest.mark.parametrize('owner', ['missing', None, False, 'fixture-agent'])
+def test_mixed_batch_checks_only_required_ask_owners(tmp_path, tool, kind, owner):
+    from test_owed_asks import owned_profile, OWNER
+    path = owned_profile(tmp_path)
+    profile = json.loads(path.read_text().split('\n', 1)[1].rsplit('```', 1)[0])
+    profile['ask'].pop('owner_agent')
+    configure(tmp_path, {'pickup': {'filing': True}}, profile)
+    sibling = owed_item('Sibling', 2, 'A', type=kind)
+    if kind == 'proposed':
+        sibling.update(type='lesson', proposed=True, ask_text='Owner applies this change')
+    if kind in ('lesson', 'knowledge'):
+        sibling['choices'] = ['capture', 'decline']
+    if owner != 'missing':
+        sibling['owner_agent'] = owner
+    items = [owed_item('Owned', session='A', owner_agent=OWNER), sibling]
+    assert checkpoint(tmp_path, 'A', items, tool=tool).returncode == 0
+    report = pickup(tmp_path, 'B', 'A', tool)
+    assert ('inherited_to_file' in report) == (owner == OWNER)
+    assert not writes(tmp_path, 'tickets')
+
+
+@PROVIDERS
+@pytest.mark.parametrize('kind', ['lesson', 'knowledge'])
+def test_native_capture_without_ask_choices_needs_no_owner(tmp_path, tool, kind):
+    user_profile(tmp_path)
+    configure(tmp_path, {'pickup': {'filing': True}})
+    item = owed_item('Native capture', session='A', type=kind)
+    assert checkpoint(tmp_path, 'A', [item], tool=tool).returncode == 0
+    assert pickup(tmp_path, 'B', 'A', tool)['inherited_to_file']['items'] == [item]
+
+
+@PROVIDERS
+@pytest.mark.parametrize('change', ['removed', 'changed'])
+def test_pickup_preserves_original_authority_after_binding_change(tmp_path, tool, change):
+    from test_owed_asks import owned_profile
+    path = owned_profile(tmp_path, ask='lost')
+    source = owed_item('Original authority', anchor={'ticket': TICKET})
+    first = filing(tmp_path, [source], [comment(owed=True)], operation='record', tool=tool)
+    assert first.returncode == 1
+    [kept] = json.loads(first.stdout)['resume']['open_loops']
+    original = kept['original_request']
+    assert checkpoint(tmp_path, 'S', [kept], tool=tool).returncode == 0
+    profile = json.loads(path.read_text().split('\n', 1)[1].rsplit('```', 1)[0])
+    if change == 'removed':
+        profile.pop('ask')
+    else:
+        profile['ask']['owner_agent'] = 'different-owner'
+    configure(tmp_path, {'pickup': {'filing': True}}, profile)
+    [inherited] = pickup(tmp_path, 'B', 'S', tool)['inherited_to_file']['items']
+    assert inherited['original_request'] == original
+    assert len(writes(tmp_path, 'asks')) == 1
