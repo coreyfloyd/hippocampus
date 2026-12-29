@@ -318,3 +318,8 @@ wait: retain any resulting work as a separate item until independently finished.
 Preserve original item identity and source anchors through pickup and sweep.
 Handoffs, asks and sweep records are primary; reconstruct conversation history
 only as a fallback to locate a missing source, then verify it through the reader.
+
+With owed asks enabled, equivalent short ticket references, ticket URLs and comment
+URLs cannot replace a missing owed ask. With the setting off, valid ticket-only
+settlements work. A durable checkpoint may already have recovered the ask during
+publication; use its reconciled receipts and carry rather than filing it again.

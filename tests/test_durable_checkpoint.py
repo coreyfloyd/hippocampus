@@ -821,7 +821,7 @@ def test_profile_publication_and_cli_override(tmp_path, provider, mode):
     adapter.write_text('''import json, sys
 from pathlib import Path
 request = json.load(sys.stdin)
-assert set(request) == {'operation', 'kind', 'report'}
+assert set(request) - {'package_version'} == {'operation', 'kind', 'report'}
 assert request['operation'] == 'report'
 assert request['report']['next_action'] == 'Continue fixture work'
 Path(__file__).with_suffix('.called').write_text('yes')

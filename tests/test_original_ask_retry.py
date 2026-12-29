@@ -90,6 +90,52 @@ def test_legacy_owed_request_without_proof_is_retained(tmp_path, monkeypatch):
 
 
 @PROVIDERS
+@pytest.mark.parametrize('pending_first', [True, False])
+def test_text_pending_marker_never_authorizes_older_identity(tmp_path, monkeypatch, tool, pending_first):
+    user_profile(tmp_path)
+    monkeypatch.setenv('HANDOFF_LEDGER_DIR', str(tmp_path / 'ledger'))
+    source = owed_item('Repeated work', session='older-producer')
+    path = tmp_path / 'ledger/owed-asks.jsonl'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    historical = {'identity': record_write.identity(source), 'tickets': [TICKET]}
+    if not pending_first:
+        path.write_text(json.dumps(historical) + '\n')
+    checklist.note_owed_ask_due({'context': source['context']}, 'example/project#8')
+    if pending_first:
+        with path.open('a') as handle:
+            handle.write(json.dumps(historical) + '\n')
+    assert checklist.owed_ask_tickets(source) == {TICKET, 'example/project#8'}
+    result = filing(tmp_path, [source], [comment(owed=True)], tool=tool)
+    out = json.loads(result.stdout)
+    assert result.returncode == 1, out
+    assert out['resume']['open_loops'] == [source]
+    assert 'missing original request proof' in out['filing']['items'][0]['error']
+    assert requests(tmp_path, 'asks') == []
+    assert checklist.owed_ask_due(source)
+
+
+def test_repeated_ticket_fact_is_idempotent_without_losing_pending_authority(tmp_path, monkeypatch):
+    monkeypatch.setenv('HANDOFF_LEDGER_DIR', str(tmp_path / 'ledger'))
+    source = owed_item('Repeated debt')
+    checklist.note_owed_ask_due(source, TICKET)
+    first = checklist._owed_asks_lines(source)[2]
+    assert first == [{'identity': record_write.identity(source), 'tickets': [TICKET], 'request_pending': True}]
+    checklist.note_owed_ask_due(source, TICKET)
+    checklist.note_owed_ask_due(source, TICKET)
+    assert checklist._owed_asks_lines(source)[2] == first
+    checklist.note_owed_ask_due(source, 'example/project#8')
+    changed = checklist._owed_asks_lines(source)[2]
+    assert len(changed) == 2 and changed[-1]['tickets'] == ['example/project#8']
+    assert changed[0]['request_pending'] is True
+    assert checklist.owed_ask_tickets(source) == {TICKET, 'example/project#8'}
+    checklist.note_owed_ask_filed(source)
+    confirmed = checklist._owed_asks_lines(source)[2]
+    checklist.note_owed_ask_due(source, TICKET)
+    assert checklist._owed_asks_lines(source)[2] == confirmed
+    assert not checklist.owed_ask_due(source)
+
+
+@PROVIDERS
 @pytest.mark.parametrize('configuration', ['changed-owner', 'removed-binding'])
 def test_durable_checkpoint_retries_the_original_owed_request(tmp_path, tool, configuration):
     from test_owed_asks import durable

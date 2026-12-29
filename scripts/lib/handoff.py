@@ -2070,7 +2070,7 @@ def waiting_receipts(items: Sequence[Any], response: Any, session_id: str, *, ha
 
 
 def checkpoint(supplied: Mapping[str, Any], cwd: str, session_id: str, trigger: str, *,
-               positions: bool = False) -> CheckpointResult:
+               positions: bool = False, owed_asks: bool | None = None) -> CheckpointResult:
     """Write the session's handoff; ``positions`` also maps supplied loop positions for filing rows."""
     if maintenance_only(session_id):
         return CheckpointResult("", 0, "Empty keep-warm wake; no handoff written.\n", [])
@@ -2078,6 +2078,18 @@ def checkpoint(supplied: Mapping[str, Any], cwd: str, session_id: str, trigger: 
     if not path:
         raise ValueError("checkpoint: a session id is required (--session-id or CLAUDE_SESSION_ID)")
     supplied, corrections = fill_producers(supplied, session_id)
+    # A recorded ticket is not confirmation that its required ask was saved.
+    import checklist
+    supplied = dict(supplied)
+    for field, parent in [('session_items', supplied), ('open_loops', supplied.get('resume'))]:
+        if isinstance(parent, Mapping) and isinstance(parent.get(field), list):
+            items = [({k: v for k, v in item.items() if k != 'recorded'}
+                      if isinstance(item, Mapping) and item.get('recorded') is True
+                      and checklist.owed_ask_required(item, enabled=owed_asks) else item) for item in parent[field]]
+            if field == 'session_items':
+                supplied[field] = items
+            else:
+                supplied['resume'] = dict(parent, open_loops=items)
     supplied = with_written_asks(supplied, path, session_id)
     corrected = "".join(line + "\n" for line in corrections)
     items = supplied_session_items(supplied)

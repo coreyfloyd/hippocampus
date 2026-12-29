@@ -321,7 +321,9 @@ def _owed_asks_lines(item: Mapping[str, Any]) -> tuple[str, dict[str, Any], list
     """The list, this item's name in it, and the item's lines."""
     path, name = _owed_asks_record(item)
     lines = [line for line in _load_handoff_module()._ledger_records(path)
-             if all(line.get(field) == value for field, value in name.items())]
+             if all(line.get(field) == value for field, value in name.items())
+             or line.get('text') == item.get('context')
+             or ('text' in name and (line.get('identity') or {}).get('text') == name['text'])]
     return path, name, lines
 
 
@@ -337,13 +339,30 @@ def _add_owed_asks_line(item: Mapping[str, Any], **facts: Any) -> None:
 
 def owed_ask_due(item: Mapping[str, Any]) -> bool:
     """A record write made, or may have made, this item owe an ask that has no receipt yet."""
-    lines = _owed_asks_lines(item)[2]
-    return bool(lines) and not any(line.get("asked") for line in lines)
+    _, name, lines = _owed_asks_lines(item)
+    # Text can carry debt, but only the original producer can confirm its ask.
+    return bool(lines) and not ("identity" in name and any(
+        line.get("identity") == name["identity"] and line.get("asked") for line in lines))
 
 
 def owed_ask_tickets(item: Mapping[str, Any]) -> set[str]:
     """Every ticket reference known for a listed item. Naming one of these names no ask."""
     return {ticket for line in _owed_asks_lines(item)[2] for ticket in line.get("tickets", [])}
+
+
+def owed_ask_required(item: Mapping[str, Any], *, enabled: bool | None = None) -> bool:
+    """Settlement guards use the current user setting, including when it has been disabled."""
+    if enabled is None:
+        enabled = (load_user_profile() or {}).get('owed_asks') is True
+    return enabled and owed_ask_due(item)
+
+
+def owed_ticket_destination(item: Mapping[str, Any], destination: str) -> bool:
+    """A ticket URL, comment URL and short reference name the same ticket."""
+    def ticket(value):
+        match = re.fullmatch(r'https?://github\.com/([^/]+/[^/]+)/issues/(\d+)/?(?:[?#].*)?', value, re.I)
+        return (match[1] + '#' + match[2] if match else value).lower()
+    return ticket(destination) in {ticket(value) for value in owed_ask_tickets(item)}
 
 
 def note_owed_ask_due(item: Mapping[str, Any], *tickets: Any) -> None:
@@ -353,8 +372,12 @@ def note_owed_ask_due(item: Mapping[str, Any], *tickets: Any) -> None:
     """
     anchor = item.get("anchor")
     own = (item.get("ticket"), anchor.get("ticket") if isinstance(anchor, Mapping) else None)
-    lines = _owed_asks_lines(item)[2]
-    _add_owed_asks_line(item, tickets=sorted({t for t in (*tickets, *own) if isinstance(t, str) and t.strip()}),
+    _, name, lines = _owed_asks_lines(item)
+    tickets = sorted({t for t in (*tickets, *own) if isinstance(t, str) and t.strip()})
+    if any(all(line.get(field) == value for field, value in name.items())
+           and line.get('tickets') == tickets for line in lines):
+        return
+    _add_owed_asks_line(item, tickets=tickets,
                         **({'request_pending': True} if not lines else {}))
 
 
@@ -389,8 +412,10 @@ def file_owed_ask(row: Mapping[str, Any], kind: str, item: Mapping[str, Any], su
             binding = ask_payload(item, subject, binding)['original_request']['binding']
         if not binding:
             return {**row, "status": "unbound", "missing_binding": "ask", "error": "missing ask binding"}
-        lines = _owed_asks_lines(item)[2]
-        if not item.get('original_request') and not any(line.get('request_pending') for line in lines):
+        _, name, lines = _owed_asks_lines(item)
+        if not item.get('original_request') and not any(
+                line.get('request_pending') and all(line.get(field) == value for field, value in name.items())
+                for line in lines):
             raise ValueError('missing original request proof; owed item retained without another ask write')
         payload = owed_ask_payload(item, subject, binding, row["ask_ticket"])
         if item.get('original_request'):

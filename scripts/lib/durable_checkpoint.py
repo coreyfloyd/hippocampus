@@ -3,14 +3,165 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from datetime import timedelta
 from pathlib import Path
 
 import checklist
 import filing_catchup
+import record_read
 
 KEEP_WINDOW = timedelta(days=7)
 OVERDUE_TEXT = 100  # Characters of an item's text on its overdue line.
+
+
+def publication_request(report):
+    """Only this executing package supplies its version; an unknown version proves no support."""
+    request = {'operation': 'report', 'kind': 'durable_checkpoint', 'report': report}
+    try:
+        version = (Path(__file__).resolve().parents[2] / 'VERSION').read_text().strip()
+    except (OSError, UnicodeError):
+        return request
+    if re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
+        request['package_version'] = version
+    return request
+
+
+def publication_settlements(module, request, response, report, data, session_id, *, owed_asks=None,
+                           filing_rows=()):
+    """Reconcile supported publication evidence, never using carried commands as authority."""
+    rows = response.get('settlements')
+    if rows is None:
+        return []
+    version = request.get('package_version', '')
+    if (request.get('operation') != 'report' or request.get('kind') != 'durable_checkpoint'
+            or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version)
+            or tuple(map(int, version.split('.'))) < (0, 23, 0)):
+        return []
+    record_read._settlements(rows)
+    judgments = {row['index']: row for row in filing_rows}
+    items = {module.carry_identity(item): item for item in report['unfiled']}
+    entries = {}
+    for entry in report.get('items', []):
+        entries.setdefault(module.carry_identity(entry['item']), []).append(entry)
+    kept = {module.carry_identity(row['item']) for row in report.get('items', [])
+            if checklist.explicit_retention(row)}
+    accepted, receipts = [], []
+    for row in rows:
+        key = module.receipt_key(row['identity'])
+        item = items.get(key)
+        covered = entries.get(key)
+        if item is None or not covered or key in kept:
+            continue
+        entry = covered[-1]
+        disposition, destination = row['disposition'], row['destination']
+        if disposition == 'dropped' and item.get('type') not in ('progress', 'open_loop', 'artifact'):
+            continue
+        try:
+            # Publication proof resolves filing failures, never the filing policy's refusals.
+            for candidate in covered:
+                source, rule, binding = candidate['item'], candidate.get('rule'), candidate.get('binding')
+                if source.get('applied') and not checklist.evidence_settlement(rule, source) and rule != 'R3':
+                    raise ValueError('an applied lesson\'s ask files under R3')
+                if binding in checklist.record_write.KINDS:
+                    checklist.record_write.check_request(binding, source, candidate)
+                    if owed_asks and rule in checklist.OWED_RULES and type(candidate.get('owed')) is not bool:
+                        raise ValueError('missing owed judgment')
+                if source.get('user_fact') and binding != 'ask':
+                    checklist.knowledge.user_answer(source, candidate, saving=disposition != 'dropped')
+        except ValueError:
+            continue
+        ask_receipt = None
+        if entry.get('files_ask') or checklist.owed_ask_required(item, enabled=owed_asks):
+            if disposition != 'filed' or 'original_request' not in item:
+                continue
+            try:
+                payload = checklist.ask_payload(item, data['subject'])
+                key_ask = checklist.owed_ask_identity(checklist.record_write.identity(item))
+                # prepare verifies this exact proof against the original local writer ledger.
+                proof = checklist.record_write.prepare_ask_request(
+                    payload['original_request']['binding'], payload, {'original_request': payload['original_request']},
+                    key=key_ask)
+                found = checklist.record_write.invoke(proof['binding'], proof['request'])
+                if found.get('status') != 'found':
+                    continue
+                ask_receipt = checklist.record_write.receipt(found, key_ask)
+                checklist.require_ask_receipt(proof['binding'], ask_receipt, payload, required_owner=True)
+                if destination != ask_receipt['destination']:
+                    continue
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        elif disposition != 'dropped' and destination not in (
+                entry.get('destination'), item.get('delivered_ask'), checklist.record_write.ticket_anchor(item)):
+            continue
+        receipt = module.settlement_receipt(item, session_id, disposition,
+            destination if disposition == 'dropped' else 'confirmed during durable checkpoint publication',
+            None if disposition == 'dropped' else destination)
+        if not receipt:
+            continue
+        receipts.append(receipt)
+        accepted.append((item, covered, row, ask_receipt))
+    # A durable receipt precedes ledger and handoff filtering, so retries cannot resurrect it.
+    module.write_settlement_receipts(receipts)
+    module.settle_session_items([item for item, *_ in accepted], session_id)
+    for item, covered, evidence, ask_receipt in accepted:
+        for entry in covered:
+            if entry.get('error'):
+                label = entry['item']['context']
+                error = None
+                if entry.get('status') == 'read failed':
+                    error = f"{label}: read failed: {entry['error']}"
+                elif (checklist.evidence_settlement(entry.get('rule'), entry['item'])
+                        and judgments.get(entry['index'], {}).get('status') in ('filed', 'dropped')
+                        and entry['error'] == 'R1 requires destination naming the evidence'):
+                    error = f"{label}: missing R1 destination evidence"
+                elif entry.get('ask_source'):
+                    if entry.get('ask_status') != 'filed':
+                        error = f"{label}: {entry['error']}"
+                elif (entry.get('binding') in (*checklist.record_write.KINDS, 'ask')
+                      and entry.get('status') not in ('unbound', 'filed')
+                      and not (entry.get('native_step') in checklist.NATIVE and entry.get('ask_status') == 'filed')
+                      and entry['index'] in judgments):
+                    binding = entry.get('binding')
+                    status = entry.get('status')
+                    write = ' write'
+                    if binding in checklist.record_write.KINDS:
+                        if judgments[entry['index']].get('status') not in ('pending', 'filed'):
+                            write = ''
+                    else:
+                        status = 'failed'
+                    error = f"{label}: {binding}{write} {status}: {entry['error']}"
+                failure_lists = [report['errors']]
+                if not entry.get('ask_source'):
+                    failure_lists.append(data.get('filing', {}).get('failures', []))
+                for errors in failure_lists:
+                    if error in errors:
+                        errors.remove(error)
+            entry.pop('error', None)
+            entry.pop('missing_binding', None)
+            entry.update(status='dropped' if evidence['disposition'] == 'dropped' else 'filed',
+                         settlement=evidence)
+            if ask_receipt:
+                entry.update(ask_status='filed', ask_receipt=ask_receipt)
+            elif evidence['disposition'] == 'dropped':
+                entry.update(binding=None, reason=evidence['destination'])
+        if ask_receipt:
+            checklist.note_owed_ask_filed(item)
+            link = {'ask': ask_receipt['destination'], 'ticket': covered[-1].get('ask_ticket')}
+            module.append_ledger(session_id, {'kind': 'ask_link', 'link': link})
+    if accepted:
+        settled = {module.carry_identity(item) for item, *_ in accepted}
+        report['unfiled'] = [item for item in report['unfiled'] if module.carry_identity(item) not in settled]
+        report['filed'] = [row for row in report.get('items', []) if row['status'] == 'filed']
+        data['resume']['open_loops'] = report['unfiled']
+        if str(report.get('next_action', '')).startswith(checklist.UNFILED):
+            report['next_action'] = (checklist.UNFILED + '; '.join(item['context'] for item in report['unfiled'])
+                                     if report['unfiled'] else 'Session finished.')
+            data['resume']['next_action'] = report['next_action']
+        data['resume']['ask_links'] = module.ask_links(data['resume'], session_id)
+        module.atomic_write(module.resolve_path(data['subject']['working_directory'], session_id),
+                            module.spill_handoff(data, session_id))
+    return accepted
 
 
 def acknowledged_receipt(row, ask):
@@ -212,6 +363,8 @@ def run(module, supplied, args):
     report['next_action'] = continuation
     output = ''
     carried = None  # Every item the pass leaves, written or spilled, once a handoff exists.
+    data = None
+    owed_asks = None
     reporting = None
     reporting_configured = args.scheduled_report is not None
     if args.scheduled_report is not None:
@@ -227,11 +380,13 @@ def run(module, supplied, args):
         if reporting is None:
             reporting = profile_reporting
         plan, ask = checklist.compose(profiles), checklist.ask_binding(profiles[0])
+        owed_asks = profiles[0].get('owed_asks', False)
         report['decision_capture'] = decision_capture(supplied)
         rows = json.loads(Path(args.filing).read_text())
         # Retain and validate before writes. Never read an earlier handoff when
         # checkpoint deliberately skipped writing this pass (e.g. keep-warm).
-        initial = module.checkpoint(supplied, args.cwd, args.session_id, args.trigger, positions=True)
+        initial = module.checkpoint(supplied, args.cwd, args.session_id, args.trigger,
+                                    positions=True, owed_asks=owed_asks)
         output = initial.output
         if initial.exit_code:
             raise ValueError('; '.join(initial.errors) or 'checkpoint failed')
@@ -335,17 +490,22 @@ def run(module, supplied, args):
         report['unfiled'] = filed['resume']['open_loops']
         report['items'] = filed['filing']['items']
         report['errors'].extend(filed['filing']['failures'])
+        data = filed
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
         report['errors'].append(str(error))
+    before_carry = len(report['errors'])
     if carried is not None:
         judge_carry(module, report, carried)
+    carry_errors = report['errors'][before_carry:]
+    unsuccessful_error = None
     unsuccessful = [row for row in report.get('items', []) if not row_succeeded(row, ask)]
     if unsuccessful:
         lines = [f"- {row['item'].get('context')}: {row.get('status')}"
                  + (f" (ask: {row['ask_status']})" if row.get('ask_status') else '')
                  + (f" (missing {row['missing_binding']} binding)" if row.get('missing_binding') else '')
                  for row in unsuccessful]
-        report['errors'].append('\n'.join([f'unsuccessful filing rows: {len(unsuccessful)}', *lines]))
+        unsuccessful_error = '\n'.join([f'unsuccessful filing rows: {len(unsuccessful)}', *lines])
+        report['errors'].append(unsuccessful_error)
     report['publication_status'] = ('pending' if reporting is not None else
                                     'failed' if reporting_configured else 'not_configured')
     report['ended_at'] = module.utc_now()
@@ -353,14 +513,27 @@ def run(module, supplied, args):
     if reporting is not None:
         try:
             checklist.scheduled_report_binding({'scheduled_report': reporting})
-            response = checklist.record_write.invoke(reporting,
-                {'operation': 'report', 'kind': 'durable_checkpoint', 'report': report})
+            request = publication_request(report)
+            response = checklist.record_write.invoke(reporting, request)
             receipt = response.get('receipt')
             if response.get('status') != 'saved' or not isinstance(receipt, dict) or not receipt.get('destination'):
                 raise ValueError('Scheduled report adapter requires a saved destination receipt: '
                                  + str(response.get('error') or response.get('status')))
             report['scheduled_receipt'] = receipt
             report['publication_status'] = 'saved'
+            if data is not None and publication_settlements(module, request, response, report, data,
+                                                           args.session_id, owed_asks=owed_asks,
+                                                           filing_rows=rows):
+                report['errors'] = [error for error in report['errors']
+                                    if error not in [*carry_errors, unsuccessful_error]]
+                report.pop('overdue', None)
+                judge_carry(module, report, report['unfiled'])
+                code, lint = module.lint_output(path)
+                if code:
+                    report['errors'].append(lint)
+                remaining = [row for row in report.get('items', []) if not row_succeeded(row, ask)]
+                if remaining:
+                    report['errors'].append(f'unsuccessful filing rows: {len(remaining)}')
         except (ValueError, OSError) as error:
             report['publication_status'] = 'failed'
             report['errors'].append('Scheduled report: ' + str(error))

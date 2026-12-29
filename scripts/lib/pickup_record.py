@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 import sys
 
-from checklist import (UNFILED, ask_binding, compose, has_ask_owner, load_profile, owed_ask_due, owed_ask_tickets,
+from checklist import (UNFILED, ask_binding, compose, has_ask_owner, load_profile, owed_ask_required, owed_ticket_destination,
                        record_read_binding)
 import record_write
 from record_read import verdict
@@ -127,7 +127,7 @@ def settle_from_record(report, rows):
                                  else 'matched no item of the handoff; nothing changed: ') + named)
             elif key[2] == 'untyped_loop' and disposition != 'dropped':
                 outcomes.append('an untyped loop settles only as dropped; nothing changed: ' + named)
-            elif disposition == 'filed' and owed_ask_due(item) and destination in owed_ask_tickets(item):
+            elif disposition == 'filed' and owed_ask_required(item) and owed_ticket_destination(item, destination):
                 outcomes.append('owed work still has no ask, which a ticket alone does not replace; '
                                 'nothing changed: ' + named)
             else:

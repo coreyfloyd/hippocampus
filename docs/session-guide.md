@@ -84,6 +84,21 @@ provider prompt cache expires (about an hour after last activity in Claude Code)
 and before idle compaction, using cached, uncompacted context.
 
 
+If publication recovers a failed owed ask, supported per-item evidence updates the
+ledger, every covered filing row, handoff and local report before returning.
+Accepted drops succeed, and unrelated filing failures remain. Each covered diagnostic
+is cleared once, only when its producer emitted a failure. Silent R1 evidence,
+unbound rows and delivered asks retain no authority to clear another item’s diagnostic;
+an old raw error alone is insufficient. Publication proof does not override filing policy or user approval.
+Pickup then sees the same result,
+and retry finds the saved ask. Counts and a report destination alone cannot clear
+work. Unsupported or mismatched evidence and publication refusal leave it carried.
+An explicit keep on any copy prevents publication from settling that identity.
+An unrelated saved ask with the same text cannot confirm legacy owed work.
+Text-only pending markers cannot authorize another producer's first ask request.
+This source behavior does not enable owed asks or authorize rollout; the receiving
+adapter must support the versioned [publication contract](../INTERFACE.md#durable-checkpoint-and-file-4h).
+
 ### Finish a task with a profile bound
 
 A test run passes and the tool hook reminds you to wrap. Invoke `checklist`.
