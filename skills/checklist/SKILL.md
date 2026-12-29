@@ -356,6 +356,10 @@ user answers; the row that then settles it carries `answer`, the choice the user
 the item's `approve` choice lets a row be `filed`; any other answer only drops it, with its
 reason, and nothing is written. A row without that answer, or with the wrong one for what it
 does, fails alone and the fact stays carried.
+Persist inputs exclude user facts and keep the original indexes of other items. Numeric
+binding receipts, including native knowledge receipts, cannot settle a user fact, even
+after approval; use the answer-aware filing or capture path. An invalid numeric receipt
+rejects the whole settlement before any ledger writes, keeping the fact and its ask.
 A retained native lesson proposal awaiting user approval also keeps non-empty
 `choices` on its item or R4 outcome, even when its destination is `lessons`.
 Native work retained only because a step failed or was declined needs no ask

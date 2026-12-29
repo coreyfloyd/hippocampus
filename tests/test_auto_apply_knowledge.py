@@ -474,3 +474,45 @@ def test_broken_lesson_routing_never_overrides_unavailable_setting(tmp_path, too
                                            'created': ['raw/derived/a.md']}], expect=1)
     assert not result.stdout and 'Traceback' not in result.stderr
     assert target.read_text() == '# Article\n'
+
+
+@pytest.mark.parametrize('receipts', [{'persist': [0]}, {'persist': [1, 0]},
+                                     {'knowledge': [0]}, {'persist': [1], 'knowledge': [0]}])
+def test_numeric_receipts_preserve_user_fact_and_ask(tmp_path, tool, receipts):
+    wrap = KnowledgeWrap(tmp_path, tool)
+    profile = {'name': 'user', 'bindings': {'persist': {'command': '/persist', 'consumes': ['knowledge']}},
+               'ask': {'command': '/ask'}}
+    wrap.profile.write_text('```checklist-profile\n' + json.dumps(profile) + '\n```\n')
+    wrap.plan()
+    ordinary = knowledge('A separate ordinary finding.')
+    data = wrap.capture([knowledge('The user reviews work from a phone.'), ordinary], [fact_row()])
+    fact = data['resume']['open_loops'][0]
+    source = wrap.save('receipt-source.json', data)
+    planned = wrap.run('plan', '--handoff', source)
+    assert planned.returncode == 0, planned.stderr
+    persist = next(step for step in json.loads(planned.stdout)['steps'] if step['id'] == 'persist')
+    assert persist['carried_items'] == [{'index': 1, 'item': ordinary}]
+    assert fact['ask_text'] and fact['choices'] == fact_row()['choices']
+    assert fact['approve'] == fact_row()['approve']
+    # Retain the items first so ledger side effects are observable on refusal.
+    filed = wrap.file(data, [{'index': 0, 'rule': 'R4', 'status': 'filed', 'destination': 'ask',
+                              'choices': fact['choices']},
+                             {'index': 1, 'rule': 'R4', 'status': 'pending', 'reason': 'Awaiting persist'}])
+    wrap.finish(filed)
+    before = {p: p.read_bytes() for p in (tmp_path / 'ledger').rglob('*') if p.is_file()}
+    refused = wrap.run('settle', '--handoff', source,
+                       '--receipts', wrap.save('receipts.json', receipts))
+    assert refused.returncode == 1 and 'cannot consume' in refused.stderr
+    assert json.loads(source.read_text()) == data
+    assert {p: p.read_bytes() for p in (tmp_path / 'ledger').rglob('*') if p.is_file()} == before
+    resumed = wrap.plan()['handoff']
+    assert resumed['resume']['open_loops'] == [fact, ordinary]
+    assert resumed['resume']['open_loops'][0]['ask_text'] == data['knowledge_asks'][0]['text']
+    assert resumed['resume']['open_loops'][0]['choices'] == data['knowledge_asks'][0]['choices']
+    settled = wrap.run('settle', '--handoff', source,
+                       '--receipts', wrap.save('ordinary-receipt.json', {'persist': [1]}))
+    assert settled.returncode == 0, settled.stderr
+    remaining = json.loads(settled.stdout)
+    assert remaining['resume']['open_loops'] == [fact]
+    assert remaining['knowledge_asks'] == data['knowledge_asks']
+    assert [row['item'] for row in remaining['settled_items']] == [ordinary]
