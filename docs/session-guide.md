@@ -86,7 +86,9 @@ and before idle compaction, using cached, uncompacted context.
 
 If publication recovers a failed owed ask, supported per-item evidence updates the
 ledger, every covered filing row, handoff and local report before returning.
-Accepted drops succeed, and unrelated filing failures remain. Pickup then sees the same result,
+Accepted drops succeed, and unrelated filing failures remain. Each covered diagnostic
+is cleared once; publication proof does not override filing policy or user approval.
+Pickup then sees the same result,
 and retry finds the saved ask. Counts and a report destination alone cannot clear
 work. Unsupported or mismatched evidence and publication refusal leave it carried.
 An explicit keep on any copy prevents publication from settling that identity.

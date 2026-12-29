@@ -140,7 +140,10 @@ identity or remove any of its carried copies, regardless of row order. Original 
 Accepted evidence writes settlement receipts, settles the ledger and rewrites every
 covered filing row in the handoff and local report before the checkpoint returns.
 Accepted drops succeed without a record binding. Only the covered rows' resolved
-filing failures are cleared; unrelated failures remain. The next pickup and a retry see the
+filing failures are cleared once per row in their actual emitted format; unrelated
+failures remain. Publication evidence cannot override filing policy: invalid record
+routes, missing owed judgments and unapproved user facts remain carried with their
+failures. The next pickup and a retry see the
 same result; a recovered ask is not written twice. A backend must accept the optional
 root version before sender rollout. An old receiver’s refusal keeps work and the
 local publication error; no alternate publication is attempted. Source delivery

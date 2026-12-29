@@ -190,6 +190,219 @@ print(json.dumps(response))
 
 
 @PROVIDERS
+@pytest.mark.parametrize('evidence', [False, True])
+@pytest.mark.parametrize('unrelated', [False, True])
+@pytest.mark.parametrize('copies', [1, 2])
+@pytest.mark.parametrize('reverse', [False, True])
+def test_publication_reconciles_r1_destination_diagnostic_once_per_covered_row(
+        tmp_path, tool, evidence, unrelated, copies, reverse):
+    adapter = tmp_path / 'report-r1.py'
+    adapter.write_text('''import json, sys
+r = json.load(sys.stdin)
+response = {'status': 'saved', 'receipt': {'destination': 'reports:fixture'}}
+if EVIDENCE and r['report']['unfiled']:
+    i = next((i for i in r['report']['unfiled'] if i['produced_at'] == '2026-11-01T12:00:00Z'), None)
+    if i:
+        identity = {k: i[k] for k in ('session_id', 'produced_at', 'type')}
+        identity['text'] = i['context']
+        response['settlements'] = [{'identity': identity, 'disposition': 'filed',
+                                    'destination': 'example/project#7'}]
+print(json.dumps(response))
+'''.replace('EVIDENCE', repr(evidence)))
+    owned_profile(tmp_path, owed=False, record_read={'command': '/read-work'},
+                  scheduled_report={'command': [sys.executable, str(adapter)]})
+    configure(tmp_path, {'pickup': {'filing': True}})
+    items = [owed_item('Recovered lesson evidence', type='lesson',
+                      anchor={'ticket': TICKET}, location=f'https://example.org/copy/{n}')
+             for n in range(copies)]
+    if unrelated:
+        # Different identity, identical complete emitted diagnostic.
+        items.append(owed_item('Recovered lesson evidence', number=2, type='lesson',
+                               anchor={'ticket': TICKET}))
+    if reverse:
+        items.reverse()
+    rows = [{'index': n, 'rule': 'R1', 'status': 'filed', 'read_status': 'ok'}
+            for n in range(len(items))]
+    path = tmp_path / 'rows.json'
+    path.write_text(json.dumps(rows))
+    extra = ['--durable', '--user-profile', tmp_path / 'config/hippocampus/checklist-profile.md',
+             '--filing', path, '--report', tmp_path / 'report.json']
+    expected = [i for i in items if not evidence or i['produced_at'] != '2026-11-01T12:00:00Z']
+    errors = ['Recovered lesson evidence: missing R1 destination evidence'] * len(expected)
+    for attempt in range(2):
+        result = checkpoint(tmp_path, 'S', items, tool=tool, extra=extra)
+        report = json.loads((tmp_path / 'report.json').read_text())
+        reopened = handoff(tmp_path, 'S')
+        assert report['unfiled'] == reopened['resume']['open_loops'] == expected
+        assert report['items'] == reopened['filing']['items']
+        for row in report['items']:
+            covered = evidence and row['item']['produced_at'] == '2026-11-01T12:00:00Z'
+            assert row['status'] == ('filed' if covered else 'failed')
+            assert ('error' not in row) is covered
+        assert reopened['filing']['failures'] == errors
+        assert [e for e in report['errors'] if not e.startswith('unsuccessful filing rows:')] == errors
+        assert sum(e.startswith('unsuccessful filing rows:') for e in report['errors']) == int(bool(expected))
+        assert result.returncode == int(bool(expected)), result.stderr
+        assert len(report['filed']) == (copies if evidence and attempt == 0 else 0)
+        saved = receipts(tmp_path)
+        assert len(saved) == int(evidence)
+        if evidence:
+            assert saved[0]['disposition'] == 'filed'
+            assert saved[0]['destination'] == TICKET
+        ledger = [json.loads(line) for line in
+                  (tmp_path / 'ledger/session-touched-paths.S.jsonl').read_text().splitlines()]
+        assert any(r['kind'] == 'session_item_settled' for r in ledger) is evidence
+        assert pickup(tmp_path, 'B', 'S', tool)['resume']['open_loops'] == expected
+        assert writes(tmp_path, 'asks') == writes(tmp_path, 'tickets') == []
+
+
+@PROVIDERS
+@pytest.mark.parametrize('reverse', [False, True])
+@pytest.mark.parametrize('covered_write', [False, True])
+def test_publication_removes_only_actual_emitted_error_form(tmp_path, tool, reverse, covered_write):
+    from test_record_writes import store
+    adapter = tmp_path / 'report-error-form.py'
+    adapter.write_text('''import json, sys
+r = json.load(sys.stdin)
+response = {'status': 'saved', 'receipt': {'destination': 'reports:fixture'}}
+i = next((i for i in r['report']['unfiled'] if i['produced_at'] == '2026-11-01T12:00:00Z'), None)
+if i:
+    identity = {k: i[k] for k in ('session_id', 'produced_at', 'type')}
+    identity['text'] = i['context']
+    response['settlements'] = [{'identity': identity, 'disposition': 'dropped', 'destination': 'Finished'}]
+print(json.dumps(response))
+''')
+    owned_profile(tmp_path, owed=False,
+                  scheduled_report={'command': [sys.executable, str(adapter)]})
+    store(tmp_path, 'failed', 'tickets')
+    items = [owed_item('Same label'), owed_item('Same label', number=2)]
+    if reverse:
+        items.reverse()
+    rows = [comment(n) if (i['produced_at'] == '2026-11-01T12:00:00Z') == covered_write
+            else comment(n, status='failed', error='write: store refused')
+            for n, i in enumerate(items)]
+    path = tmp_path / 'rows.json'
+    path.write_text(json.dumps(rows))
+    result = checkpoint(tmp_path, 'S', items, tool=tool, extra=[
+        '--durable', '--user-profile', tmp_path / 'config/hippocampus/checklist-profile.md',
+        '--filing', path, '--report', tmp_path / 'report.json'])
+    report = json.loads((tmp_path / 'report.json').read_text())
+    assert result.returncode == 1
+    assert len(report['unfiled']) == 1
+    assert report['unfiled'][0]['produced_at'] == '2026-11-02T12:00:00Z'
+    remaining_error = f"Same label: tickets {'' if covered_write else 'write '}failed: write: store refused"
+    assert handoff(tmp_path, 'S')['filing']['failures'] == [remaining_error]
+    assert [e for e in report['errors'] if not e.startswith('unsuccessful filing rows:')] == [
+        remaining_error]
+
+
+@PROVIDERS
+def test_publication_does_not_guess_an_error_for_a_delivered_writer_ask(tmp_path, tool):
+    from test_record_writes import store
+    label = 'Same label: tickets failed'
+    owned_profile(tmp_path, owed=False, scheduled_report=report_adapter(tmp_path, 'drop', target=label))
+    store(tmp_path, 'ask', 'tickets')
+    items = [owed_item(label), owed_item('Same label', number=2)]
+    path = tmp_path / 'rows.json'
+    path.write_text(json.dumps([comment(), comment(1, status='failed', error='write: no scope row matches')]))
+    result = checkpoint(tmp_path, 'S', items, tool=tool, extra=[
+        '--durable', '--user-profile', tmp_path / 'config/hippocampus/checklist-profile.md',
+        '--filing', path, '--report', tmp_path / 'report.json'])
+    report = json.loads((tmp_path / 'report.json').read_text())
+    sent = json.loads((tmp_path / 'report-adapter.requests.jsonl').read_text().splitlines()[0])['report']
+    assert sent['items'][0]['ask_status'] == 'filed'
+    assert sent['items'][0]['error'] == 'write: no scope row matches'
+    expected = ['Same label: tickets failed: write: no scope row matches']
+    assert [e for e in sent['errors'] if not e.startswith('unsuccessful filing rows:')] == expected
+    assert result.returncode == 1
+    assert report['unfiled'] == [items[1]]
+    assert handoff(tmp_path, 'S')['filing']['failures'] == expected
+    assert [e for e in report['errors'] if not e.startswith('unsuccessful filing rows:')] == expected
+
+
+@PROVIDERS
+@pytest.mark.parametrize('evidence', [False, True])
+@pytest.mark.parametrize('failure', ['deferred', 'write-failed', 'write-uncertain', 'ask-failed',
+                                   'writer-ask-failed', 'writer-ask-unusable'])
+def test_publication_covers_each_operational_error_producer(tmp_path, tool, evidence, failure):
+    from test_record_writes import store
+    owned_profile(tmp_path, owed=False, ask='failed', record_read={'command': '/read-work'},
+                  scheduled_report=report_adapter(tmp_path, 'drop' if evidence else 'missing'))
+    configure(tmp_path, {'pickup': {'filing': True}})
+    item = owed_item('Covered operational failure', anchor={'ticket': TICKET})
+    row = comment()
+    if failure == 'deferred':
+        row.update(status='failed', error='fixture failure')
+    elif failure == 'ask-failed':
+        item['choices'] = ['retry', 'skip']
+        row.update(rule='R3', status='failed', error='fixture failure')
+    else:
+        store(tmp_path, {'write-failed': 'failed', 'write-uncertain': 'lost',
+                        'writer-ask-failed': 'ask', 'writer-ask-unusable': 'badask'}[failure], 'tickets')
+    result = durable(tmp_path, tool, item, row)
+    report = json.loads((tmp_path / 'report.json').read_text())
+    sent = json.loads((tmp_path / 'report-adapter.requests.jsonl').read_text().splitlines()[0])['report']
+    original_errors = [e for e in sent['errors'] if not e.startswith('unsuccessful filing rows:')]
+    assert original_errors  # Exercise an actual producer, not a manually constructed consumer input.
+    assert result.returncode == int(not evidence), report['errors']
+    assert report['unfiled'] == handoff(tmp_path, 'S')['resume']['open_loops'] == (
+        [] if evidence else sent['unfiled'])
+    assert report['items'] == handoff(tmp_path, 'S')['filing']['items']
+    assert report['items'][0]['status'] == ('dropped' if evidence else sent['items'][0]['status'])
+    assert ('error' not in report['items'][0]) is evidence
+    assert [e for e in report['errors'] if not e.startswith('unsuccessful filing rows:')] == (
+        [] if evidence else original_errors)
+    assert handoff(tmp_path, 'S')['filing']['failures'] == (
+        [] if evidence else [e for e in original_errors if failure != 'writer-ask-failed'])
+    assert len(receipts(tmp_path)) == int(evidence)
+    assert pickup(tmp_path, 'B', 'S', tool)['resume']['open_loops'] == report['unfiled']
+    if evidence:
+        attempts = (writes(tmp_path, 'asks'), writes(tmp_path, 'tickets'))
+        assert durable(tmp_path, tool, item, row).returncode == 0
+        assert (writes(tmp_path, 'asks'), writes(tmp_path, 'tickets')) == attempts
+        assert len(receipts(tmp_path)) == 1
+
+
+@PROVIDERS
+@pytest.mark.parametrize('policy', ['applied-rule', 'change-log-route', 'user-answer', 'owed-field'])
+def test_publication_evidence_does_not_override_filing_policy(tmp_path, tool, policy):
+    adapter = tmp_path / 'report-policy.py'
+    adapter.write_text('''import json, sys
+r = json.load(sys.stdin)
+i = r['report']['unfiled'][0]
+identity = {k: i[k] for k in ('session_id', 'produced_at', 'type')}
+identity['text'] = i['context']
+print(json.dumps({'status': 'saved', 'receipt': {'destination': 'reports:fixture'},
+                  'settlements': [{'identity': identity, 'disposition': 'filed',
+                                   'destination': 'example/project#7'}]}))
+''')
+    owned_profile(tmp_path, owed=policy == 'owed-field', record_read={'command': '/read-work'},
+                  scheduled_report={'command': [sys.executable, str(adapter)]})
+    item = owed_item('Policy refuses this filing', anchor={'ticket': TICKET})
+    row = comment(owed=False)
+    if policy == 'applied-rule':
+        item.update(type='lesson', applied=True)
+    elif policy == 'change-log-route':
+        item['change_log'] = {'scope': {'repository': 'example/project'},
+                              'subject': 'Fixture', 'text': 'Fixture change'}
+    elif policy == 'user-answer':
+        item.update(type='knowledge', user_fact=True, choices=['save', 'skip'], approve='save')
+        row.update(status='filed', answer='skip')
+    else:
+        row.pop('owed')
+    result = durable(tmp_path, tool, item, row)
+    report = json.loads((tmp_path / 'report.json').read_text())
+    assert result.returncode == 1, report
+    assert report['publication_status'] == 'saved'
+    assert report['unfiled'] == handoff(tmp_path, 'S')['resume']['open_loops'] == [item]
+    assert report['items'][0]['status'] == 'failed'
+    assert report['items'][0]['error']
+    assert handoff(tmp_path, 'S')['filing']['failures']
+    assert receipts(tmp_path) == []
+    assert writes(tmp_path, 'asks') == writes(tmp_path, 'tickets') == []
+
+
+@PROVIDERS
 @pytest.mark.parametrize('mode', ['recover', 'missing'])
 @pytest.mark.parametrize('unrelated', [False, True])
 def test_publication_reconciles_covered_read_failure_only(tmp_path, tool, mode, unrelated):

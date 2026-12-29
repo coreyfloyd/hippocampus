@@ -27,7 +27,8 @@ def publication_request(report):
     return request
 
 
-def publication_settlements(module, request, response, report, data, session_id, *, owed_asks=None):
+def publication_settlements(module, request, response, report, data, session_id, *, owed_asks=None,
+                           filing_rows=()):
     """Reconcile supported publication evidence, never using carried commands as authority."""
     rows = response.get('settlements')
     if rows is None:
@@ -38,6 +39,7 @@ def publication_settlements(module, request, response, report, data, session_id,
             or tuple(map(int, version.split('.'))) < (0, 23, 0)):
         return []
     record_read._settlements(rows)
+    judgments = {row['index']: row for row in filing_rows}
     items = {module.carry_identity(item): item for item in report['unfiled']}
     entries = {}
     for entry in report.get('items', []):
@@ -54,6 +56,20 @@ def publication_settlements(module, request, response, report, data, session_id,
         entry = covered[-1]
         disposition, destination = row['disposition'], row['destination']
         if disposition == 'dropped' and item.get('type') not in ('progress', 'open_loop', 'artifact'):
+            continue
+        try:
+            # Publication proof resolves filing failures, never the filing policy's refusals.
+            for candidate in covered:
+                source, rule, binding = candidate['item'], candidate.get('rule'), candidate.get('binding')
+                if source.get('applied') and not checklist.evidence_settlement(rule, source) and rule != 'R3':
+                    raise ValueError('an applied lesson\'s ask files under R3')
+                if binding in checklist.record_write.KINDS:
+                    checklist.record_write.check_request(binding, source, candidate)
+                    if owed_asks and rule in checklist.OWED_RULES and type(candidate.get('owed')) is not bool:
+                        raise ValueError('missing owed judgment')
+                if source.get('user_fact') and binding != 'ask':
+                    checklist.knowledge.user_answer(source, candidate, saving=disposition != 'dropped')
+        except ValueError:
             continue
         ask_receipt = None
         if entry.get('files_ask') or checklist.owed_ask_required(item, enabled=owed_asks):
@@ -92,15 +108,32 @@ def publication_settlements(module, request, response, report, data, session_id,
         for entry in covered:
             if entry.get('error'):
                 label = entry['item']['context']
-                resolved = [f"{label}: {entry.get('binding')}{write} {entry.get('status')}: {entry['error']}"
-                            for write in ('', ' write')]
-                resolved.append(f"{label}: {entry['error']}")
+                error = None
                 if entry.get('status') == 'read failed':
-                    resolved.append(f"{label}: read failed: {entry['error']}")
-                for errors in (report['errors'], data.get('filing', {}).get('failures', [])):
-                    for error in resolved:
-                        if error in errors:
-                            errors.remove(error)
+                    error = f"{label}: read failed: {entry['error']}"
+                elif (checklist.evidence_settlement(entry.get('rule'), entry['item'])
+                        and entry['error'] == 'R1 requires destination naming the evidence'):
+                    error = f"{label}: missing R1 destination evidence"
+                elif entry.get('ask_source'):
+                    if entry.get('ask_status') != 'filed':
+                        error = f"{label}: {entry['error']}"
+                elif (entry.get('binding') in (*checklist.record_write.KINDS, 'ask')
+                      and entry['index'] in judgments):
+                    binding = entry.get('binding')
+                    status = entry.get('status')
+                    write = ' write'
+                    if binding in checklist.record_write.KINDS:
+                        if judgments[entry['index']].get('status') not in ('pending', 'filed'):
+                            write = ''
+                    else:
+                        status = 'failed'
+                    error = f"{label}: {binding}{write} {status}: {entry['error']}"
+                failure_lists = [report['errors']]
+                if not entry.get('ask_source'):
+                    failure_lists.append(data.get('filing', {}).get('failures', []))
+                for errors in failure_lists:
+                    if error in errors:
+                        errors.remove(error)
             entry.pop('error', None)
             entry.pop('missing_binding', None)
             entry.update(status='dropped' if evidence['disposition'] == 'dropped' else 'filed',
@@ -486,7 +519,8 @@ def run(module, supplied, args):
             report['scheduled_receipt'] = receipt
             report['publication_status'] = 'saved'
             if data is not None and publication_settlements(module, request, response, report, data,
-                                                           args.session_id, owed_asks=owed_asks):
+                                                           args.session_id, owed_asks=owed_asks,
+                                                           filing_rows=rows):
                 report['errors'] = [error for error in report['errors']
                                     if error not in [*carry_errors, unsuccessful_error]]
                 report.pop('overdue', None)
