@@ -147,3 +147,43 @@ def test_kept_filing_copy_survives_other_copy_settlement(tmp_path, tool, enabled
     final = handoff(tmp_path, 'B')
     assert final['resume']['open_loops'] == []
     assert not final.get('filing', {}).get('items')
+
+
+@PROVIDERS
+@pytest.mark.parametrize('enabled', [True, False])
+@pytest.mark.parametrize('kind', ['untyped', 'artifact'])
+@pytest.mark.parametrize('disposition', ['done', 'filed', 'dropped'])
+def test_kept_receipt_identity_chain(tmp_path, tool, enabled, kind, disposition):
+    user_profile(tmp_path, owed=enabled, record_read={'command': '/read'})
+    item = ({'context': 'Kept legacy', 'disposition': 'Keep open'} if kind == 'untyped'
+            else owed_item('Kept artifact', session='A', type='artifact',
+                           disposition='keep', location='https://example.org/artifact'))
+    assert checkpoint(tmp_path, 'A', loops=[item], tool=tool).returncode == 0
+    data = handoff(tmp_path, 'A')
+    data['filing'] = {'items': [{'index': 0, 'status': 'pending',
+                               'reason': 'Deliberate continuation', 'item': item}]}
+    (tmp_path / 'A.json').write_text(json.dumps(data))
+    identity = dict(session_id='A', produced_at=data['written_at'] if kind == 'untyped' else item['produced_at'],
+                    type='untyped_loop' if kind == 'untyped' else 'artifact', text=item['context'])
+    receipt = dict(identity=identity, disposition=disposition,
+                   destination=None if disposition == 'dropped' else 'proof:1',
+                   reason='Sibling complete', settled_at='2026-12-29T12:00:00Z', settled_by='X')
+    (tmp_path / 'receipt').write_text(json.dumps(receipt) + '\n')
+    assert run(tmp_path, 'X', 'scripts/lib/handoff.py', 'settle-identity', '--receipts', tmp_path / 'receipt', tool=tool).returncode == 0
+    assert pickup(tmp_path, 'B', 'A', tool)['resume']['open_loops'] == [item]
+    for session, source in [('B', 'A'), ('C', 'B'), ('D', 'C')]:
+        if session != 'B':
+            pickup(tmp_path, session, source, tool)
+        assert checkpoint(tmp_path, session, tool=tool).returncode == 0
+        loops = handoff(tmp_path, session)['resume']['open_loops']
+        assert len(loops) == 1
+        assert loops[0]['session_id'] == identity['session_id']
+        assert loops[0]['produced_at'] == identity['produced_at']
+        assert loops[0]['context'] == item['context']
+    # A later explicit settlement removes the kept row as well as its loop.
+    assert checkpoint(tmp_path, 'D', extra=(), tool=tool,
+                      loops=[], items=[dict(loops[0], recorded=True)]).returncode == 0
+    assert handoff(tmp_path, 'D')['resume']['open_loops'] == []
+    assert not handoff(tmp_path, 'D').get('filing', {}).get('items')
+    assert checkpoint(tmp_path, 'D', tool=tool).returncode == 0
+    assert handoff(tmp_path, 'D')['resume']['open_loops'] == []

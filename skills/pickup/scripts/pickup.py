@@ -229,13 +229,26 @@ def handoff_candidates(state_dir, current_cwd, include_skipped=False):
             group, rank = "elsewhere", 2
         reader = os.environ.get("PICKUP_RECORD_HELPER") or os.path.join(
             os.path.dirname(os.path.realpath(__file__)), "../../../scripts/lib/pickup_record.py")
-        refreshed = subprocess.run([sys.executable, reader, '--refresh-only'],
-                                   input=json.dumps({'source': 'handoff', 'handoff': data,
-                                                     'briefing': []}),
-                                   capture_output=True, text=True, timeout=30)
-        if refreshed.returncode == 0:
-            resume = json.loads(refreshed.stdout)['handoff']['resume']
+        diagnostic = {}
+        try:
+            refreshed = subprocess.run([sys.executable, reader, '--refresh-only'],
+                                       input=json.dumps({'source': 'handoff', 'handoff': data,
+                                                         'briefing': []}),
+                                       capture_output=True, text=True, timeout=30)
+            if refreshed.returncode != 0:
+                raise ValueError("exited %s: %s" % (refreshed.returncode, refreshed.stderr.strip()))
+            prepared = json.loads(refreshed.stdout)
+            if (not isinstance(prepared, dict) or not isinstance(prepared.get('handoff'), dict)
+                    or not isinstance(prepared['handoff'].get('resume'), dict)
+                    or any(not isinstance(prepared['handoff']['resume'].get(field), str)
+                           for field in ('headline', 'next_action'))):
+                raise ValueError("expected handoff resume object from helper")
+            resume = prepared['handoff']['resume']
+        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+            diagnostic = dict(error="record_helper_failed",
+                              message="record-read helper %s: %s" % (reader, error))
         rows.append({
+            **diagnostic,
             "group": group,
             "subject": subject,
             "headline": str(resume.get("headline") or ""),

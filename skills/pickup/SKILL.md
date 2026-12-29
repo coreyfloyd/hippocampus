@@ -342,3 +342,8 @@ Pickup checks the ask binding and owner before preparing owed filing. After a ti
 succeeds and its ask fails, report the successful ticket receipt separately from
 `ask_status` and its `ask write` failure; retry only the missing work with the
 preserved original request.
+
+Deliberate pending no-rule keeps preserve the original carry/receipt identity through
+successor checkpoints, including artifacts and untyped loops, until explicit completion.
+Candidate refresh failures retain the readable original continuation and expose
+`record_helper_failed` with a helper diagnostic on that candidate.

@@ -350,7 +350,7 @@
         "checkpoint writes without committing; checklist runs the spine and writes via checkpoint.",
         "pickup reads the same handoffs in either tool, grouping sibling worktrees before other subjects.",
         "handoff-prompt, wip, improve-harness and slim-harness complete the seven-skill surface.",
-        "Pickup refreshes candidates and continuation from exact remaining identities, preserves explicit keeps, refuses protected drops and accepts evidenced untyped completion. Read-only waiting status prunes answered ask links from successors. Owed filing prerequisites precede comments; failed asks retain successful ticket receipts."
+        "Pickup refreshes candidates and continuation from exact remaining identities; refresh failures preserve readable continuation with a named diagnostic. Explicit keeps preserve original artifact and untyped-loop receipt identities through successor checkpoints until explicit completion. Protected drops are refused; evidenced untyped completion is accepted. Read-only waiting status prunes answered ask links from successors. Owed filing prerequisites precede comments; failed asks retain successful ticket receipts."
       ]
     },
     {

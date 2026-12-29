@@ -997,10 +997,10 @@ def record_pickup(path: str, data: Mapping[str, Any], session_id: str) -> int:
     # The resumed session's unsettled items: its handoff's typed loops and its ledger.
     loops = data["resume"].get("open_loops", [])
     written = {session_item_identity(loop) for loop in loops}
-    store = settled_identities() - {session_item_identity(entry.get('item'))
-                                   for entry in data.get('filing', {}).get('items', [])
-                                   if isinstance(entry, Mapping) and 'rule' not in entry
-                                   and entry.get('status') == 'pending'}
+    store = settled_identities() - {
+        carry_identity(entry.get('item')) or receipt_key(loop_receipt_identity(entry.get('item'), data))
+        for entry in data.get('filing', {}).get('items', [])
+        if isinstance(entry, Mapping) and 'rule' not in entry and entry.get('status') == 'pending'}
     carried = [*loops, *(item for item in retained_session_items(predecessor, store)
                          if session_item_identity(item) not in written)]
     if data.get("spilled_count"):
@@ -2108,13 +2108,43 @@ def checkpoint(supplied: Mapping[str, Any], cwd: str, session_id: str, trigger: 
             else:
                 supplied['resume'] = dict(parent, open_loops=items)
     if 'filing' not in supplied and (previous := resumed_handoff(session_id)):
-        rows = previous.get('data', {}).get('filing', {}).get('items', [])
+        source = previous.get('data', {})
+        try:
+            written = read_json(path)
+            if written.get('subject', {}).get('session_id') == session_id:
+                source = written
+        except (OSError, ValueError, AttributeError):
+            pass  # The selected snapshot remains authoritative until a checkpoint exists.
+        rows = source.get('filing', {}).get('items', [])
         _, completed = _session_item_rows(session_id)
-        kept_rows = [dict(row) for row in rows if isinstance(row, Mapping)
-                     and 'rule' not in row and row.get('status') == 'pending'
-                     and session_item_identity(row.get('item')) not in completed]
+        judgments = {carry_identity(item) or receipt_key(loop_receipt_identity(item, supplied))
+                     for item in supplied_session_items(supplied) if isinstance(item, Mapping)
+                     and (item.get('recorded') is True or terminal_disposition(item))}
+        kept_rows = []
+        for row in rows:
+            if not isinstance(row, Mapping) or 'rule' in row or row.get('status') != 'pending':
+                continue
+            item = row.get('item')
+            key = carry_identity(item) or receipt_key(loop_receipt_identity(item, source))
+            if not key or key in completed or key in judgments:
+                continue
+            # Legacy loops must keep the original handoff's producer and timestamp.
+            if key[2] == UNTYPED_LOOP:
+                item = dict(item, session_id=key[0], produced_at=key[1])
+            kept_rows.append(dict(row, item=item))
         if kept_rows:
             supplied = dict(supplied, filing={'items': kept_rows})
+            resume = dict(supplied.get('resume', {}))
+            loops = list(resume.get('open_loops', []))
+            present = {carry_identity(item) or receipt_key(loop_receipt_identity(item, supplied))
+                       for item in supplied_session_items(supplied)}
+            for row in kept_rows:
+                item = row['item']
+                key = carry_identity(item) or receipt_key(loop_receipt_identity(item))
+                if key not in present:
+                    loops.append(item)
+                    present.add(key)
+            supplied['resume'] = dict(resume, open_loops=loops)
     supplied = with_written_asks(supplied, path, session_id)
     corrected = "".join(line + "\n" for line in corrections)
     items = supplied_session_items(supplied)
@@ -2201,7 +2231,8 @@ def filing_kept(supplied: Mapping[str, Any]) -> set[tuple[str, ...]]:
     entries = filing.get("items") if isinstance(filing, Mapping) else None
     return {identity for entry in entries if isinstance(entry, Mapping)
             and entry.get("status") not in ("filed", "dropped")
-            for identity in [session_item_identity(entry.get("item"))] if identity} \
+            for identity in [carry_identity(entry.get("item"))
+                             or receipt_key(loop_receipt_identity(entry.get("item"), supplied))] if identity} \
         if isinstance(entries, list) else set()
 
 

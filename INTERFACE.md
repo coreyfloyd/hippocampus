@@ -1947,3 +1947,8 @@ filing preparation before any ticket comment. Successful ticket receipts remain
 available if the following ask fails: `ask_status` names the ask outcome and the
 failure line says `ask write`, while retry reuses the original request and existing
 ticket receipt. Publication recovery clears only that emitted diagnostic.
+
+Deliberate pending no-rule keeps preserve the original carry/receipt identity through
+successor checkpoints, including artifacts and untyped loops, until explicit completion.
+Candidate refresh failures retain the readable original continuation and expose
+`record_helper_failed` with a helper diagnostic on that candidate.
