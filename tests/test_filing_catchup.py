@@ -477,7 +477,7 @@ def test_lines_the_carry_step_skips_are_warnings_and_never_block(tmp_path, lines
     settled, open_item = item('settled'), item('open')
     setup(tmp_path, [settled, open_item])
     store_path(tmp_path).write_bytes(b'\n'.join(lines(json.dumps(receipt(settled)).encode())) + b'\n')
-    assert run(tmp_path).returncode == 0, report(tmp_path)
+    assert run(tmp_path).returncode == 0, json.dumps(report(tmp_path), indent=2)
     out = report(tmp_path)
     assert out['errors'] == [] and out['ready_for_durable_filing']
     (warning,) = out['warnings']
@@ -622,7 +622,7 @@ def test_receipt_written_before_a_later_write_prevents_that_write(tmp_path):
     filed, settled_later = item('filed'), item('later')
     setup(tmp_path, [filed, settled_later])
     writer_settles(tmp_path, settled_later)
-    assert run(tmp_path).returncode == 0, report(tmp_path)
+    assert run(tmp_path).returncode == 0, json.dumps(report(tmp_path), indent=2)
     out = report(tmp_path)
     assert out['errors'] == [] and out['unfiled_before_cutoff'] == 0
     assert [row['identity']['text'] for row in out['already_settled']] == ['later']
@@ -640,7 +640,7 @@ def test_unjudged_row_settled_during_run_is_relabelled(tmp_path):
     decisions = json.loads((tmp_path / 'decisions.json').read_text())
     (tmp_path / 'decisions.json').write_text(json.dumps(decisions[:1]))
     writer_settles(tmp_path, settled_later)
-    assert run(tmp_path).returncode == 0, report(tmp_path)
+    assert run(tmp_path).returncode == 0, json.dumps(report(tmp_path), indent=2)
     later = next(row for row in report(tmp_path)['items'] if row['identity']['text'] == 'later')
     assert later['status'] == 'already_settled' and 'error' not in later
 
@@ -1224,19 +1224,27 @@ def test_an_empty_loop_is_named_by_its_handoff_and_position_and_a_drop_settles_i
 
 @pytest.mark.parametrize('loop', [{'context': 'Legacy note', 'disposition': 'keep'}, EMPTY], ids=['untyped', 'empty'])
 @pytest.mark.parametrize('disposition', ['filed', 'done', 'captured'])
-def test_only_a_dropped_receipt_settles_an_untyped_or_empty_loop(tmp_path, loop, disposition):
+@pytest.mark.parametrize('destination', [None, 'record:proof'])
+def test_loop_receipts_require_supported_evidence_dispositions(tmp_path, loop, disposition, destination):
     setup(tmp_path, [loop])
     [identity] = receipt_identities(tmp_path).values()
-    code, summary = settle_identity(tmp_path, drop_receipt(identity, disposition))
+    evidence = dict(drop_receipt(identity, disposition), destination=destination)
+    code, summary = settle_identity(tmp_path, evidence)
+    allowed = loop != EMPTY and disposition in ('filed', 'done') and destination is not None
+    if allowed:
+        assert code == 0 and summary['written'] == 1
+        assert run(tmp_path).returncode == 0, json.dumps(report(tmp_path), indent=2)
+        assert report(tmp_path)['items'] == []
+        return
     assert code == 1 and summary['written'] == 0
-    assert summary['invalid'] == [{'line': 1, 'error': 'an untyped or empty open loop is never filed; '
-                                                         'only disposition dropped settles it'}]
+    assert summary['invalid']
     assert settled_store(tmp_path) == []
-    # A row written to the store by hand settles nothing either.
-    store_path(tmp_path).write_text(json.dumps(drop_receipt(identity, disposition)) + '\n')
+    # Unsupported rows written by hand cannot settle the loop either.
+    store_path(tmp_path).write_text(json.dumps(evidence) + '\n')
     assert run(tmp_path, 'inspect').returncode == 1
     out = report(tmp_path)
     assert [row['receipt_identity'] for row in out['items']] == [identity] and out['already_settled'] == []
+
 
 
 def test_each_drop_keeps_its_reason_in_the_receipt_and_the_report(tmp_path):
@@ -1396,7 +1404,7 @@ def test_a_loop_settled_during_a_run_is_already_settled_not_a_refused_judgment(t
           {'identity': identity, 'rule': 'R6', 'reason': REASON})
     # The typed item's write settles the empty loop before the run reaches it.
     writer_settles(tmp_path, None, drop_receipt(identity))
-    assert run(tmp_path).returncode == 0, report(tmp_path)
+    assert run(tmp_path).returncode == 0, json.dumps(report(tmp_path), indent=2)
     out = report(tmp_path)
     assert out['errors'] == [] and out['ready_for_durable_filing']
     [row] = [row for row in out['items'] if row['identity'] == identity]
@@ -1471,7 +1479,7 @@ def test_catch_up_lists_then_closes_hidden_terminal_copies(tmp_path, tool):
     assert [row['identity']['text'] for row in out['ignored_decisions']] == texts
     assert [row['type'] for row in out['already_settled']] == ['empty_loop']
     assert receipts.read_text() == before
-    assert run(tmp_path).returncode == 0, report(tmp_path)
+    assert run(tmp_path).returncode == 0, json.dumps(report(tmp_path), indent=2)
     out = report(tmp_path)
     assert out['ready_for_durable_filing'] and out['unfiled_before_cutoff'] == 0
     assert [row['outcome'] for row in out['terminal_closed']] == ['closed', 'closed']
@@ -1591,7 +1599,7 @@ def test_catch_up_leaves_an_offered_identity_to_its_judgment(tmp_path, tool, jud
     other = {'subject': {'session_id': 'C', 'working_directory': '/fixture'}, 'written_at': WRITTEN,
              'resume': {'open_loops': [carry.lesson(context='terminal A', disposition='applied')]}}
     (tmp_path / 'sources/other.json').write_text(json.dumps(other))
-    assert run(tmp_path).returncode == 0, report(tmp_path)
+    assert run(tmp_path).returncode == 0, json.dumps(report(tmp_path), indent=2)
     out = report(tmp_path)
     assert out['unfiled_before_cutoff'] == 0
     offered = next(row for row in out['items'] if row['identity']['text'] == 'terminal A')

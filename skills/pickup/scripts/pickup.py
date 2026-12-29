@@ -227,6 +227,14 @@ def handoff_candidates(state_dir, current_cwd, include_skipped=False):
             group, rank = "sibling_worktrees", 1
         else:
             group, rank = "elsewhere", 2
+        reader = os.environ.get("PICKUP_RECORD_HELPER") or os.path.join(
+            os.path.dirname(os.path.realpath(__file__)), "../../../scripts/lib/pickup_record.py")
+        refreshed = subprocess.run([sys.executable, reader, '--refresh-only'],
+                                   input=json.dumps({'source': 'handoff', 'handoff': data,
+                                                     'briefing': []}),
+                                   capture_output=True, text=True, timeout=30)
+        if refreshed.returncode == 0:
+            resume = json.loads(refreshed.stdout)['handoff']['resume']
         rows.append({
             "group": group,
             "subject": subject,

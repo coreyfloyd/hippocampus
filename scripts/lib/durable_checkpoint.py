@@ -130,7 +130,7 @@ def publication_settlements(module, request, response, report, data, session_id,
                             write = ''
                     else:
                         status = 'failed'
-                    error = f"{label}: {binding}{write} {status}: {entry['error']}"
+                    error = f"{label}: {'ask' if entry.get('ask_status') else binding}{write} {status}: {entry['error']}"
                 failure_lists = [report['errors']]
                 if not entry.get('ask_source'):
                     failure_lists.append(data.get('filing', {}).get('failures', []))

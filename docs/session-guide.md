@@ -908,3 +908,12 @@ pickup and retry. Null and absent fields remain distinct, recommendation metadat
 stays separate, and retry invokes the original writer with the original request.
 A lookup finds a saved ask after a lost reply, avoiding a second write. Older
 attempted asks without proof stay unresolved instead of being rebuilt from prose.
+
+
+Pickup continuation uses exact remaining item identities to rebuild the wrap’s
+unfiled line and candidate text. Explicitly kept copies remain visible; protected
+record types cannot be dropped by a commitments read. Evidenced untyped loops can
+settle as filed or done. Ask links use read-only waiting status: answered/resolved
+links leave successor handoffs, while uncertain reads preserve them. Missing ask
+filing prerequisites stop pickup before ticket comments. A later ask failure names
+its own outcome and retains the successful ticket receipt for safe retry.

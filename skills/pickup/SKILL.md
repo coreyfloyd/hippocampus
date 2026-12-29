@@ -323,3 +323,22 @@ With owed asks enabled, equivalent short ticket references, ticket URLs and comm
 URLs cannot replace a missing owed ask. With the setting off, valid ticket-only
 settlements work. A durable checkpoint may already have recovered the ask during
 publication; use its reconciled receipts and carry rather than filing it again.
+
+
+### Accurate continuation
+
+Keep explicit pending no-rule filing copies visible even when another copy has a
+settlement receipt. Commitments reads may drop progress and open loops (and
+artifacts), but never decisions, lessons, knowledge or commitments. Exact evidence
+may settle an untyped loop as filed or done as well as dropped.
+
+Render refreshed candidate and `Unfiled items:` text whole: repeated or nested
+contexts are independent items. Do not edit one context by removing another’s text.
+
+Run each prepared read-only `waiting_status` request for ask links. Pass the exact
+response through `pickup_record.py --waiting-status FILE`; answered/resolved links
+are removed from successor carry, while unavailable or unverified links remain.
+Pickup checks the ask binding and owner before preparing owed filing. After a ticket
+succeeds and its ask fails, report the successful ticket receipt separately from
+`ask_status` and its `ask write` failure; retry only the missing work with the
+preserved original request.

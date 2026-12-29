@@ -10,12 +10,12 @@ import os
 from pathlib import Path
 import sys
 
-from checklist import (UNFILED, ask_binding, compose, has_ask_owner, load_profile, owed_ask_required, owed_ticket_destination,
+from checklist import (UNFILED, ask_binding, compose, explicit_retention, has_ask_owner, load_profile, owed_ask_identity, owed_ask_required, owed_ticket_destination,
                        record_read_binding)
 import record_write
 from record_read import verdict
 from handoff import (_session_item_rows, ambient_session_id, carried_items, carry_identity, carry_limit,
-                     loop_receipt_identity, pickup_filing, receipt_key, record_pickup, retained_session_items,
+                     loop_receipt_identity, pickup_filing, append_ledger, ask_links, receipt_key, record_pickup, retained_session_items,
                      session_item_identity, settle_session_items, settled_identities, settlement_receipt,
                      spill_line, write_settlement_receipts)
 
@@ -48,14 +48,13 @@ def without_settled_texts(next_action, loops, handoff, settled):
     # The line names spilled items too, which only the producing session's ledger still holds.
     ledger, _ = _session_item_rows(handoff['subject'].get('session_id') or '')
     copies = [*loops, *(item for items in ledger.values() for item in items)]
-    texts = {True: set(), False: set()}
+    remaining = {}
     for item in copies:
-        if isinstance(item, dict) and isinstance(item.get('context'), str):
-            texts[bool(settled(item))].add(item['context'])
-    body = '; ' + next_action[len(UNFILED):] + '; '
-    for text in sorted(texts[True] - texts[False], key=len, reverse=True):
-        body = body.replace('; ' + text + '; ', '; ')
-    return UNFILED + body[2:-2] if body[2:-2] else 'Session finished.'
+        if isinstance(item, dict) and isinstance(item.get('context'), str) and not settled(item):
+            key = settled_key(item, handoff) or json.dumps(item, sort_keys=True)
+            remaining.setdefault(key, item['context'])
+    return UNFILED + '; '.join(remaining.values()) if remaining else 'Session finished.'
+
 
 
 def drop_settled(report):
@@ -64,8 +63,11 @@ def drop_settled(report):
         return
     handoff, store = report['handoff'], settled_identities()
 
+    kept = {settled_key(entry.get('item'), handoff) for entry in handoff.get('filing', {}).get('items', [])
+            if isinstance(entry, dict) and explicit_retention(entry)}
+
     def settled(item):
-        return settled_key(item, handoff) in store
+        return settled_key(item, handoff) not in kept and settled_key(item, handoff) in store
 
     gone, renamed = set(), {}
     written = handoff['resume'].get('open_loops')
@@ -125,8 +127,12 @@ def settle_from_record(report, rows):
             if item is None:
                 outcomes.append(('already settled; nothing changed: ' if key in store
                                  else 'matched no item of the handoff; nothing changed: ') + named)
-            elif key[2] == 'untyped_loop' and disposition != 'dropped':
-                outcomes.append('an untyped loop settles only as dropped; nothing changed: ' + named)
+            elif any(
+                    explicit_retention(entry) and settled_key(entry.get('item'), handoff) == key
+                    for entry in handoff.get('filing', {}).get('items', [])):
+                outcomes.append('explicitly retained; nothing changed: ' + named)
+            elif disposition == 'dropped' and key[2] not in ('progress', 'open_loop', 'artifact', 'untyped_loop', 'empty_loop'):
+                outcomes.append('protected item cannot be dropped; nothing changed: ' + named)
             elif disposition == 'filed' and owed_ask_required(item) and owed_ticket_destination(item, destination):
                 outcomes.append('owed work still has no ask, which a ticket alone does not replace; '
                                 'nothing changed: ' + named)
@@ -176,8 +182,25 @@ def filing_prerequisite(items):
         return 'no valid checklist user profile: ' + ' '.join(str(error).split())
     if not any(writes.values()):
         return 'no record writes in the checklist user profile'
+    fresh = []
+    for item in items:
+        if item.get('original_request'):
+            try:
+                key = record_write.identity(item)
+                if item['original_request'].get('request', {}).get('identity') == owed_ask_identity(key):
+                    key = owed_ask_identity(key)
+                record_write.prepare_ask_request({}, item, {}, key=key)
+            except (OSError, ValueError, AttributeError) as error:
+                return 'original request proof unavailable: ' + str(error)
+        else:
+            fresh.append(item)
+    if profile.get('owed_asks') and any(item.get('type') in ('progress', 'open_loop', 'commitment') for item in fresh):
+        if not ask:
+            return 'missing ask binding for inherited owed work'
+        if not has_ask_owner(ask) and not all(item.get('owner_agent') for item in fresh):
+            return 'no ask owner for inherited owed work'
     # Clear user decisions can file without an ask; other choices may still need one.
-    if any(item.get('type') != 'decision' and item.get('choices') for item in items) and not has_ask_owner(ask):
+    if any(item.get('type') != 'decision' and item.get('choices') for item in fresh) and not has_ask_owner(ask):
         return 'no ask owner (ask.owner_agent or ask.routed_owner) for the inherited items that need an ask'
     return None
 
@@ -266,6 +289,11 @@ def prepare(report, no_commitments=False):
             'kind': 'commitments', 'session_id': handoff['subject'].get('session_id'),
             'repository': handoff['git'].get('repository_root') or handoff['subject']['working_directory'],
             'handoff': handoff}
+    links = ask_links(handoff['resume'], handoff['subject'].get('session_id', ''))
+    references = list(dict.fromkeys(link['ask'] for link in links
+                                   if isinstance(link, dict) and isinstance(link.get('ask'), str)))
+    if references:
+        requests['waiting_status'] = {'kind': 'waiting_status', 'references': references}
     report['record_read'] = dict(command=binding['command'], requests=requests,
                                  commitments_skipped=no_commitments)
     for kind in requests:
@@ -294,7 +322,7 @@ def complete(report, responses):
             if status:
                 raise ValueError(message)
             response = json.loads(text)
-            if kind == 'ticket_status' and set(request['references']) != {
+            if kind in ('ticket_status', 'waiting_status') and set(request['references']) != {
                     row['reference'] for row in response['rows']}:
                 raise ValueError('response does not cover exactly the requested references')
         except (OSError, UnicodeError, ValueError) as error:
@@ -302,6 +330,18 @@ def complete(report, responses):
                  'validated: record-read response check')
             continue
         read['results'][kind] = response
+        if kind == 'waiting_status':
+            answered = {row['reference'] for row in response['rows'] if row['state'] in ('answered', 'resolved')}
+            session = ambient_session_id()
+            if session:
+                for reference in answered:
+                    append_ledger(session, {'kind': 'ask_link_settled', 'ask': reference})
+                for resume in (report['handoff']['resume'], report.get('resume', {})):
+                    resume['ask_links'] = [link for link in resume.get('ask_links', [])
+                                           if not (isinstance(link, dict) and link.get('ask') in answered)]
+                report['briefing'] = [row for row in report['briefing']
+                                      if not (row['line'].startswith('Ask from handoff: ')
+                                              and any(json.dumps(ref) in row['line'] for ref in answered))]
         if kind == 'commitments':
             settle_from_record(report, response.get('settlements'))
             drop_settled(report)
@@ -320,14 +360,20 @@ def complete(report, responses):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--refresh-only', action='store_true')
     parser.add_argument('--no-commitments', action='store_true')
     parser.add_argument('--ticket-status', type=Path, help='raw skill response file')
+    parser.add_argument('--waiting-status', type=Path, help='raw waiting status response file')
     parser.add_argument('--commitments', type=Path, help='raw skill response file')
     parser.add_argument('--complete', action='store_true', help='finish even if neither skill returned output')
     args = parser.parse_args()
     report = json.load(sys.stdin)
+    if args.refresh_only:
+        drop_settled(report)
+        print(json.dumps(report, ensure_ascii=False))
+        return 0
     session_id = None
-    if not (args.complete or args.ticket_status is not None or args.commitments is not None):
+    if not (args.complete or args.ticket_status is not None or args.commitments is not None or args.waiting_status is not None):
         if report.get('source') == 'handoff' and 'error' not in report:
             try:
                 session_id = ambient_session_id()
@@ -343,8 +389,8 @@ def main():
     report = prepare(report, args.no_commitments)
     if session_id:
         settle_inherited(report, session_id)
-    if args.complete or args.ticket_status is not None or args.commitments is not None:
-        complete(report, {'ticket_status': args.ticket_status, 'commitments': args.commitments})
+    if args.complete or args.ticket_status is not None or args.commitments is not None or args.waiting_status is not None:
+        complete(report, {'ticket_status': args.ticket_status, 'commitments': args.commitments, 'waiting_status': args.waiting_status})
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
 

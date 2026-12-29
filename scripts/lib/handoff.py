@@ -997,7 +997,10 @@ def record_pickup(path: str, data: Mapping[str, Any], session_id: str) -> int:
     # The resumed session's unsettled items: its handoff's typed loops and its ledger.
     loops = data["resume"].get("open_loops", [])
     written = {session_item_identity(loop) for loop in loops}
-    store = settled_identities()
+    store = settled_identities() - {session_item_identity(entry.get('item'))
+                                   for entry in data.get('filing', {}).get('items', [])
+                                   if isinstance(entry, Mapping) and 'rule' not in entry
+                                   and entry.get('status') == 'pending'}
     carried = [*loops, *(item for item in retained_session_items(predecessor, store)
                          if session_item_identity(item) not in written)]
     if data.get("spilled_count"):
@@ -1284,7 +1287,7 @@ def receipt_key(identity: Any) -> tuple[str, ...] | None:
 
 # Reserved receipt types for the two kinds of carried open loop that are not session items:
 # an untyped loop (context, but no session-item type) and an empty loop (no context).
-# Neither is ever filed: only a ``dropped`` receipt settles one.
+# Untyped loops accept evidenced completion; empty slots require an explicit drop.
 UNTYPED_LOOP = "untyped_loop"
 EMPTY_LOOP = "empty_loop"
 LOOP_RECEIPT_TYPES = (UNTYPED_LOOP, EMPTY_LOOP)
@@ -1342,11 +1345,17 @@ def carry_identity(item: Any) -> tuple[str, ...] | None:
 def settlement_key(row: Any) -> tuple[str, ...] | None:
     """The identity a store row settles: any object whose identity is a valid receipt key.
 
-    An untyped or empty loop's identity is settled only by a ``dropped`` row.
+    An empty loop's identity is settled only by a ``dropped`` row.
     """
     key = receipt_key(row.get("identity")) if isinstance(row, Mapping) else None
-    if key and key[2] in LOOP_RECEIPT_TYPES and row.get("disposition") != "dropped":
+    if key and key[2] == EMPTY_LOOP and row.get("disposition") != "dropped":
         return None
+    if key and key[2] == UNTYPED_LOOP:
+        if row.get('disposition') not in ('filed', 'done', 'dropped'):
+            return None
+        if row.get('disposition') != 'dropped' and not (
+                isinstance(row.get('destination'), str) and row['destination'].strip()):
+            return None
     return key
 
 
@@ -1486,8 +1495,13 @@ def invalid_receipt(row: Any) -> str | None:
         return "identity.produced_at must be an ISO time with timezone"
     if row["disposition"] not in TERMINAL_DISPOSITIONS:
         return "disposition must be one of " + ", ".join(TERMINAL_DISPOSITIONS)
-    if row["identity"]["type"] in LOOP_RECEIPT_TYPES and row["disposition"] != "dropped":
-        return "an untyped or empty open loop is never filed; only disposition dropped settles it"
+    if row["identity"]["type"] == EMPTY_LOOP and row["disposition"] != "dropped":
+        return "an empty open loop requires disposition dropped"
+    if row['identity']['type'] == UNTYPED_LOOP and row['disposition'] not in ('filed', 'done', 'dropped'):
+        return 'an untyped loop requires filed, done or dropped evidence'
+    if (row['identity']['type'] == UNTYPED_LOOP and row['disposition'] in ('filed', 'done')
+            and not (isinstance(row['destination'], str) and row['destination'].strip())):
+        return 'an untyped loop requires destination evidence for filed or done'
     if not isinstance(row["reason"], str) or not row["reason"].strip() or "\n" in row["reason"]:
         return "reason must be one non-empty line"
     if row["destination"] is not None and (not isinstance(row["destination"], str)
@@ -1786,12 +1800,14 @@ def project_references(resume: Mapping[str, Any]) -> list[str]:
 
 def ask_links(resume: Mapping[str, Any], session_id: str) -> list[Any]:
     """Links to the asks filed for owed work: the supplied ones and this session ledger's, each once."""
+    answered = {row.get('ask') for row in (_ledger_records(ledger_path(session_id)) if session_id else [])
+                if row.get('kind') == 'ask_link_settled'}
     supplied = resume.get("ask_links")
     links: list[Any] = []
     for link in [*(supplied if isinstance(supplied, list) else []),
                  *(row["link"] for row in (_ledger_records(ledger_path(session_id)) if session_id else [])
                    if row.get("kind") == "ask_link")]:
-        if link not in links:
+        if link not in links and not (isinstance(link, Mapping) and link.get('ask') in answered):
             links.append(link)
     return links
 
@@ -1932,7 +1948,8 @@ def overlay_checkpoint(supplied: Mapping[str, Any], cwd: str, session_id: str, t
             # Like other malformed input, preserve it for post-write lint.
             pass
         resume["resumed_chain"] = resumed_chain(session_id)
-        if links := ask_links(resume, session_id):
+        links = ask_links(resume, session_id)
+        if links or "ask_links" in resume:
             resume["ask_links"] = links
         try:
             projects = project_references(resume)
@@ -2090,6 +2107,14 @@ def checkpoint(supplied: Mapping[str, Any], cwd: str, session_id: str, trigger: 
                 supplied[field] = items
             else:
                 supplied['resume'] = dict(parent, open_loops=items)
+    if 'filing' not in supplied and (previous := resumed_handoff(session_id)):
+        rows = previous.get('data', {}).get('filing', {}).get('items', [])
+        _, completed = _session_item_rows(session_id)
+        kept_rows = [dict(row) for row in rows if isinstance(row, Mapping)
+                     and 'rule' not in row and row.get('status') == 'pending'
+                     and session_item_identity(row.get('item')) not in completed]
+        if kept_rows:
+            supplied = dict(supplied, filing={'items': kept_rows})
     supplied = with_written_asks(supplied, path, session_id)
     corrected = "".join(line + "\n" for line in corrections)
     items = supplied_session_items(supplied)
