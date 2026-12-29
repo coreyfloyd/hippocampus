@@ -1,6 +1,6 @@
 # Owed-work recovery
 
-Spec — 2026-12-29; spec review: PASS (one independent round); approval: pending.
+Spec — 2026-12-29; spec review: PASS (one independent round); approval: recorded 2026-12-29.
 
 Tracking: [hippocampus#699](https://github.com/coreyfloyd/hippocampus/issues/699), within [Keep session records accurate and recoverable](https://github.com/coreyfloyd/hippocampus/issues/734). This spec repairs owed-work filing and recovery; the parent’s other session-record work remains outside this spec.
 
@@ -161,3 +161,5 @@ Needs several independently verifiable tickets: original-request retry; settleme
 Decision provenance: the approval coordinator confirmed the four-slice direction and protected types at 8:36 AM MST on 2026-12-29; settled checkpoint contract at 8:46 AM MST; the complete exact approval evidence is retained in the session’s private decision record. This direction authorizes drafting and review, not implementation. Final spec approval remains pending.
 
 Independent review: [full report](../reports/2026-12-29-699-spec-review.md), PASS with no material defects or open product questions. External report-adapter integration is separately tracked by its owner and required before final end-to-end recovery acceptance; no private tracker reference is published here.
+
+Approval: the approval coordinator approved spec commit `b9c92b7` on 2026-12-29 under the maintainer’s P1 direction and explicitly authorized native implementation. Activation and release stay separate. Exact provenance is retained in the private approval record; this line records the decision without exposing its private tracker.
