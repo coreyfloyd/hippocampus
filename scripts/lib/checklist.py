@@ -1229,7 +1229,7 @@ def saved_state(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
         else:
             if dirty:
                 reasons.append("uncommitted changes")
-            if not _head_pushed(Path(checkout), branch):
+            if not _head_pushed(Path(checkout), branch, applied):
                 reasons.append("changes were not pushed")
         if reasons:
             repository_problems[checkout] = reasons
@@ -1256,7 +1256,7 @@ def saved_state(plan: Sequence[Mapping[str, Any]], data: Mapping[str, Any],
     return " | ".join(parts) or ("All saved and pushed: " + (", ".join(scope) or "no checkouts listed")), not_saved, warnings
 
 
-def _head_pushed(checkout: Path, branch: str) -> bool:
+def _head_pushed(checkout: Path, branch: str, applied: Sequence[Mapping[str, Any]]) -> bool:
     """Check only the configured push destination, never another remote's copy."""
     if branch == "detached HEAD":
         return False
@@ -1288,7 +1288,12 @@ def _head_pushed(checkout: Path, branch: str) -> bool:
             return False
         if mode == "simple" and (not upstream_remote or remote == upstream_remote):
             upstream = lessons._text(lessons._git(checkout, "config", f"branch.{branch}.merge"))
-            if upstream != f"refs/heads/{branch}":
+            # Lesson delivery explicitly pushes to the same branch without setting an upstream.
+            lesson_push = not upstream and any(
+                row.get("checkout") == str(checkout) and row.get("branch") == branch
+                and row.get("delivery") == "pushed" for row in applied
+            )
+            if upstream != f"refs/heads/{branch}" and not lesson_push:
                 return False
         destination = f"refs/heads/{branch}"
     if not destination.startswith("refs/heads/"):

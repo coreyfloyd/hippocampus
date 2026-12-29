@@ -716,10 +716,16 @@ def test_branch_other_than_default_is_named_in_the_report(tmp_path, tool):
     wrap = Wrap(tmp_path, tool)
     wrap.plan()
     data = wrap.deliver(wrap.apply([lesson()], [row(0, checkout / 'rules.md')]))
-    report, check, _ = wrap.finish(wrap.file(data))
+    filed = wrap.file(data)
+    report, check, _ = wrap.finish(filed)
     assert check.returncode == 0, check.stderr
     [applied] = report['lessons']['applied']
     assert (applied['branch'], applied['note']) == ('topic', 'Reaches main when topic does.')
+    assert report['saved_line'].startswith('All saved and pushed:')
+
+    git(checkout, 'update-ref', '-d', 'refs/remotes/origin/topic')
+    report, check, _ = wrap.finish(filed)
+    assert check.returncode != 0 and 'changes were not pushed' in report['saved_line']
 
 
 def test_persist_unbound_keeps_the_existing_not_pushed_rule(tmp_path, tool):
