@@ -303,12 +303,13 @@ def incoming_text(row: Any, codex: bool) -> str | None:
     return text.strip() if isinstance(text, str) and text.strip() else None
 
 
-def incoming_events(session_id: str) -> list[dict[str, str]] | None:
+def incoming_events(session_id: str, *, activity_only: bool = False) -> list[dict[str, str]] | None:
     """Read substantive incoming text, never count tools/usage as incoming work."""
     transcript, codex = transcript_for_session(session_id)
     if not transcript:
         return None
     messages = []
+    in_pass = False
     try:
         with open(transcript, encoding="utf-8") as stream:
             for line in stream:
@@ -317,6 +318,12 @@ def incoming_events(session_id: str) -> list[dict[str, str]] | None:
                 except ValueError:
                     continue
                 text = incoming_text(row, codex)
+                if activity_only and text and not text.startswith(INJECTED_PREFIXES):
+                    if skill_continuation(row, codex, text, in_pass):
+                        continue
+                    in_pass = bool(PASS_PROMPT.match(text)) or maintenance_message(text)
+                    if in_pass:
+                        continue
                 if text:
                     messages.append({"text": text.strip(), "identity": str(row.get("uuid") or row.get("timestamp") or "")})
     except (OSError, ValueError, TypeError, AttributeError):
@@ -341,8 +348,20 @@ INJECTED_PREFIXES = ("<environment_context>", "# AGENTS.md instructions", "<perm
 PASS_PROMPT = re.compile(r"(?:<pasted_content\b[^>]*>\s*)?(?:<hc\b[^>]*>\s*)?Scheduled durable checkpoint")
 
 
+def skill_continuation(row: Mapping[str, Any], codex: bool, text: str, in_pass: bool) -> bool:
+    """Recognize skill loads only while continuing a scheduled pass or timer turn."""
+    # Claude marks skill loads; Codex supplies loader wording instead.
+    return in_pass and (
+        (not codex and row.get("isMeta") is True and bool(row.get("sourceToolUseID")))
+        or (codex and text.startswith((
+            "Base directory for this skill:",
+            "Skill /hippocampus:checkpoint is already loaded above; instructions unchanged.",
+            "Skill /hippocampus:checkpoint was loaded earlier (see the invoked-skills reminder above); "
+            "this is a NEW invocation — follow those instructions now, including any setup steps."))))
+
+
 def activity_key(session_id: str) -> str | None:
-    events = incoming_events(session_id)
+    events = incoming_events(session_id, activity_only=True)
     if events is None:
         return None
     events = [event for event in events if not maintenance_message(event["text"])
@@ -400,16 +419,8 @@ def last_activity(session_id: str, harness: str | None = None) -> datetime | Non
                 except ValueError:
                     when = None
                 text = incoming_text(row, codex)
-                # Claude marks skill loads; retain the existing Codex wording handling.
-                skill_continuation = in_pass and text and (
-                    (not codex and row.get("isMeta") is True and bool(row.get("sourceToolUseID")))
-                    or (codex and text.startswith((
-                        "Base directory for this skill:",
-                        "Skill /hippocampus:checkpoint is already loaded above; instructions unchanged.",
-                        # Written after a compaction.
-                        "Skill /hippocampus:checkpoint was loaded earlier (see the invoked-skills reminder above); "
-                        "this is a NEW invocation — follow those instructions now, including any setup steps."))))
-                if text and not text.startswith(INJECTED_PREFIXES) and not skill_continuation:
+                if (text and not text.startswith(INJECTED_PREFIXES)
+                        and not skill_continuation(row, codex, text, in_pass)):
                     # Rows written just before a prompt (turn start, injected
                     # context, a queued prompt) belong to that prompt's turn.
                     in_pass = bool(PASS_PROMPT.match(text)) or maintenance_message(text)
