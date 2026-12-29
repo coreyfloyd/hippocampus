@@ -492,12 +492,12 @@ def test_restore_precompact_and_context_half_window(sandbox):
     row=json.loads((FIX/'usage.jsonl').read_text());info=row['payload']['info']
     info['last_token_usage']['input_tokens']=info['model_context_window']//2
     transcript.write_text(transcript.read_text()+json.dumps(row)+'\n')
+    p['controller_owned'] = False
     context = json.loads(cli(ADAPTER,'context-guard',data=p).stdout)
     assert context['hookSpecificOutput']['hookEventName'] == 'UserPromptSubmit'
     warned = context['hookSpecificOutput']['additionalContext']
     assert '50%' in warned
-    assert 'session_items' in warned and 'new lesson, decision and knowledge' in warned
-    assert 'target file and section, the proposed text, and the evidence' in warned
+    assert cli(ADAPTER,'context-guard',data=p).stdout == ''
     info['last_token_usage']['input_tokens']-=1
     transcript.write_text((FIX/'interactive.jsonl').read_text()+json.dumps(row)+'\n')
     assert cli(ADAPTER,'context-guard',data=p).stdout==''

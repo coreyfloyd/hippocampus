@@ -790,6 +790,33 @@ cancellation and queueing without killing PIDs. State lives in `timed-checkpoint
 beside handoffs, overridden by `HANDOFF_TIMER_DIR`, so supported cancellation can
 also find old pending records.
 
+The context guard persists one warning per exact session ID at or above 50%,
+rearming below 50%. Its locked atomic record lives beside timer records as
+`<encoded-session>.context-guard.json`. Invalid or unavailable state fails closed
+through hook stderr without repeating checkpoint instructions.
+
+Launchers for either provider supply explicit `controller_owned` boolean in the
+hook payload or `HIPPOCAMPUS_CONTROLLER_OWNED=true|false` in the session environment.
+Payload identity takes precedence. Missing or invalid ownership gives a field
+diagnostic and no restart guidance. `true` leaves checkpoint and restart decisions
+to the controller; `false` retains provider-specific restart guidance under the
+checkpoint skill's five-minute bound. Both adapters use the shared guard and
+inherit the launcher environment. Repository names never establish ownership.
+
+For self-started checkpoints only, `handoff.py checkpoint-pass --begin --session-id ID`
+starts the nonrenewable monotonic five-minute budget before preparation. Without
+`--begin`, it reads an array of `{label, argv}` operations from stdin, runs each
+in a cancellable process group within the remaining budget, and prints and saves
+completed/incomplete steps and the stop reason. Failure stops without retries;
+exit 124 means expiry or an untrusted deadline after boot identity changes or
+becomes unavailable. Persisted monotonic deadlines are bound to the operating
+system boot identity; a reboot stops the pass instead of renewing its budget.
+Operation validation and launch failures save their exception as the stop reason.
+Saved writes are retained. The receipt is
+`<encoded-session>.checkpoint-pass.json` beside guard state. Operations must not
+detach; uncancellable provider calls need their own timeout within the budget.
+Scheduled and pre-compaction checkpoint policy is unchanged.
+
 The pre-compaction hook writes one itself from
 ledger history, touched tickets and projects, and git state; it preserves any
 agent-written continuation and appends a factual history entry. It keeps the
@@ -1824,3 +1851,22 @@ Handoffs, asks and sweep records are primary; reconstruct conversation history
 only as a fallback to locate a missing source, then verify it through the reader.
 
 Sweep skips exact typed and untyped identities with settlement receipts, counting them in the handoff report, including spilled items. A written typed copy kept open after an earlier receipt is named and prevents archival. With auto-apply enabled, a settled lesson or knowledge ledger entry is not offered and its delivery is completed through its native apply step.
+
+### Context guard ownership and self-started checkpoint budget
+
+Both provider hook paths accept an explicit boolean `controller_owned` in the hook
+payload, or the launcher's `HIPPOCAMPUS_CONTROLLER_OWNED=true|false` environment
+value. The payload wins. Launchers must supply the ownership for the calling session;
+it must not be inferred from subject, directory or model. Missing or invalid ownership
+reports `controller_owned` on stderr and emits no restart directive. Codex relays these
+diagnostics; Claude's shared command writes them directly.
+
+The guard stores a locked, atomically replaced warning flag under the existing
+session state directory's `context-guard` subdirectory, keyed by the SHA-256 of the
+exact session ID. At or above 50% only the armed-to-warned transition emits; any
+reading below 50% rearms. Invalid identity or state fails closed with diagnostics.
+Controller-owned sessions receive a threshold notice only. Ordinary sessions follow
+the checkpoint skill's five-minute self-started pass before provider restart guidance.
+The shared `scripts/lib/context_checkpoint.py` begin/run/status command owns its
+monotonic deadline and bounded subprocess groups; it never retries failed steps or
+renews an existing pass. Saved progress is retained on failure or expiry.

@@ -230,7 +230,7 @@ def test_a_session_at_half_its_context_window_is_told_to_checkpoint(tmp_path, ho
     transcript = tmp_path / "session.jsonl"
     shutil.copy(TRANSCRIPT_FIXTURE, transcript)
     payload = dict(base("UserPromptSubmit", "session-one", repo, home), transcript_path=str(transcript),
-                   permission_mode="default", prompt="carry on")
+                   permission_mode="default", prompt="carry on", controller_owned=False)
     # The recorded session peaked at 46% of the window: no warning yet.
     assert fire("UserPromptSubmit", payload, env) == []
 
@@ -337,7 +337,7 @@ def test_pre_compact_context_guard_and_ledger_stay_silent_outside_an_interactive
     events = [
         ("PreCompact", dict(base("PreCompact", "session-one", repo, home), trigger="auto", custom_instructions="")),
         ("UserPromptSubmit", dict(base("UserPromptSubmit", "session-one", repo, home), transcript_path=str(transcript),
-                                  permission_mode="default", prompt="carry on")),
+                                  permission_mode="default", prompt="carry on", controller_owned=False)),
         ("PostToolUse", write_event("session-one", repo, home, repo / "notes.txt")),
     ]
     # The interactive session hears the two warnings, so silence below is the gate.

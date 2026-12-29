@@ -1798,24 +1798,35 @@ def ask_links(resume: Mapping[str, Any], session_id: str) -> list[Any]:
 
 def validate_ticket_facts(resume: Mapping[str, Any]) -> None:
     tickets = resume.get("touched_tickets", [])
-    if not isinstance(tickets, list) or any(not isinstance(t, str) or not t.strip() for t in tickets):
-        raise ValueError("touched_tickets must be an array of non-empty ticket references")
+    if not isinstance(tickets, list):
+        raise ValueError("resume.touched_tickets must be an array")
+    for index, ticket in enumerate(tickets):
+        if not isinstance(ticket, str) or not ticket.strip():
+            raise ValueError(f"resume.touched_tickets[{index}] must be a non-empty ticket reference")
     outcomes = resume.get("close_outcomes", [])
     if not isinstance(outcomes, list):
-        raise ValueError("close_outcomes must be an array")
-    for outcome in outcomes:
+        raise ValueError("resume.close_outcomes must be an array")
+    for index, outcome in enumerate(outcomes):
+        field = f"resume.close_outcomes[{index}]"
         if not isinstance(outcome, dict):
-            raise ValueError("close outcome must be an object")
-        if outcome.get("kind") not in ("milestone", "epic") or outcome.get("state") not in ("open", "closed"):
-            raise ValueError("close outcome requires milestone or epic kind and open or closed state")
+            raise ValueError(f"{field} must be an object")
+        for key, allowed in (("kind", ("milestone", "epic")), ("state", ("open", "closed"))):
+            if outcome.get(key) not in allowed:
+                raise ValueError(f"{field}.{key} must be one of {allowed}")
         for key in ("title", "triggering_ticket", "produced_at"):
             if not isinstance(outcome.get(key), str) or not outcome[key].strip():
-                raise ValueError(f"close outcome requires {key}")
-        if any(type(outcome.get(k)) is not int or outcome[k] < 0 for k in ("done", "total")) or outcome["done"] > outcome["total"]:
-            raise ValueError("close outcome requires valid done of total counts")
-        stamp = datetime.fromisoformat(outcome["produced_at"].replace("Z", "+00:00"))
+                raise ValueError(f"{field}.{key} must be a non-empty string")
+        for key in ("done", "total"):
+            if type(outcome.get(key)) is not int or outcome[key] < 0:
+                raise ValueError(f"{field}.{key} must be a non-negative integer")
+        if outcome["done"] > outcome["total"]:
+            raise ValueError(f"{field}.done must not exceed {field}.total")
+        try:
+            stamp = datetime.fromisoformat(outcome["produced_at"].replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError(f"{field}.produced_at must be an ISO timestamp") from exc
         if stamp.tzinfo is None:
-            raise ValueError("close outcome time requires timezone")
+            raise ValueError(f"{field}.produced_at requires timezone")
 
 
 def record_ticket(session_id: str, ticket: str) -> None:
@@ -2847,15 +2858,146 @@ def context_guard(payload: Mapping[str, Any]) -> None:
         return
     used, window = usage
     percentage = int(used * 100 / window)
-    if percentage < 50:
-        return
-    path = resolve_path(str(payload.get("cwd") or ""), str(payload.get("session_id") or ""))
-    window_note = "checkpoint threshold 50%" if codex else "warn 50%, auto-compaction 75%"
-    restart = "Then start a fresh session when at a clean boundary." if codex else "Then /clear when at a clean boundary."
-    if path:
-        print(f"CONTEXT USAGE: {percentage}% of context window ({window_note}). First save durable progress to your record (the checklist's record step). Then checkpoint: source {HANDOFF_SH} and pipe your continuation JSON (resume.headline/next_action/open_loops[], spawned_processes, session_items[]) to handoff_checkpoint — it resolves the subject, composes subject/git, and lints. {SESSION_ITEMS_ASK} {restart}")
+    session_id = payload.get("session_id")
+    if not isinstance(session_id, str) or not session_id.strip():
+        raise ValueError("context guard: session_id must be a nonempty string")
+    # Both adapters inherit this explicit launcher identity; payload takes precedence.
+    ownership = payload.get("controller_owned")
+    if "controller_owned" not in payload:
+        ownership = {"true": True, "false": False}.get(os.environ.get("HIPPOCAMPUS_CONTROLLER_OWNED"))
+    with timer_lock(session_id):
+        state_path = timer_file(session_id, ".context-guard.json")
+        state = read_json(str(state_path)) if state_path.exists() else {"warned": False}
+        if not isinstance(state, dict) or type(state.get("warned")) is not bool:
+            raise ValueError("context guard: state.warned must be boolean")
+        if percentage < 50:
+            atomic_write(str(state_path), {"warned": False})
+            return
+        if state["warned"]:
+            return
+        if type(ownership) is not bool:
+            print("context guard: controller_owned must be an explicit boolean", file=sys.stderr)
+            return
+        atomic_write(str(state_path), {"warned": True, "controller_owned": ownership})
+    if ownership:
+        print(f"CONTEXT USAGE: {percentage}% of context window. The external controller owns restart decisions; continue incoming work.")
     else:
-        print(f"CONTEXT USAGE: {percentage}% of context window ({window_note}). Save durable progress to your record NOW, because the record is what outlives this context. {restart}")
+        window_note = "checkpoint threshold 50%" if codex else "warn 50%, auto-compaction 75%"
+        prefix = f"CONTEXT USAGE: {percentage}% of context window ({window_note})."
+        restart = "Then start a fresh session when at a clean boundary." if codex else "Then /clear when at a clean boundary."
+        print(prefix + f" First save durable progress to your record (the checklist's record step). Begin the five-minute budget before preparation, run each pass operation through checkpoint-pass, and never retry after expiry. Then source {HANDOFF_SH} and pipe continuation JSON (resume.headline/next_action/open_loops[], spawned_processes, session_items[]) to handoff_checkpoint; it resolves the subject, composes subject/git, and lints. In session_items, add every new lesson, decision and knowledge item since your last checkpoint, each with type, context, disposition, session_id and produced_at; a lesson's context holds its target file and section, the proposed text, and the evidence. Items an earlier checkpoint saved are kept until the wrap files them; do not re-supply them. " + restart + " Only restart after a completed pass.")
+
+
+def checkpoint_boot_id() -> str | None:
+    """Identify the clock's boot; unavailable identity must never extend a pass."""
+    try:
+        if sys.platform == "darwin":
+            return subprocess.check_output(
+                ["/usr/sbin/sysctl", "-n", "kern.bootsessionuuid"],
+                timeout=1, text=True, stderr=subprocess.DEVNULL).strip() or None
+        return Path("/proc/sys/kernel/random/boot_id").read_text().strip() or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def checkpoint_pass(session_id: str, steps: Any, begin: bool = False) -> int:
+    """One shared monotonic budget, including preparation between invocations."""
+    path = timer_file(session_id, ".checkpoint-pass.json")
+    with timer_lock(session_id):
+        guard = read_json(str(timer_file(session_id, ".context-guard.json")))
+        if not guard.get("warned") or guard.get("controller_owned") is not False:
+            raise ValueError("checkpoint-pass: requires a user-owned context crossing")
+        state = read_json(str(path)) if path.exists() else {}
+        if begin:
+            if guard.get("pass_started"):
+                raise ValueError("checkpoint-pass: pass already started; no replacement or retry")
+            guard["pass_started"] = True
+            atomic_write(str(timer_file(session_id, ".context-guard.json")), guard)
+            state = {"deadline": time.monotonic() + 300, "boot_id": checkpoint_boot_id(),
+                     "completed": [], "incomplete": [], "stopped": False}
+            atomic_write(str(path), state)
+            print(json.dumps(state))
+            return 0
+        if not state or state.get("stopped"):
+            raise ValueError("checkpoint-pass: begin required or pass already stopped; no retry")
+        state["incomplete"] = ([step.get("label", str(i)) if isinstance(step, dict) else str(i)
+                                for i, step in enumerate(steps)]
+                               if isinstance(steps, list) else ["checkpoint-pass.steps"])
+        launching = False
+        interrupted = None
+
+        def cancel(signum: int, _frame: Any) -> None:
+            nonlocal interrupted
+            if interrupted is not None:
+                return
+            interrupted = signum
+            state["reason"] = "interrupted; saved writes retained; no further repairs or restart"
+            # Defer unwinding until Popen returns its process-group identity.
+            if not launching:
+                raise SystemExit(128 + signum)
+
+        previous_handlers = {sig: signal.signal(sig, cancel)
+                             for sig in (signal.SIGTERM, signal.SIGINT)}
+        try:
+            boot_id = checkpoint_boot_id()
+            if not boot_id or boot_id != state.get("boot_id"):
+                state["reason"] = "boot identity changed or unavailable; deadline untrusted; no further repairs or restart"
+                return 124
+            if not isinstance(steps, list):
+                raise ValueError("checkpoint-pass.steps must be an array")
+            if time.monotonic() >= state["deadline"]:
+                state["reason"] = "five-minute limit; preparation or filing incomplete; no further repairs or restart"
+                return 124
+            for i, step in enumerate(steps):
+                remaining = state["deadline"] - time.monotonic()
+                if remaining <= 0:
+                    state["reason"] = "five-minute limit; no further repairs or restart"
+                    return 124
+                if (not isinstance(step, dict) or not isinstance(step.get("argv"), list)
+                        or not step["argv"] or any(not isinstance(v, str) for v in step["argv"])):
+                    raise ValueError(f"checkpoint-pass.steps[{i}].argv must be a nonempty string array")
+                # Children must remain in this group; provider requests need their own timeout.
+                child = None
+                try:
+                    launching = True
+                    try:
+                        child = subprocess.Popen(step["argv"], start_new_session=True)
+                    finally:
+                        launching = False
+                    if interrupted is not None:
+                        raise SystemExit(128 + interrupted)
+                    code = child.wait(timeout=max(0.001, state["deadline"] - time.monotonic()))
+                except subprocess.TimeoutExpired:
+                    os.killpg(child.pid, signal.SIGKILL)
+                    child.wait()
+                    state["reason"] = "five-minute limit; no further repairs or restart"
+                    return 124
+                finally:
+                    # Reap descendants even if the group leader exited first.
+                    if child is not None:
+                        with suppress(ProcessLookupError):
+                            os.killpg(child.pid, signal.SIGKILL)
+                        child.wait()
+                if time.monotonic() >= state["deadline"]:
+                    state["reason"] = "five-minute limit; no further repairs or restart"
+                    return 124
+                if code:
+                    state["reason"] = f"step {i} failed (exit {code}); inspect lint output; saved writes retained"
+                    return code
+                state["completed"].append(state["incomplete"].pop(0))
+            state["reason"] = "completed"
+            return 0
+        except Exception as error:
+            state["reason"] = f"{type(error).__name__}: {error}; saved writes retained; no further repairs or restart"
+            raise
+        finally:
+            try:
+                state["stopped"] = True
+                atomic_write(str(path), state)
+                print(json.dumps(state))
+            finally:
+                for sig, handler in previous_handlers.items():
+                    signal.signal(sig, handler)
 
 
 def pre_compact(payload: Mapping[str, Any], raw_input: str | None = None) -> None:
@@ -2943,6 +3085,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     guard = sub.add_parser("guard-decide"); guard.add_argument("--path", default=os.environ.get("HANDOFF_GUARD_OVERRIDE_PATH", "")); guard.add_argument("--ledger", default=os.environ.get("HANDOFF_GUARD_OVERRIDE_LEDGER", ""))
     sub.add_parser("post-compact")
     sub.add_parser("context-guard")
+    bounded = sub.add_parser("checkpoint-pass")
+    bounded.add_argument("--session-id", default=ambient_session_id())
+    bounded.add_argument("--begin", action="store_true")
     sub.add_parser("pre-compact")
     warm = sub.add_parser("keep-warm", help="Explicit on/off. Enable only while waiting on a specific result/reply that will message this session, expected within about two hours.")
     warm.add_argument("mode", choices=("on", "off"))
@@ -3050,6 +3195,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             if decision["decision"] == "block": print(json.dumps(decision, separators=(",", ":")))
         elif args.command == "post-compact": post_compact(_read_stdin_json())
         elif args.command == "context-guard": context_guard(_read_stdin_json())
+        elif args.command == "checkpoint-pass":
+            return checkpoint_pass(args.session_id, None if args.begin else json.load(sys.stdin), args.begin)
         elif args.command == "timer-cancel":
             print(json.dumps(cancel_timer(args.session_id)))
         elif args.command == "keep-warm":

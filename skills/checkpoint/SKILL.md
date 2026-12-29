@@ -12,6 +12,36 @@ require reconciliation or persistence before checkpointing. Never commit, merge,
 as part of a checkpoint. Do not carry a live ticket list, project status, runtime posture,
 or monitor doctrine.
 
+## Self-started pass after a context nudge
+
+This applies only to an ordinary user-owned session responding to a context
+guard nudge, in both providers. Controller-owned sessions continue incoming work;
+their controller decides when to checkpoint or restart.
+
+Before preparation, run `python3 <handoff.py> checkpoint-pass --begin --session-id <session>`.
+This starts a persisted monotonic five-minute deadline for the entire pass,
+including preparation, record filing, checkpoint writing and lint. It cannot be
+renewed. Scheduled checkpoints and pre-compaction are unchanged.
+
+Prepare the continuation and an ordered JSON array of operations, each with a
+`label` and string-array `argv`. Pipe that array once to
+`python3 <handoff.py> checkpoint-pass --session-id <session>`.
+Include every blocking operation in this runner; never run separate filing or
+repair commands. Operations must stay in their process group; never detach or
+submit background work. An uncancellable provider operation requires its own
+timeout within the remaining budget, or must remain incomplete. Do not launch
+interactive provider requests during this pass. If preparation reaches the
+deadline, submit an empty array to report expiry and stop immediately.
+
+The runner kills the operation's process group at expiry and stops on failure.
+Keep its completed/incomplete labels and lint diagnostics. Never retry a failed
+or expired pass, repair lint after stopping, or start a replacement session after
+expiry. Preserve saved handoffs and records. Report completed and incomplete
+steps, whether lint failed, and whether the five-minute limit stopped the pass.
+Only successful receipts prove filing. Answer the next message without another
+checkpoint attempt. If the calling tool was interrupted, read the saved runner
+receipt before reporting the result.
+
 ## Checkpoint with `durable`
 
 When explicitly requested with `durable`, or when this session's configured
