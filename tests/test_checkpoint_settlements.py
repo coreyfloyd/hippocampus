@@ -190,6 +190,71 @@ print(json.dumps(response))
 
 
 @PROVIDERS
+@pytest.mark.parametrize('mode', ['recover', 'missing'])
+@pytest.mark.parametrize('unrelated', [False, True])
+def test_publication_reconciles_covered_read_failure_only(tmp_path, tool, mode, unrelated):
+    owned_profile(tmp_path, ask='failed', record_read={'command': '/read-work'})
+    configure(tmp_path, {'pickup': {'filing': True}})
+    assert durable(tmp_path, tool, owed_item('Recover after failed read'),
+                   comment(owed=True)).returncode == 1
+    carried = handoff(tmp_path, 'S')['resume']['open_loops'][0]
+    import checklist
+    profile = checklist.load_profile(tmp_path / 'config/hippocampus/checklist-profile.md')
+    profile['scheduled_report'] = report_adapter(tmp_path, mode, target=carried['context'])
+    configure(tmp_path, profile=profile)
+    items = [carried]
+    rows = [comment(owed=True, read_status='error', error='fixture read unavailable',
+                    original_request=carried['original_request'])]
+    if unrelated:
+        items.append(owed_item('Unrelated read failure'))
+        rows.append(comment(1, owed=False, read_status='error', error='fixture read unavailable'))
+    path = tmp_path / 'rows.json'
+    path.write_text(json.dumps(rows))
+    extra = ['--durable', '--user-profile', tmp_path / 'config/hippocampus/checklist-profile.md',
+             '--filing', path, '--report', tmp_path / 'report.json']
+    result = checkpoint(tmp_path, 'S', items, tool=tool, extra=extra)
+    report = json.loads((tmp_path / 'report.json').read_text())
+    reopened = handoff(tmp_path, 'S')
+    recovered = mode == 'recover'
+    expected = items[1:] if recovered else items
+    expected_errors = [f"{item['context']}: read failed: fixture read unavailable" for item in expected]
+    # Inspect publication before pickup; the later read must only observe its settlement.
+    assert report['unfiled'] == reopened['resume']['open_loops'] == expected
+    assert reopened['filing']['items'] == report['items']
+    assert report['items'][0]['status'] == ('filed' if recovered else 'read failed')
+    assert ('error' not in report['items'][0]) is recovered
+    if unrelated:
+        assert report['items'][1]['status'] == 'read failed'
+        assert report['items'][1]['error'] == 'fixture read unavailable'
+    assert reopened['filing']['failures'] == expected_errors
+    assert [error for error in report['errors']
+            if not error.startswith('unsuccessful filing rows:')] == expected_errors
+    assert sum(error.startswith('unsuccessful filing rows:')
+               for error in report['errors']) == int(bool(expected))
+    assert result.returncode == int(bool(expected)), result.stderr
+    assert len(report['filed']) == int(recovered)
+    assert len(receipts(tmp_path)) == int(recovered)
+    ledger = [json.loads(line) for line in
+              (tmp_path / 'ledger/session-touched-paths.S.jsonl').read_text().splitlines()]
+    assert any(row['kind'] == 'session_item_settled' for row in ledger) is recovered
+    assert pickup(tmp_path, 'B', 'S', tool)['resume']['open_loops'] == expected
+    assert checkpoint(tmp_path, 'S', items, tool=tool, extra=extra).returncode == int(bool(expected))
+    retried = json.loads((tmp_path / 'report.json').read_text())
+    assert retried['unfiled'] == handoff(tmp_path, 'S')['resume']['open_loops'] == expected
+    assert [error for error in retried['errors']
+            if not error.startswith('unsuccessful filing rows:')] == expected_errors
+    assert handoff(tmp_path, 'S')['filing']['failures'] == expected_errors
+    assert len(receipts(tmp_path)) == int(recovered)
+    if recovered:
+        assert report['items'][0]['ask_receipt']['destination'] == 'asks:0'
+        assert len(json.loads((tmp_path / 'asks.json').read_text())) == 1
+        assert len(writes(tmp_path, 'asks')) == 2  # The failed original and its exact recovery.
+    else:
+        assert not (tmp_path / 'asks.json').exists()
+        assert len(writes(tmp_path, 'asks')) == 1
+
+
+@PROVIDERS
 @pytest.mark.parametrize('mode', ['recover', 'drop'])
 @pytest.mark.parametrize('copies', [1, 2])
 @pytest.mark.parametrize('unrelated', [False, True])

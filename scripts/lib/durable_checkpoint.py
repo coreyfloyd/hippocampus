@@ -95,6 +95,8 @@ def publication_settlements(module, request, response, report, data, session_id,
                 resolved = [f"{label}: {entry.get('binding')}{write} {entry.get('status')}: {entry['error']}"
                             for write in ('', ' write')]
                 resolved.append(f"{label}: {entry['error']}")
+                if entry.get('status') == 'read failed':
+                    resolved.append(f"{label}: read failed: {entry['error']}")
                 for errors in (report['errors'], data.get('filing', {}).get('failures', [])):
                     for error in resolved:
                         if error in errors:
