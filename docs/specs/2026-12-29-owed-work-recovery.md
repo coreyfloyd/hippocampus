@@ -163,3 +163,12 @@ Decision provenance: the approval coordinator confirmed the four-slice direction
 Independent review: [full report](../reports/2026-12-29-699-spec-review.md), PASS with no material defects or open product questions. External report-adapter integration is separately tracked by its owner and required before final end-to-end recovery acceptance; no private tracker reference is published here.
 
 Approval: the approval coordinator approved spec commit `b9c92b7` on 2026-12-29 under the maintainer’s P1 direction and explicitly authorized native implementation. Activation and release stay separate. Exact provenance is retained in the private approval record; this line records the decision without exposing its private tracker.
+
+
+## Engineering transport agreement
+
+The report sender includes optional root `package_version`, read from the executing package installation's own `VERSION` for this invocation. The request remains `{operation: "report", kind: "durable_checkpoint", package_version: "0.23.0", report: {...}}`; the version shown is illustrative, not a sender constant. Unknown/unreadable/invalid version supplies no support proof. The consumer omits root response `settlements` for absent, unknown, invalid or unsupported versions and for 0.22.0. Known numeric versions from 0.23.0 support the agreed response on this operation; no additional flag is added.
+
+The existing report consumer rejects additional root fields. Its receiver update must be available before the eventual package sender rollout. Source work may integrate separately, while existing deployment, release and activation gates remain unchanged. An old receiver's refusal retains owed work and reports publication failure; it must not trigger an alternate publication that risks duplicates. No production write probe is introduced.
+
+The preserved original-request proof travels inside the existing carried item/filing data in `report.unfiled` and `report.items`; no new root envelope is introduced. Exact preserved-request semantics are owned by the original-request slice and must be consumed without reconstructing missing fields or translating an original request into an older schema. The adapter and package owners retain final cross-package verification. This agreement clarifies engineering transport; acceptance criteria are unchanged.
