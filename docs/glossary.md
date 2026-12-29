@@ -479,3 +479,16 @@ An open loop with `status: "waiting"` and a source in `anchor.ask` or
 `anchor.thread`. An authoritative answer settles the wait, not the resulting
 work. Checkpoint reads that exact source through the configured record reader;
 pickup and sweep preserve its identity and source.
+
+## Controller-owned session
+
+A session whose launcher explicitly assigns restart decisions to an external controller.
+The context guard reports a threshold crossing but gives it no self-checkpoint or
+restart instruction. Ownership is explicit identity, never inferred from the subject.
+
+## Self-started checkpoint pass
+
+A checkpoint an ordinary session starts in response to a context guard nudge. Its
+five-minute monotonic budget includes preparation, writes, lint and filing. Expiry
+stops work and preserves saved progress; scheduled and pre-compaction checkpoints
+are separate.

@@ -146,7 +146,7 @@ def main():
             nudge(payload)
             return
         result = command('handoff.py',operation,payload)
-    if operation == 'guard-decide' and result.stderr:
+    if operation in {'guard-decide', 'context-guard'} and result.stderr:
         sys.stderr.write(result.stderr)
     if result.returncode == 0 and result.stdout.strip():
         output = result.stdout.strip()
