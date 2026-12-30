@@ -192,7 +192,10 @@ def test_interrupted_owed_ask_is_recorded_and_raised_once(sandbox, monkeypatch, 
     row = filed_row(sandbox, run)
     assert row['outcome'] == 'written' and row['ask_status'] == 'filed' and not path.exists()
     lines = engine.checklist._owed_asks_lines(row['item'])[2]
-    assert [('tickets' in line, line.get('asked')) for line in lines] == [(True, None), (False, True)]
+    name = {'identity': row['identity']}
+    assert lines == [dict(name, tickets=['example/project#7', 'record:created'], request_pending=True),
+                     dict(name, ticket_receipt=row['receipt']), dict(name, asked=True)]
+    assert row['receipt'] == {'identity': row['identity'], 'destination': 'record:created'}
 
 
 @MOMENTS

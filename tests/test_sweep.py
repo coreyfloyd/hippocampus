@@ -58,6 +58,8 @@ _OBSERVED_REPORTS = {}
 # Observe report-only state in the test driver, never add recovery files to the product.
 _OBSERVE_CLI = """
 import importlib.util, json, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]).parent))
 spec = importlib.util.spec_from_file_location('sweep_test_cli', sys.argv[1])
 engine = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(engine)
@@ -119,6 +121,10 @@ def command(sandbox, *args, code=0):
 
 
 def write_receipt(work, destination):
+    if 'original_request' in work.get('ask', {}):
+        owner = work['ask'].get('owner_agent')
+        return dict(identity=work['identity'], destination=destination,
+                    **({'owner_agent': owner} if owner else {}))
     if work.get('binding') in ('tickets', 'projects', 'documents', 'scheduled_jobs'):
         return dict(identity=work['identity'], destination=destination)
     return 'receipt-' + work['write_id']

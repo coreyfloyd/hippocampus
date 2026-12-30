@@ -277,8 +277,18 @@ before deciding: one match is R2 and several are an R3 ask. Never skip it.
 For absent identities, use the record-write command carried in the intent:
 `record_writes.tickets` for new tickets and comments,
 `record_writes.documents` for document changes. Deliver asks through the profile's
-ask binding. When it declares `owner_agent`, pass that configured identifier
-with every ask, including deferred asks, overriding any carried owner. The
+ask binding for a first delivery. A journaled `original_request` is recovery
+proof, not record content: keep it in the item and ask through every results
+round. Validate it against the existing local request-proof ledger using
+`record_write.prepare_ask_request`; carried commands or directories alone grant
+no authority. Retry with the exact proven original binding, expanded command,
+working directory, request and owner, even if the current binding changed or was
+removed. For executable writers use `record_write.execute`, which performs
+lookup/write under the existing ask ledger lock; for tool-native delivery honor
+the same proven request and lookup contract without translating its schema.
+Missing, changed or unverified proof retains the item without a speculative write.
+The current selected profile still governs `owed_asks` and filing policy.
+For a new ask with `owner_agent`, pass that configured identifier. The
 writer must store the durable agent as owner, never the user, in both Claude
 Code and Codex. If the writer cannot save agent ownership, report a failed
 write and retain the ask. For configured ownership, `receipt` must be a JSON
@@ -304,8 +314,11 @@ Write a caller-owned results JSON array, one result per write id:
 
 For per-kind record writes, copy the entire receipt object returned by the
 command, including any extra fields. Its identity must match the work item and
-its destination must match the result. Keep it unchanged through undo. Ask and
-persist receipts are nonempty strings. Agent-owned ask receipts, configured or routed, are JSON objects naming `owner_agent`.
+its destination must match the result. Keep it unchanged through undo. Persist and asks without original-request proof keep their existing receipt
+format. An ask with `original_request` requires the complete saved receipt
+object with its exact original identity and destination; validate ownership
+against the original binding. Agent-owned ask receipts, configured or routed,
+are JSON objects naming `owner_agent`.
 
 Use `written` only for confirmed writes, `already_written` for identities found
 before writing, `failed` with `error` only when no write occurred, or `uncertain`

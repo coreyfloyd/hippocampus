@@ -453,6 +453,15 @@ and successor handoffs, and prevent concurrent or delayed duplicates. Found
 identities return `already_written` with their original receipt and destination.
 A failed identity lookup blocks writing.
 
+Original-request proof remains in journal items and ask follow-ups, separate
+from record payloads. Sweep checks the existing local request-proof ledger before
+exposing a retry and before accepting its result. The agent uses the exact proven
+original request, command, working directory and owner with the shared ask
+lookup/write lock, including when the current ask binding changed or was removed.
+The selected profile still governs owed-ask policy. An original ask needs its full
+saved receipt with matching identity, destination and original owner; missing,
+changed or unverified proof keeps the source without a replacement ask.
+
 Completion takes an array of write ids and results: `written` or
 `already_written` (receipt and destination), `failed` (error, no write occurred),
 or `uncertain`. Missing results are uncertain. It records the results, rechecks

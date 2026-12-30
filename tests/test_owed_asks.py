@@ -538,7 +538,14 @@ def test_the_sweep_cannot_drop_an_item_whose_ask_is_missing(sandbox, loop, outco
     if outcome == 'write-uncertain':
         complete(sandbox, run_, ['uncertain'])
     else:
-        complete(sandbox, complete(sandbox, run_), [None, 'failed'])
+        advanced = complete(sandbox, run_)
+        if 'session_id' in loop:
+            complete(sandbox, advanced, [None, 'failed'])
+        else:
+            assert advanced['phase'] == 'completed'
+            assert 'missing original request proof' in advanced['work'][0]['error']
+            assert not any(row['operation'] == 'ask' for row in advanced['work'])
+            assert path.exists()
     judged = sandbox[0] / 'decisions.json'
     inspected = json.loads(command(sandbox, 'inspect', '--scope', 'all').stdout)
     judged.write_text(json.dumps([
@@ -557,11 +564,12 @@ def test_sweep_settles_a_routed_owner_ask_only_with_its_owner(sandbox):
     ask = planned['work'][1]
     assert ask['identity']['text'] == 'Owed work: Finish the report'
     results = sandbox[0] / 'results.json'
-    answer = {'write_id': ask['write_id'], 'status': 'written', 'destination': 'asks:1', 'receipt': 'asks:1'}
+    saved = {'identity': ask['identity'], 'destination': 'asks:1'}
+    answer = {'write_id': ask['write_id'], 'status': 'written', 'destination': 'asks:1', 'receipt': saved}
     results.write_text(json.dumps([answer]))
     refused = command(sandbox, 'complete', '--run-id', planned['run_id'], '--results', str(results), code=1)
     assert 'owner_agent' in refused.stdout + refused.stderr
-    results.write_text(json.dumps([dict(answer, receipt={'owner_agent': 'routed-agent'})]))
+    results.write_text(json.dumps([dict(answer, receipt=dict(saved, owner_agent='routed-agent'))]))
     done = read_run(json.loads(command(sandbox, 'complete', '--run-id', planned['run_id'],
                                        '--results', str(results)).stdout)['report'])
     assert done['phase'] == 'completed' and not path.exists()
