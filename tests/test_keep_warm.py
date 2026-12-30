@@ -527,3 +527,52 @@ def test_codex_prompts_written_only_as_response_items_count_as_incoming(runtime,
     with transcript.open('a') as stream:
         stream.write(json.dumps(user('Now fix the reported error')) + '\n')
     assert h.activity_key('test') not in (None, first)
+
+
+@pytest.mark.parametrize('shape', ['claude', 'codex-event', 'codex-response'])
+@pytest.mark.parametrize('pass_text', ['Keep-warm wake: fixture', 'Timed checkpoint: fixture',
+                                      'Scheduled durable checkpoint: fixture'])
+def test_loader_only_second_wake_is_empty(runtime, monkeypatch, shape, pass_text):
+    from test_durable_due import LOADERS, CLAUDE_LOADERS, prompt, skill_load
+    harness = 'claude' if shape == 'claude' else 'codex'
+    monkeypatch.setenv('HIPPOCAMPUS_HARNESS', harness)
+    monkeypatch.setattr(h.time, 'time', lambda: 10000.0)
+    monkeypatch.setattr(h.shutil, 'which', lambda _: '/bin/true')
+    monkeypatch.setattr(h.subprocess, 'Popen', lambda *a, **k: None)
+    transcript = runtime / 'loaders.jsonl'
+    transcript.write_text(json.dumps({'type': 'session_meta', 'payload': {'id': 'test', 'source': 'cli'}}) + '\n'
+                          if harness == 'codex' else '')
+    h.remember_transcript({'session_id': 'test', 'transcript_path': str(transcript)})
+
+    def append(text, loader=False):
+        row = (skill_load if loader else prompt)(harness, text, '2026-12-29T10:00:00Z')
+        if shape == 'codex-event':
+            row = {'type': 'event_msg', 'payload': {'type': 'user_message', 'message': text}}
+        with transcript.open('a') as stream:
+            stream.write(json.dumps(row) + '\n')
+
+    append('Implement parser')
+    enable(runtime)
+    first = state()
+    append('Requested result arrived')
+    append(h.keep_warm_prompt('test', first['activation'], 1))
+    monkeypatch.setattr(h.time, 'time', lambda: first['due_at'])
+    assert h.keep_warm_wake('test', first['activation'], 1)['checkpoint']
+    second = state()
+    baseline = h.activity_key('test')
+    append(pass_text)
+    for loader in CLAUDE_LOADERS if harness == 'claude' else LOADERS:
+        append(loader, loader=True)
+        assert h.activity_key('test') == baseline
+    append(h.keep_warm_prompt('test', first['activation'], 2))
+    monkeypatch.setattr(h.time, 'time', lambda: second['due_at'])
+    result = h.keep_warm_wake('test', first['activation'], 2)
+    assert not result['checkpoint'] and not result['enabled']
+    append('Now fix another parser error')
+    real = h.activity_key('test')
+    assert real not in (None, baseline)
+    for loader in CLAUDE_LOADERS if harness == 'claude' else LOADERS:
+        append(loader, loader=True)
+        current = h.activity_key('test')
+        assert current not in (None, real)
+        real = current

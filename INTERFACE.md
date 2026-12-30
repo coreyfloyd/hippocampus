@@ -819,6 +819,9 @@ Checkpoint writes, fresh sessions, context guards, pre-compaction and restore
 never arm or renew timers. Explicit keep-warm allows at most two wakes, at about
 55 and 110 minutes from activation. The first empty wake switches off and writes
 no handoff; a productive wake permits a checkpoint and at most one more wake.
+Keep-warm activity excludes keep-warm, timed-checkpoint and scheduled durable-pass
+prompts and their skill-loader continuations. The same loader outside those turns
+and a new substantive prompt after them remain activity.
 Unknown activity and invalid/expired state switch off. No automatic turn renews
 this activation. Codex uses the documented `codex queue --thread ID --message TEXT`
 command (see `codex queue --help`); Claude Code uses native session-only one-shot
