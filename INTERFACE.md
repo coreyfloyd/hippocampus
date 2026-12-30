@@ -1036,8 +1036,8 @@ Before an ask writer is invoked, the existing `owed-asks.jsonl` ledger saves an
 `original_request` object: `binding` holds the expanded executable command and
 working directory; `request` holds the complete `lookup` request. A write changes
 only `operation` to `write`. Failed delivery carries the proof on the item;
-a writer question carries it inside `writer_ask`. Record, checkpoint and pickup
-preserve it unchanged, including explicit nulls and omitted optional fields.
+a writer question carries it inside `writer_ask`. Record, checkpoint, pickup
+and sweep journal intents/follow-ups preserve it unchanged, including explicit nulls and omitted optional fields.
 Recommendation metadata stays outside the request. Retry looks up with the same
 request and writer under the existing ledger lock, then validates the receipt
 against that original owner. A carried proof alone does not authorize a command:
@@ -1603,7 +1603,14 @@ For per-kind record writes, `receipt` is the complete object returned by the
 record-write command: its `identity` must match the planned item and its
 `destination` must match the result's destination. Preserve any additional
 receipt fields unchanged in results, reports, and undo requests. Ask and persist
-receipts remain nonempty strings.
+receipts without preserved request proof retain their existing format. An ask
+with `original_request` requires the complete saved receipt object, matching
+the original identity, destination and owner. Sweep verifies carried proof
+against the local request ledger before exposing an executable ask intent and
+again before accepting its result. Current profile policy still applies; a
+changed or removed ask binding cannot replace the proven original writer.
+The driving agent uses the shared ask lookup/write lock and exact saved request;
+the sweep engine executes no ask binding. Missing or unverified proof stays unresolved.
 
 A missing result is `uncertain`. Missing or malformed acknowledgements and
 lost replies must never be reported as failed. `complete` commits the sweep journal

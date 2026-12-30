@@ -96,6 +96,11 @@ work. Unsupported or mismatched evidence and publication refusal leave it carrie
 An explicit keep on any copy prevents publication from settling that identity.
 An unrelated saved ask with the same text cannot confirm legacy owed work.
 Text-only pending markers cannot authorize another producer's first ask request.
+Sweep also retains original-request proof in its journal and deferred asks. It
+checks that proof against the local ledger, preserving the original writer,
+working directory, request and owner even after a profile binding changes or is
+removed. Only the matching saved receipt settles the source; unverified proof
+stays unresolved. The current profile still governs whether owed asks are required.
 This source behavior does not enable owed asks or authorize rollout; the receiving
 adapter must support the versioned [publication contract](../INTERFACE.md#durable-checkpoint-and-file-4h).
 
