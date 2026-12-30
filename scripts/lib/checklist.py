@@ -431,11 +431,11 @@ def file_owed_ask(row: Mapping[str, Any], kind: str, item: Mapping[str, Any], su
                        'original_request': result['original_request']}
             row['ask'] = payload
         if result["status"] != "filed":
-            return {**row, "status": result["status"], "error": "ask: " + result["error"]}
+            return {**row, "status": result["status"], "ask_status": result["status"], "error": "ask: " + result["error"]}
         require_ask_receipt(binding, result["receipt"], payload)
         note_owed_ask_filed(item)
     except ValueError as error:
-        return {**row, "status": "failed", "error": f"ask: {error}"}
+        return {**row, "status": "failed", "ask_status": "failed", "error": f"ask: {error}"}
     return {**row, "ask_status": "filed", "ask_receipt": result["receipt"]}
 
 
@@ -1052,7 +1052,7 @@ def file_items(plan: Sequence[Mapping[str, Any]], handoff: Mapping[str, Any],
                     report["warnings"].append(f"{label}: record written; missing ask binding; kept in handoff")
                     kept.append(copy.deepcopy(item))
                 elif row["status"] != "filed":
-                    report["failures"].append(f"{label}: {binding} write {row['status']}: {row['error']}")
+                    report["failures"].append(f"{label}: {'ask' if row.get('ask_status') else binding} write {row['status']}: {row['error']}")
                     kept.append(copy.deepcopy(item))
                 elif row.get("files_ask"):
                     links.append({"ask": row["ask_receipt"]["destination"], "ticket": row["ask"]["ticket"]})

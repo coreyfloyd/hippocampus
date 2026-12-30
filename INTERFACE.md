@@ -181,9 +181,9 @@ warning. Catch-up reports an inventory error for a typed item without its own `s
 and `produced_at`, and any loop whose session or time would come from the file's name or
 modification time, or a typed item with no `context`. An empty loop (no `type` and no
 `context`) is named by its handoff's session,
-`written_at` and position (`open_loops[N]`). Untyped and empty loops are never filed, and a run
+`written_at` and position (`open_loops[N]`). Catch-up never files untyped and empty loops, and a run
 judgment for one fails: inspect gives each an `identity` and `receipt_identity` with the reserved
-type `untyped_loop` or `empty_loop`, and only a `dropped` receipt with a reason, recorded through
+type `untyped_loop` or `empty_loop`, and a receipt with a reason (`dropped` for empty loops; `filed`, `done` or `dropped` for untyped loops), recorded through
 `settle-identity`, settles it; the report then lists it under `already_settled` with that reason,
 and the sweep never files it. Its session and time must be non-blank strings and the time
 an ISO time with a timezone, else the loop is a loop error. An empty loop's identity names a slot
@@ -461,7 +461,7 @@ returned, so a broken hook never blocks a session.
 | `ledger-file PATH --cwd D --session-id ID` | Record a file a shell-driven edit changed. |
 | `ledger-artifact --location L --disposition keep\|remove [--status pending\|recorded\|removed] --session-id ID --cwd D` | Record, link, or retire a published artifact. The one command any publishing tool calls. |
 | `ledger-prune [--days N] [--apply]` | Remove old repository snapshots from the session ledgers ([ledger pruning](#ledger-pruning)). |
-| `settle-identity --receipts FILE` | Record settlement receipts, one JSON object per line: `identity` (`session_id`, `produced_at`, `type`, a session-item type, and `text`, the item's `context`; or a catch-up `receipt_identity` with type `untyped_loop` or `empty_loop`), `disposition` (`captured`, `dropped`, `filed`, `applied`, `recorded` or `done`; only `dropped` for `untyped_loop` and `empty_loop`), a one-line `reason`, `destination` (a string or `null`), `settled_at` (with timezone) and `settled_by` (a session id); no other fields. Validates every row, then appends the valid rows whose identity has no receipt yet under an exclusive lock, in one write that is synced to disk and starts on a new line even after a torn last row, so a retry adds nothing twice. Prints `{"written": N, "skipped": N, "invalid": [{"line": L, "error": E}]}`; exit 1 when any row is invalid, which is never written. |
+| `settle-identity --receipts FILE` | Record settlement receipts, one JSON object per line: `identity` (`session_id`, `produced_at`, `type`, a session-item type, and `text`, the item's `context`; or a catch-up `receipt_identity` with type `untyped_loop` or `empty_loop`), `disposition` (`captured`, `dropped`, `filed`, `applied`, `recorded` or `done`; `filed`, `done` or `dropped` for `untyped_loop`; only `dropped` for `empty_loop`), a one-line `reason`, `destination` (a string or `null`), `settled_at` (with timezone) and `settled_by` (a session id); no other fields. Validates every row, then appends the valid rows whose identity has no receipt yet under an exclusive lock, in one write that is synced to disk and starts on a new line even after a torn last row, so a retry adds nothing twice. Prints `{"written": N, "skipped": N, "invalid": [{"line": L, "error": E}]}`; exit 1 when any row is invalid, which is never written. |
 | `is-interactive [JSON]` | Exit 0 for an interactive session, 1 for a headless entry point or a subagent (`agent_id` in the payload). |
 | `state-dir`, `config-get KEY` | Where handoffs are stored, and one configured value. |
 | `keep-warm on&#124;off [--cwd D] [--session-id ID]` | Explicit activation/cancellation. Off by default; only while waiting for a specific result/reply that will message this session, expected within about two hours. Repeated on never renews the activation. |
@@ -761,8 +761,7 @@ included, the helper writes a settlement receipt under the current session id, m
 the item settled in that session's ledger and leaves it out of the report. A `filed`
 or `done` receipt keeps `destination`; a `dropped` receipt keeps the reason in
 `reason`. A row that matches nothing is reported and changes nothing. A failed or
-invalid response, or no current session id, settles nothing. An untyped loop settles
-only as `dropped`.
+invalid response, or no current session id, settles nothing. An untyped loop settles as `filed`, `done` or `dropped` with matching identity and destination evidence. Empty loops still require `dropped`. Decisions, lessons, knowledge and commitments cannot be dropped by this read. Explicit pending no-rule filing judgments preserve their kept copies despite another copy’s receipt.
 
 With owed asks enabled in the current user profile, one row does not settle: a `filed` row for an [owed item](#owed-work-asks) whose ask
 has no receipt, when its `destination` is a ticket reference the owed-ask list holds
@@ -1928,3 +1927,28 @@ the checkpoint skill's five-minute self-started pass before provider restart gui
 The shared `scripts/lib/context_checkpoint.py` begin/run/status command owns its
 monotonic deadline and bounded subprocess groups; it never retries failed steps or
 renews an existing pass. Saved progress is retained on failure or expiry.
+
+
+### Pickup continuation reconciliation
+
+Pickup reconstructs the wrap’s `Unfiled items:` continuation from exact remaining
+identities and whole contexts, including spilled ledger items. It never removes
+substrings from another context. Candidate lists use the same local receipt filter,
+without copying a chain or invoking a record binding.
+
+Ask links request read-only `waiting_status` for exactly their references. Supply
+its validated output to `pickup_record.py --waiting-status FILE`. Only answered or
+resolved references are pruned from displayed links and the successor ledger;
+unanswered, unavailable, ambiguous and unverified links remain. No commitments
+write is needed for this check.
+
+With pickup filing enabled and owed asks on, missing ask binding or owner prevents
+filing preparation before any ticket comment. Successful ticket receipts remain
+available if the following ask fails: `ask_status` names the ask outcome and the
+failure line says `ask write`, while retry reuses the original request and existing
+ticket receipt. Publication recovery clears only that emitted diagnostic.
+
+Deliberate pending no-rule keeps preserve the original carry/receipt identity through
+successor checkpoints, including artifacts and untyped loops, until explicit completion.
+Candidate refresh failures retain the readable original continuation and expose
+`record_helper_failed` with a helper diagnostic on that candidate.

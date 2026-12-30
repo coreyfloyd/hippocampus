@@ -1155,3 +1155,31 @@ def test_pickup_wrapper_lists_handoffs_from_the_configured_location(tmp_path):
         cwd=current, capture_output=True, text=True, env=env)
     assert result.returncode != 0
     assert json.loads(result.stdout)["error"] == "handoff_config_error"
+
+
+@pytest.mark.parametrize('failure', ['timeout', 'launch', 'json', 'missing', 'null', 'list', 'fields', 'field_type', 'exit'])
+def test_candidate_refresh_failure_preserves_continuation(tmp_path, monkeypatch, failure):
+    state = tmp_path / 'state'
+    data = _handoff(str(tmp_path), str(tmp_path), 'main', 'Original', 'Continue original',
+                    '2026-12-29T12:00:00Z')
+    _write_handoff(state / 'A.json', data)
+    original = rw.subprocess.run
+    def injected(command, **kwargs):
+        if '--refresh-only' not in command:
+            return original(command, **kwargs)
+        if failure == 'timeout':
+            raise subprocess.TimeoutExpired(command, 30)
+        if failure == 'launch':
+            raise OSError('launch unavailable')
+        outputs = {'json': 'not JSON', 'missing': '{}', 'null': '{"handoff":null}',
+                   'list': '{"handoff":{"resume":[]}}',
+                   'fields': '{"handoff":{"resume":{}}}',
+                   'field_type': '{"handoff":{"resume":{"headline":[],"next_action":null}}}', 'exit': ''}
+        return subprocess.CompletedProcess(command, 1 if failure == 'exit' else 0,
+                                           outputs[failure], 'fixture error')
+    monkeypatch.setattr(rw.subprocess, 'run', injected)
+    rows = rw.handoff_candidates(str(state), str(tmp_path))
+    assert rows[0]['headline'] == 'Original'
+    assert rows[0]['next_action'] == 'Continue original'
+    assert rows[0]['error'] == 'record_helper_failed'
+    assert 'message' in rows[0]

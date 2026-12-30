@@ -511,7 +511,7 @@ def deliver_raised_ask(ask, row):
 
 UNREADABLE = 'settled store unreadable; no write attempted'
 LOOP_JUDGMENT = ('an untyped or empty loop is never filed or dropped by a run; settle its receipt_identity '
-                 'with a dropped receipt through handoff.py settle-identity')
+                 'with a supported evidence receipt through handoff.py settle-identity')
 
 
 def add_unique(report, name, entries):
