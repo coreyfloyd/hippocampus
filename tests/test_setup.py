@@ -264,3 +264,41 @@ def test_setup_refuses_retired_record_even_when_replacing_it(tmp_path):
     assert result.returncode == 1
     assert 'retired bindings.record' in result.stderr and 'record_writes' in result.stderr
     assert profile.read_bytes() == before
+
+@pytest.mark.parametrize('tool', ['claude', 'codex'])
+@pytest.mark.parametrize('consent', [False, True])
+def test_commitments_probe_requires_write_permission(tmp_path, tool, consent):
+    probe = ROOT / 'skills/hippocampus-set-up/scripts/probe.py'
+    marker = tmp_path / 'called.json'
+    writer = tmp_path / 'reader.py'
+    writer.write_text('import pathlib,sys\npathlib.Path(sys.argv[1]).write_text(sys.stdin.read())\nprint(\'{"kind":"commitments","rows":[]}\')\n')
+    request = {'kind': 'commitments', 'session_id': 'fixture', 'repository': 'example/project',
+               'handoff': {'resume': {'open_loops': []}}}
+    result = subprocess.run([sys.executable, str(probe),
+                             *(['--allow-ask-writes'] if consent else []), '--',
+                             sys.executable, str(writer), str(marker)],
+                            input=json.dumps(request), text=True, capture_output=True)
+    if consent:
+        assert result.returncode == 0, result.stderr
+        assert json.loads(marker.read_text()) == request
+        assert json.loads(result.stdout) == {"kind": "commitments", "rows": []}
+    else:
+        assert result.returncode != 0
+        assert not marker.exists()
+        assert 'permission' in result.stderr
+
+@pytest.mark.parametrize('payload,permitted', [
+    ({'kind': 'ticket_status', 'references': ['example/project#7']}, True),
+    ({'kind': 'waiting_status', 'references': []}, True),
+    ({'kind': 'open_ticket_search', 'query': 'fixture'}, True),
+    ({'kind': 'unexpected'}, False), ([], False),
+])
+def test_setup_probe_read_only_and_invalid_requests(tmp_path, payload, permitted):
+    probe = ROOT / 'skills/hippocampus-set-up/scripts/probe.py'
+    marker = tmp_path / 'called'
+    invocation = [sys.executable, '-c',
+                  'import pathlib,sys;pathlib.Path(sys.argv[1]).touch();sys.exit(7)', str(marker)]
+    result = subprocess.run([sys.executable, str(probe), '--', *invocation],
+                            input=json.dumps(payload), text=True, capture_output=True)
+    assert marker.exists() is permitted
+    assert result.returncode == (7 if permitted else 1)

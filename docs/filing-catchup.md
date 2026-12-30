@@ -186,15 +186,14 @@ when the sweep is scoped to one directory. An unreadable or unparseable handoff
 holds back closing hidden copies by their own values; their rows name that handoff
 and remain dry run until it can be read. The sweep keeps their handoffs.
 
-Untyped and empty loops are never filed: each is dropped with a recorded reason.
+Catch-up never files untyped or empty loops itself. A matching receipt can settle an untyped loop as filed or done with a non-empty evidence destination, or as dropped with a recorded reason. Empty loops require dropped.
 Such a row's `identity`, repeated as its `receipt_identity`, adds a reserved
 `type`: `untyped_loop` for a loop with context but no session-item type, or
 `empty_loop` for an untyped loop without context, so an empty loop and an
 untyped loop of the same text are never one row. Settle it with a receipt naming that
 identity, `disposition: "dropped"` and the reason, through
 `handoff.py settle-identity --receipts FILE`, the carry step's own writer and
-store; any other disposition is refused as invalid, and a store row with another
-disposition settles nothing. The next report lists the loop under `already_settled`
+store. For an untyped loop, filed/done evidence is also accepted; unsupported dispositions and missing destination evidence settle nothing. The next report lists the loop under `already_settled`
 with the receipt's `reason`. The sweep never files a loop so settled, reading the
 settled-identity store beside its handoff store; the handoff's report row gives the
 number it skipped as `settled_loops`. A run reads the store again before each write:

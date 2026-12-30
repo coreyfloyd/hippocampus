@@ -121,8 +121,17 @@ settles only with both receipts, and the handoff's `resume.ask_links` then links
 ask. If the ask fails or no ask binding is set, the item stays carried: give it the
 same R2 or R5 row, with `owed: true`, next time, and only the ask is filed. Until its
 ask has a receipt, an R1 or R6 row for an item whose comment or ticket was written, or
-may have been (`uncertain`), is refused: that write is no reason to drop it. See
+may have been (`uncertain`), is refused: that write is no reason to drop it. Recorded marks and equivalent short ticket references, ticket URLs or comment URLs
+likewise cannot replace an unconfirmed ask while owed asks is enabled. Text-only
+legacy entries and identity-bearing copies receive the same protection; disabling
+the setting permits valid ticket-only settlement. See
 [INTERFACE.md](../../INTERFACE.md#owed-work-asks). Claude Code and Codex behave the same.
+
+Keep the returned `original_request` unchanged, including one inside `writer_ask`.
+It is the complete request and original writer proof, not a prompt to rewrite.
+Retry through the module with the returned item; preserve nulls and omitted fields,
+and keep recommendations outside the request. An older attempted ask without proof
+stays carried with its refusal; never rebuild missing fields from prose.
 
 A `commitments` read may file asks and return `settlements`, which pickup applies,
 so a caller that must not write skips it with `--no-commitments`. `ticket_status`,

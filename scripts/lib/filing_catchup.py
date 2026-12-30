@@ -477,11 +477,17 @@ def file_item(source, decision, plan, ask, anchored_commitments=False):
 
 def deliver_ask(ask, payload, row):
     """Deliver one owned ask through the ask writer's lookup/write identity and receipt protocol."""
-    if not payload.get('owner_agent') and not (ask or {}).get('routed_owner'):
+    original_binding = (payload.get('original_request') or {}).get('binding', ask) or {}
+    if not payload.get('owner_agent') and not original_binding.get('routed_owner'):
         raise ValueError('catch-up asks require a configured, carried or routed durable agent owner')
     result = record_write.execute(ask, 'asks', payload, row)
     if result['status'] == 'filed':
-        checklist.require_ask_receipt(ask, result.get('receipt'), payload)
+        try:
+            checklist.require_ask_receipt(ask, result.get('receipt'),
+                                          {**payload, 'original_request': result['original_request']})
+        except ValueError as error:
+            result.update(status='failed', error=str(error))
+            result.pop('ask_status', None)
     else:
         result.pop('ask_status', None)
     return result
@@ -495,7 +501,7 @@ def deliver_raised_ask(ask, row):
     source = row.get('ask_source')
     if source != 'writer':
         return row
-    if not ask:
+    if not ask and not row['ask'].get('original_request'):
         return {**row, 'error': f'no ask binding to deliver the {source} ask'}
     delivered = deliver_ask(ask, row['ask'], row)
     if delivered['status'] != 'filed':
@@ -505,7 +511,7 @@ def deliver_raised_ask(ask, row):
 
 UNREADABLE = 'settled store unreadable; no write attempted'
 LOOP_JUDGMENT = ('an untyped or empty loop is never filed or dropped by a run; settle its receipt_identity '
-                 'with a dropped receipt through handoff.py settle-identity')
+                 'with a supported evidence receipt through handoff.py settle-identity')
 
 
 def add_unique(report, name, entries):

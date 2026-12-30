@@ -354,6 +354,10 @@ also needs `priority` and `priority_reason`. R3 and R4-to-ask need `choices`.
 With `owed_asks: true` on the plan's record step, R2 and R5 rows also need `owed`;
 the module files an owed item's ask and links it in the handoff (see
 [record](../record/SKILL.md#owed-work)). Do not invoke the ask command for it.
+Preserve each returned `original_request`, including inside `writer_ask`, unchanged
+through handoff and retry. The module reuses the complete original request and writer;
+missing proof stays unresolved. Never rebuild optional fields from visible prose.
+
 A fact about the user (`user_fact: true`) files only through R4 `destination: "ask"` until the
 user answers; the row that then settles it carries `answer`, the choice the user picked. Only
 the item's `approve` choice lets a row be `filed`; any other answer only drops it, with its
@@ -620,6 +624,20 @@ Configured publication records `saved` and `scheduled_receipt`, or `failed` and 
 error; failures retain local reports and filing receipts. Reporting is attempted
 even after filing failures. Enrollment is separate and explicit: a backend refusal
 fails publication and never enrolls the session.
+
+Publication can recover an owed ask before pickup. Only supported per-item
+`settlements` matching the original identity and exact required destination settle
+it; the original local writer proof and saved ask receipt must agree. The ledger,
+handoff and every covered local filing row are reconciled before returning. Accepted
+drops succeed; unrelated filing failures remain. Counts or a publication
+receipt alone settle nothing. Any explicit keep blocks publication settlement for
+all copies of that identity. Same-text saved asks from another producer do not
+confirm legacy debt. Text-only pending markers cannot authorize another producer's
+first ask request. Unknown/unsupported versions, missing or mismatched
+proof, and backend refusal retain work; never retry on another report surface.
+The sender reads its own package version for this invocation; receiving support
+must ship before sender rollout. See the [publication contract](../../INTERFACE.md#durable-checkpoint-and-file-4h).
+
 Setup's profile writer accepts `--scheduled-report` as a JSON command object,
 `null` to remove the binding, or omission to preserve it.
 

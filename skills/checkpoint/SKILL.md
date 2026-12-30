@@ -111,6 +111,10 @@ pass files an owed item's ask after its ticket write and links it in the handoff
 keeps the item carried and names a failed or missing ask binding (see
 [record](../record/SKILL.md#owed-work)).
 
+Preserve each returned `original_request`, including inside `writer_ask`, unchanged
+through handoff and retry. The module reuses the complete original request and writer;
+missing proof stays unresolved. Never rebuild optional fields from visible prose.
+
 For an ask awaiting the user's answer that must be delivered now, use
 `status: "pending"` with `ask_delivery: "requested"`. This explicitly requests
 lookup and delivery; it is not a receipt. Plain pending, dropped, failed,
@@ -275,6 +279,24 @@ Configured publication records `saved` and `scheduled_receipt`, or `failed` and 
 error; failures retain local reports and filing receipts. Reporting is attempted
 even after filing failures. Enrollment is separate and explicit: a backend refusal
 fails publication and never enrolls the session.
+
+Publication can recover an owed ask before pickup. Only supported per-item
+`settlements` matching the original identity and exact required destination settle
+it; the original local writer proof and saved ask receipt must agree. The ledger,
+handoff and every covered local filing row are reconciled before returning. Accepted
+drops succeed; only each covered row's actual diagnostic is cleared, once. Original
+R1 judgments and final row state distinguish emitted failures from silent evidence,
+unbound rows and delivered asks; a retained raw error does not prove emission. Unrelated
+failures and filing-policy refusals remain; publication evidence grants no user
+approval or permission to use an invalid record route. Counts or a publication
+receipt alone settle nothing. Any explicit keep blocks publication settlement for
+all copies of that identity. Same-text saved asks from another producer do not
+confirm legacy debt. Text-only pending markers cannot authorize another producer's
+first ask request. Unknown/unsupported versions, missing or mismatched
+proof, and backend refusal retain work; never retry on another report surface.
+The sender reads its own package version for this invocation; receiving support
+must ship before sender rollout. See the [publication contract](../../INTERFACE.md#durable-checkpoint-and-file-4h).
+
 Setup's profile writer accepts `--scheduled-report` as a JSON command object,
 `null` to remove the binding, or omission to preserve it.
 

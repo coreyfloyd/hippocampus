@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import copy
+from contextlib import contextmanager, nullcontext
+import fcntl
 import json
 import os
 import re
@@ -190,7 +192,7 @@ def argv(command: str | list[str]) -> list[str]:
 def invoke(binding: Mapping[str, Any], request: Mapping[str, Any]) -> dict[str, Any]:
     try:
         result = subprocess.run(argv(binding['command']), input=json.dumps(request), text=True,
-                                capture_output=True, timeout=60)
+                                capture_output=True, timeout=60, cwd=binding.get('cwd'))
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ValueError(str(error)) from error
     try:
@@ -217,57 +219,132 @@ def receipt(response: Mapping[str, Any], expected: Mapping[str, Any]) -> dict[st
 
 def _as_judged(item: Mapping[str, Any]) -> dict[str, Any]:
     """The item without the session's carry bookkeeping, which is not part of the record."""
-    return {k: v for k, v in item.items() if k not in ('keep_record', 'writer_ask', 'delivered_ask')}
+    return {k: v for k, v in item.items() if k not in ('keep_record', 'writer_ask', 'delivered_ask', 'original_request')}
 
 
 def lookup_request(kind: str, key: Mapping[str, str], item: Mapping[str, Any],
                    row: Mapping[str, Any]) -> dict[str, Any]:
     """The one request shape for a lookup and, with its operation replaced, the write."""
-    filing = dict(row)
+    def content(value):
+        result = _as_judged(value)
+        if kind == 'asks':
+            result.pop('recommendation', None)
+            if isinstance(result.get('item'), Mapping):
+                result['item'] = content(result['item'])
+        return result
+
+    filing = {k: v for k, v in row.items() if k != 'original_request'}
+    if kind == 'asks':
+        filing.pop('recommendation', None)
     # A filing row's own copies of the item, its ask payload included, are reduced the same way.
     for name in ('item', 'ask'):
         if isinstance(filing.get(name), Mapping):
-            filing[name] = _as_judged(filing[name])
-    return {'operation': 'lookup', 'kind': kind, 'identity': key, 'item': _as_judged(item), 'filing': filing}
+            filing[name] = content(filing[name])
+    return {'operation': 'lookup', 'kind': kind, 'identity': key, 'item': content(item), 'filing': filing}
+
+
+@contextmanager
+def ask_request_lock():
+    """Use the existing owed-ask ledger for request proof and serialization across retries."""
+    import handoff
+    path = os.path.join(handoff.ledger_dir(), 'owed-asks.jsonl')
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'a+', encoding='utf-8') as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield handle
+
+
+def validate_original_request(value: Any, key: Mapping[str, str]) -> dict[str, Any]:
+    if not isinstance(value, Mapping) or set(value) != {'binding', 'request'}:
+        raise ValueError('missing or malformed original request proof')
+    binding, request = value['binding'], value['request']
+    if (not isinstance(binding, Mapping) or not binding.get('command')
+            or not isinstance(request, Mapping) or set(request) != {'operation', 'kind', 'identity', 'item', 'filing'}
+            or request.get('operation') != 'lookup' or request.get('kind') != 'asks'
+            or request.get('identity') != key or not isinstance(request.get('item'), Mapping)
+            or not isinstance(request.get('filing'), Mapping)):
+        raise ValueError('original request proof does not match the ask identity or protocol')
+    if request['identity'] != identity(request['item']):
+        raise ValueError('original request proof item does not carry its request identity')
+    command = binding['command']
+    if not (isinstance(command, str) and command.strip() or
+            isinstance(command, list) and command and all(_text(token) for token in command)):
+        raise ValueError('original request proof requires a usable writer command')
+    argv(command)
+    return copy.deepcopy(dict(value))
+
+
+def prepare_ask_request(binding: Mapping[str, Any], item: Mapping[str, Any], row: Mapping[str, Any],
+                        *, key: Mapping[str, str] | None = None) -> dict[str, Any]:
+    """Save the complete source request before delivery; absent optional fields stay absent."""
+    key = dict(key) if key else identity(item)
+    supplied = row.get('original_request', item.get('original_request'))
+    provided = 'original_request' in row or 'original_request' in item
+    with ask_request_lock() as handle:
+        handle.seek(0)
+        saved = [json.loads(line) for line in handle if line.strip()]
+        if any(not isinstance(line, Mapping) for line in saved):
+            raise ValueError('malformed original request ledger row')
+        previous = [line.get('original_request') for line in saved if line.get('request_identity') == key]
+        if previous:
+            proof = validate_original_request(previous[0], key)
+            if provided and validate_original_request(supplied, key) != proof:
+                raise ValueError('conflicting original request proof')
+            return proof
+        if provided:
+            validate_original_request(supplied, key)
+            raise ValueError('unverified original request proof; original writer not recorded locally')
+        else:
+            filing = {k: v for k, v in row.items() if k != 'original_request'}
+            proof = {'binding': {**copy.deepcopy(dict(binding)), 'command': argv(binding['command']),
+                                 'cwd': os.getcwd()},
+                     'request': lookup_request('asks', key, item, filing)}
+            validate_original_request(proof, key)
+        handle.seek(0, os.SEEK_END)
+        handle.write(json.dumps({'request_identity': key, 'original_request': proof}) + '\n')
+        handle.flush()
+        os.fsync(handle.fileno())
+        return proof
 
 
 def execute(binding: Mapping[str, Any], kind: str, item: Mapping[str, Any], row: Mapping[str, Any],
             *, context: Mapping[str, Any] | None = None,
             key: Mapping[str, str] | None = None) -> dict[str, Any]:
-    """A failed lookup blocks writes. Missing write acknowledgement is uncertain.
-
-    ``key`` replaces the item's own identity, for a second write about the same item.
-    """
+    """Lookup before write; asks reuse their complete saved request and original writer lock."""
     output = copy.deepcopy(dict(row))
     phase = 'lookup'
     try:
         key = dict(key) if key else identity(item)
         check_request(kind, item, row)
         request = lookup_request(kind, key, item, row)
-        if context is not None:
+        if kind == 'asks':
+            proof = prepare_ask_request(binding, item, row, key=key)
+            output['original_request'] = proof
+            binding, request = proof['binding'], proof['request']
+        elif context is not None:
             request.update(context)
-        found = invoke(binding, request)
-        if kind == 'tickets' and 'tickets' in found:
-            output['tickets'] = found['tickets']
-        if found.get('status') == 'found':
-            saved = receipt(found, key)
-        elif found == {'status': 'not_found'}:
-            phase = 'write'
-            response = invoke(binding, {**request, 'operation': 'write'})
-            if kind == 'tickets' and 'tickets' in response:
-                output['tickets'] = response['tickets']
-            if response.get('status') != 'saved':
-                raise ValueError('write ended without a usable receipt')
-            saved = receipt(response, key)
-        else:
-            raise ValueError('malformed lookup: expected found receipt or not_found')
+        with ask_request_lock() if kind == 'asks' else nullcontext():
+            found = invoke(binding, request)
+            if kind == 'tickets' and 'tickets' in found:
+                output['tickets'] = found['tickets']
+            if found.get('status') == 'found':
+                saved = receipt(found, key)
+            elif found == {'status': 'not_found'}:
+                phase = 'write'
+                response = invoke(binding, {**request, 'operation': 'write'})
+                if kind == 'tickets' and 'tickets' in response:
+                    output['tickets'] = response['tickets']
+                if response.get('status') != 'saved':
+                    raise ValueError('write ended without a usable receipt')
+                saved = receipt(response, key)
+            else:
+                raise ValueError('malformed lookup: expected found receipt or not_found')
         output.update(status='filed', receipt=saved, destination=saved['destination'])
         output.pop('error', None)
-    except ValueError as error:
+    except (ValueError, OSError) as error:
         output.update(status='failed' if phase == 'lookup' or isinstance(error, Rejected) else 'uncertain',
                       error=f'{phase}: {error}')
         if isinstance(error, Rejected) and isinstance(error.ask, Mapping):
-            # The writer matched no destination: its ask goes to the user; nothing is guessed.
             output['writer_ask'] = copy.deepcopy(dict(error.ask))
     return output
 

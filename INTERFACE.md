@@ -112,8 +112,43 @@ listed under `already_settled`, present (possibly empty) on every report. A row 
 cannot place is skipped and listed under `skipped_rows` with its reason; the pass goes on.
 `--scheduled-report COMMAND` invokes the configured adapter as a binding command
 (§6 Binding commands), JSON stdin and JSON stdout. The request is
-`{"operation":"report","kind":"durable_checkpoint","report":{...}}`.
+`{"operation":"report","kind":"durable_checkpoint","package_version":"0.23.0","report":{...}}`.
+`package_version` is optional and comes from the executing package’s own `VERSION`,
+read for this invocation. The example is not a sender constant. An unreadable or
+invalid numeric version is omitted; no other installed package supplies it.
 Success requires `{"status":"saved","receipt":{"destination":"..."}}`.
+A supported response may additionally return root `settlements`, an array of rows
+with exactly `identity: {session_id, produced_at, type, text}`, `disposition`
+(`filed`, `dropped`, `done`) and a nonempty `destination`. Each row names the original
+carried item, not the owed ask’s prefixed identity. A dropped destination is its
+reason. Only this `report` / `durable_checkpoint` operation with a known numeric
+package version from 0.23.0 supports these rows; the consumer omits the field for
+0.22.0, absent, invalid or unknown versions. Commitments-read support proves nothing
+about publication support. Invalid arrays fail publication without settling items.
+
+A publication receipt or aggregate counts prove no item was saved. Settlement
+requires the exact carried identity and required destination. For an owed ask,
+the package checks the unchanged original request against its locally saved
+original-writer proof before invoking only that writer’s lookup; the found receipt
+must confirm the original owed-ask identity, saved owner and exact destination.
+Carried command/cwd fields alone authorize no execution. Missing, stale, mismatched
+or unsupported evidence leaves work carried, as do explicit keeps and protected
+drops. If any filing row explicitly keeps a copy, publication cannot settle that
+identity or remove any of its carried copies, regardless of row order. Original requests travel unchanged inside `report.unfiled` items and
+`report.items` filing rows; recommendations stay outside the executable request.
+
+Accepted evidence writes settlement receipts, settles the ledger and rewrites every
+covered filing row in the handoff and local report before the checkpoint returns.
+Accepted drops succeed without a record binding. Only the covered rows' resolved
+filing failures are cleared once per row in their actual emitted format; unrelated
+failures remain. A retained raw error alone does not prove that a failure was emitted: original
+R1 judgments and final row state exclude silent evidence, unbound and delivered-ask rows. Publication evidence cannot override filing policy: invalid record
+routes, missing owed judgments and unapproved user facts remain carried with their
+failures. The next pickup and a retry see the
+same result; a recovered ask is not written twice. A backend must accept the optional
+root version before sender rollout. An old receiver’s refusal keeps work and the
+local publication error; no alternate publication is attempted. Source delivery
+does not authorize installation, release or enabling owed asks.
 The adapter publishes filed and unfiled items on Scheduled, including failed
 passes. Refused/malformed responses are errors and exit 1; the local report remains.
 Without an adapter, local filing can succeed but Scheduled delivery is unproven.
@@ -146,9 +181,9 @@ warning. Catch-up reports an inventory error for a typed item without its own `s
 and `produced_at`, and any loop whose session or time would come from the file's name or
 modification time, or a typed item with no `context`. An empty loop (no `type` and no
 `context`) is named by its handoff's session,
-`written_at` and position (`open_loops[N]`). Untyped and empty loops are never filed, and a run
+`written_at` and position (`open_loops[N]`). Catch-up never files untyped and empty loops, and a run
 judgment for one fails: inspect gives each an `identity` and `receipt_identity` with the reserved
-type `untyped_loop` or `empty_loop`, and only a `dropped` receipt with a reason, recorded through
+type `untyped_loop` or `empty_loop`, and a receipt with a reason (`dropped` for empty loops; `filed`, `done` or `dropped` for untyped loops), recorded through
 `settle-identity`, settles it; the report then lists it under `already_settled` with that reason,
 and the sweep never files it. Its session and time must be non-blank strings and the time
 an ISO time with a timezone, else the loop is a loop error. An empty loop's identity names a slot
@@ -426,7 +461,7 @@ returned, so a broken hook never blocks a session.
 | `ledger-file PATH --cwd D --session-id ID` | Record a file a shell-driven edit changed. |
 | `ledger-artifact --location L --disposition keep\|remove [--status pending\|recorded\|removed] --session-id ID --cwd D` | Record, link, or retire a published artifact. The one command any publishing tool calls. |
 | `ledger-prune [--days N] [--apply]` | Remove old repository snapshots from the session ledgers ([ledger pruning](#ledger-pruning)). |
-| `settle-identity --receipts FILE` | Record settlement receipts, one JSON object per line: `identity` (`session_id`, `produced_at`, `type`, a session-item type, and `text`, the item's `context`; or a catch-up `receipt_identity` with type `untyped_loop` or `empty_loop`), `disposition` (`captured`, `dropped`, `filed`, `applied`, `recorded` or `done`; only `dropped` for `untyped_loop` and `empty_loop`), a one-line `reason`, `destination` (a string or `null`), `settled_at` (with timezone) and `settled_by` (a session id); no other fields. Validates every row, then appends the valid rows whose identity has no receipt yet under an exclusive lock, in one write that is synced to disk and starts on a new line even after a torn last row, so a retry adds nothing twice. Prints `{"written": N, "skipped": N, "invalid": [{"line": L, "error": E}]}`; exit 1 when any row is invalid, which is never written. |
+| `settle-identity --receipts FILE` | Record settlement receipts, one JSON object per line: `identity` (`session_id`, `produced_at`, `type`, a session-item type, and `text`, the item's `context`; or a catch-up `receipt_identity` with type `untyped_loop` or `empty_loop`), `disposition` (`captured`, `dropped`, `filed`, `applied`, `recorded` or `done`; `filed`, `done` or `dropped` for `untyped_loop`; only `dropped` for `empty_loop`), a one-line `reason`, `destination` (a string or `null`), `settled_at` (with timezone) and `settled_by` (a session id); no other fields. Validates every row, then appends the valid rows whose identity has no receipt yet under an exclusive lock, in one write that is synced to disk and starts on a new line even after a torn last row, so a retry adds nothing twice. Prints `{"written": N, "skipped": N, "invalid": [{"line": L, "error": E}]}`; exit 1 when any row is invalid, which is never written. |
 | `is-interactive [JSON]` | Exit 0 for an interactive session, 1 for a headless entry point or a subagent (`agent_id` in the payload). |
 | `state-dir`, `config-get KEY` | Where handoffs are stored, and one configured value. |
 | `keep-warm on&#124;off [--cwd D] [--session-id ID]` | Explicit activation/cancellation. Off by default; only while waiting for a specific result/reply that will message this session, expected within about two hours. Repeated on never renews the activation. |
@@ -726,14 +761,17 @@ included, the helper writes a settlement receipt under the current session id, m
 the item settled in that session's ledger and leaves it out of the report. A `filed`
 or `done` receipt keeps `destination`; a `dropped` receipt keeps the reason in
 `reason`. A row that matches nothing is reported and changes nothing. A failed or
-invalid response, or no current session id, settles nothing. An untyped loop settles
-only as `dropped`.
+invalid response, or no current session id, settles nothing. An untyped loop settles as `filed`, `done` or `dropped` with matching identity and destination evidence. Empty loops still require `dropped`. Decisions, lessons, knowledge and commitments cannot be dropped by this read. Explicit pending no-rule filing judgments preserve their kept copies despite another copy’s receipt.
 
-One row does not settle: a `filed` row for an [owed item](#owed-work-asks) whose ask
+With owed asks enabled in the current user profile, one row does not settle: a `filed` row for an [owed item](#owed-work-asks) whose ask
 has no receipt, when its `destination` is a ticket reference the owed-ask list holds
 for the item (the item's own ticket, the filing row's destination or the write's
-receipt destination, matched exactly). The item stays carried, the row is reported,
-and the next filing attempt files the ask. A `filed` row with any other destination,
+receipt destination, including equivalent short references, ticket URLs and comment URLs). The item stays carried, the row is reported,
+and the next filing attempt files the ask. When the setting is off, valid ticket-only
+settlements work. Recorded marks cannot bypass an unconfirmed owed ask while enabled;
+legacy text-only copies and identity-bearing copies use the same guard. Text
+matches carry outstanding debt and ticket references, but a saved-ask confirmation
+counts only for its original producer identity; text-only debt remains unresolved. A `filed` row with any other destination,
 taken as naming an ask, or a `done` row, settles it.
 
 ## 5. Hooks
@@ -988,11 +1026,28 @@ A per-kind record-write command receives one JSON
 request on stdin and returns one JSON response on stdout. `lookup` and `write`
 carry the item as filing judged it and the filing row with the unchanged identity:
 neither the `item` nor an item copy inside the filing row holds the item's
-`keep_record`, `delivered_ask` or the writer's earlier ask (`writer_ask`). Claude Code and Codex send
+`keep_record`, `delivered_ask`, `original_request` or the writer's earlier ask (`writer_ask`). Claude Code and Codex send
 the same requests, asks included. Before any
 write, lookup returns either `{"status":"not_found"}` or
 `{"status":"found","receipt":{"identity":<same identity>,"destination":"durable location"}}`.
 A write returns `{"status":"saved","receipt":<same receipt shape>}`.
+
+Before an ask writer is invoked, the existing `owed-asks.jsonl` ledger saves an
+`original_request` object: `binding` holds the expanded executable command and
+working directory; `request` holds the complete `lookup` request. A write changes
+only `operation` to `write`. Failed delivery carries the proof on the item;
+a writer question carries it inside `writer_ask`. Record, checkpoint, pickup
+and sweep journal intents/follow-ups preserve it unchanged, including explicit nulls and omitted optional fields.
+Recommendation metadata stays outside the request. Retry looks up with the same
+request and writer under the existing ledger lock, then validates the receipt
+against that original owner. A carried proof alone does not authorize a command:
+the existing local request-proof ledger must confirm the exact original writer
+and request before replay. Unverified proof stays unresolved. For a new owed ask,
+identity text and payload context both have the `Owed work: ` prefix; display text
+and the carried source item's identity remain unchanged. A mismatched saved proof
+is refused before lookup, never rewritten to another identity. A saved success with a lost reply therefore needs
+no second write. A carried writer question or previously attempted owed ask
+without proof stays unresolved; the package does not reconstruct it from prose.
 
 Ticket requests validate `item.anchor` before invoking the binding: an object,
 omission or null is supported; any other shape produces a structured failure
@@ -1032,7 +1087,8 @@ delivery does not substitute for a capture receipt.
 
 The ask command receives `text`, source `session_id`, `directory`, linked
 `ticket` or null, and `choices`. With `owner_agent` configured in the binding,
-its value overrides any carried owner in every writer invocation. The writer
+its value sets the owner before the first delivery. A retry uses the saved original
+request and its original owner binding. The writer
 must store this durable agent as owner, never substitute the user or source
 session, and acknowledge only after ownership is saved. For configured ownership the
 acknowledgement is a JSON object in `receipt` with `owner_agent` equal to the
@@ -1218,7 +1274,14 @@ script does not execute this binding; the agent owns this read. The `ticket_stat
 A `commitments` read may file asks, and says what it filed or found finished in
 `settlements`; a caller that must not write skips it with `--no-commitments`. Record
 changes otherwise run through per-kind record writes in the package record step. The
-package supplies no record service.
+package supplies no record service. During setup, disclose that a commitments
+probe can create real asks and obtain explicit permission before invoking it.
+Without permission skip that probe; a read-only ticket-status probe can prove
+read access instead. The setup skill's executable `scripts/probe.py` gate refuses
+a commitments command without `--allow-ask-writes`; the agent sets that flag only
+for the agreed request after permission. Tool-native invocations use the same
+agent permission gate. This attended setup helper is separate from pickup and
+sweep, which never execute record-read bindings.
 
 Requests and responses have fixed fields. No additional, free-form, or
 tracker-specific fields are permitted. Skill authors put additional context in
@@ -1350,6 +1413,11 @@ when `run` receives `--decisions`. Without decisions it writes a watch-only
 inventory, even with act configured. The agent performs every profile binding
 call, following its `command` and `instructions` as during a checklist wrap.
 The agent executes record writes as described in `skills/record/SKILL.md`; the package never executes record-read or persist bindings.
+An owed R5 retry whose destination matches a ticket confirmed by an identity-matched
+saved receipt in its owed-ask record consumes zero new-ticket quota; every genuinely new destination remains subject
+to the configured `sweep.new_ticket_limit`. Lookup, original-request proof and
+both receipt requirements still apply. Proposed targets, including valid-looking ticket
+references without a confirmed receipt, still reserve capacity.
 With `owed_asks` on, an R2 or R5 decision says `owed`; one that does not is `failed`,
 naming the field. When `complete` confirms the comment or new ticket of an owed item,
 it returns `phase: "planned"` with an `ask` intent carrying the [owed-work ask](#owed-work-asks).
@@ -1535,7 +1603,14 @@ For per-kind record writes, `receipt` is the complete object returned by the
 record-write command: its `identity` must match the planned item and its
 `destination` must match the result's destination. Preserve any additional
 receipt fields unchanged in results, reports, and undo requests. Ask and persist
-receipts remain nonempty strings.
+receipts without preserved request proof retain their existing format. An ask
+with `original_request` requires the complete saved receipt object, matching
+the original identity, destination and owner. Sweep verifies carried proof
+against the local request ledger before exposing an executable ask intent and
+again before accepting its result. Current profile policy still applies; a
+changed or removed ask binding cannot replace the proven original writer.
+The driving agent uses the shared ask lookup/write lock and exact saved request;
+the sweep engine executes no ask binding. Missing or unverified proof stays unresolved.
 
 A missing result is `uncertain`. Missing or malformed acknowledgements and
 lost replies must never be reported as failed. `complete` commits the sweep journal
@@ -1744,7 +1819,8 @@ the record-write protocol. The item names `entry`, `author`, `author_role`, and
 `scope` names exactly one of `{"area": "..."}`, `{"repository": "owner/repo"}` or
 `{"project": "slug"}`. The writer chooses the folder from the scope; the package
 supplies none. A writer that cannot place the scope answers `failed` with an `ask`
-(`text`, `choices`, the request's `identity` and `item`). The module keeps the item
+(`text`, `choices`, the request's `identity` and `item`, plus any supplied optional fields).
+The module preserves all supplied fields and keeps the item
 and adds the ask, owned as configured, to the filing report's `asks`; the agent
 files it through the ask binding; durable checkpoint and catch-up deliver it through
 the ask writer. The carried item keeps it as `writer_ask`, so a later wrap does not
@@ -1873,3 +1949,28 @@ the checkpoint skill's five-minute self-started pass before provider restart gui
 The shared `scripts/lib/context_checkpoint.py` begin/run/status command owns its
 monotonic deadline and bounded subprocess groups; it never retries failed steps or
 renews an existing pass. Saved progress is retained on failure or expiry.
+
+
+### Pickup continuation reconciliation
+
+Pickup reconstructs the wrap’s `Unfiled items:` continuation from exact remaining
+identities and whole contexts, including spilled ledger items. It never removes
+substrings from another context. Candidate lists use the same local receipt filter,
+without copying a chain or invoking a record binding.
+
+Ask links request read-only `waiting_status` for exactly their references. Supply
+its validated output to `pickup_record.py --waiting-status FILE`. Only answered or
+resolved references are pruned from displayed links and the successor ledger;
+unanswered, unavailable, ambiguous and unverified links remain. No commitments
+write is needed for this check.
+
+With pickup filing enabled and owed asks on, missing ask binding or owner prevents
+filing preparation before any ticket comment. Successful ticket receipts remain
+available if the following ask fails: `ask_status` names the ask outcome and the
+failure line says `ask write`, while retry reuses the original request and existing
+ticket receipt. Publication recovery clears only that emitted diagnostic.
+
+Deliberate pending no-rule keeps preserve the original carry/receipt identity through
+successor checkpoints, including artifacts and untyped loops, until explicit completion.
+Candidate refresh failures retain the readable original continuation and expose
+`record_helper_failed` with a helper diagnostic on that candidate.

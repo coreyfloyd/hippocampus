@@ -453,6 +453,15 @@ and successor handoffs, and prevent concurrent or delayed duplicates. Found
 identities return `already_written` with their original receipt and destination.
 A failed identity lookup blocks writing.
 
+Original-request proof remains in journal items and ask follow-ups, separate
+from record payloads. Sweep checks the existing local request-proof ledger before
+exposing a retry and before accepting its result. The agent uses the exact proven
+original request, command, working directory and owner with the shared ask
+lookup/write lock, including when the current ask binding changed or was removed.
+The selected profile still governs owed-ask policy. An original ask needs its full
+saved receipt with matching identity, destination and original owner; missing,
+changed or unverified proof keeps the source without a replacement ask.
+
 Completion takes an array of write ids and results: `written` or
 `already_written` (receipt and destination), `failed` (error, no write occurred),
 or `uncertain`. Missing results are uncertain. It records the results, rechecks
@@ -495,7 +504,12 @@ names matching tickets. Retained work and errors are the `filing_outcomes` rows
 whose outcome is not `written`, `already_written` or `dropped`. A save refuses a
 journal another process changed or replaced since this one read it. The
 default new-ticket limit is 10 across the entire run. Each planned creation
-reserves capacity, conservatively including failures, unknown results and
+reserves capacity, except an owed R5 retry whose destination matches a ticket
+confirmed by an identity-matched saved receipt in its owed-ask record: that retry reserves zero new tickets.
+A proposed target alone, even a valid ticket reference, is not confirmation.
+A different destination still spends capacity. This applies at zero and non-default
+configured limits, without changing ask proof or settlement requirements.
+Other planned creations conservatively include failures, unknown results and
 identities later found to exist. One tripwire ask names affected directories
 and leaves excess work unfiled. Unknown results keep their source until a later
 run's identity lookup resolves them.

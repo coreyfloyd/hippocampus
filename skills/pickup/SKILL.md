@@ -212,6 +212,10 @@ report why unavailable before delivering the briefing. Validation establishes
 response shape and requested-reference coverage, not independent record accuracy;
 attribute the state to the binding and do not invent additional current state.
 
+Preserve each returned `original_request`, including inside `writer_ask`, unchanged
+through handoff and retry. The module reuses the complete original request and writer;
+missing proof stays unresolved. Never rebuild optional fields from visible prose.
+
 A `commitments` response may carry `settlements`: items of the handoff the read
 filed, dropped or found done. The helper writes a settlement receipt for each one
 that matches and leaves it out of the report, so do not list it as open. Render its
@@ -257,8 +261,11 @@ files nothing; the durable checkpoint is the only filing path.
    every entry of `inherited_to_file.items` in `resume.open_loops`, unchanged,
    including each copy of an identity that appears more than once (`count` counts
    identities). Rows index those positions; write rows only for the items you file.
-   When the user profile has no `ask.owner_agent` or `ask.routed_owner`, write no ask-bound row (R3, or R4
-   with `destination: ask`): the pass would refuse the whole set.
+   Before an ask-bound row (R3, or R4 with `destination: ask`), require a configured
+   `ask.owner_agent`, `ask.routed_owner`, a carried owner, or a proven original request.
+   Check ownership only for items that need asks; an approved user decision does not
+   require an ask owner merely because another item owes an ask. Native captures
+   can still need asks for choices or proposals.
 3. Run [checkpoint with `durable`](../checkpoint/SKILL.md#checkpoint-with-durable):
    `<checkpoint.sh> --durable --user-profile <user-profile> --filing <rows.json> --report <report-path>`.
 
@@ -314,3 +321,32 @@ wait: retain any resulting work as a separate item until independently finished.
 Preserve original item identity and source anchors through pickup and sweep.
 Handoffs, asks and sweep records are primary; reconstruct conversation history
 only as a fallback to locate a missing source, then verify it through the reader.
+
+With owed asks enabled, equivalent short ticket references, ticket URLs and comment
+URLs cannot replace a missing owed ask. With the setting off, valid ticket-only
+settlements work. A durable checkpoint may already have recovered the ask during
+publication; use its reconciled receipts and carry rather than filing it again.
+
+
+### Accurate continuation
+
+Keep explicit pending no-rule filing copies visible even when another copy has a
+settlement receipt. Commitments reads may drop progress and open loops (and
+artifacts), but never decisions, lessons, knowledge or commitments. Exact evidence
+may settle an untyped loop as filed or done as well as dropped.
+
+Render refreshed candidate and `Unfiled items:` text whole: repeated or nested
+contexts are independent items. Do not edit one context by removing another’s text.
+
+Run each prepared read-only `waiting_status` request for ask links. Pass the exact
+response through `pickup_record.py --waiting-status FILE`; answered/resolved links
+are removed from successor carry, while unavailable or unverified links remain.
+Pickup checks the ask binding and owner before preparing owed filing. After a ticket
+succeeds and its ask fails, report the successful ticket receipt separately from
+`ask_status` and its `ask write` failure; retry only the missing work with the
+preserved original request.
+
+Deliberate pending no-rule keeps preserve the original carry/receipt identity through
+successor checkpoints, including artifacts and untyped loops, until explicit completion.
+Candidate refresh failures retain the readable original continuation and expose
+`record_helper_failed` with a helper diagnostic on that candidate.

@@ -349,7 +349,8 @@
       "items": [
         "checkpoint writes without committing; checklist runs the spine and writes via checkpoint.",
         "pickup reads the same handoffs in either tool, grouping sibling worktrees before other subjects.",
-        "handoff-prompt, wip, improve-harness and slim-harness complete the seven-skill surface."
+        "handoff-prompt, wip, improve-harness and slim-harness complete the seven-skill surface.",
+        "Pickup refreshes candidates and continuation from exact remaining identities; refresh failures preserve readable continuation with a named diagnostic. Explicit keeps preserve original artifact and untyped-loop receipt identities through successor checkpoints until explicit completion. Protected drops are refused; evidenced untyped completion is accepted. Read-only waiting status prunes answered ask links from successors. Owed filing prerequisites precede comments; failed asks retain successful ticket receipts."
       ]
     },
     {
@@ -358,7 +359,8 @@
       "items": [
         "Spine: record, knowledge, lessons, persist, handoff. The first four are slots.",
         "The checklist engine checks and composes; it does not execute skills or write a handoff.",
-        "Handoffs, ledger, compaction backups and checklist state live outside either tool's data area."
+        "Handoffs, ledger, compaction backups and checklist state live outside either tool's data area.",
+        "Durable publication: versioned per-item proof reconciles ledger, handoff and every covered filing row; accepted drops succeed and each actually emitted covered diagnostic clears once. Original R1 judgments and final row state exclude silent evidence, unbound rows and delivered asks; retained raw errors alone do not prove failure emission. Unrelated failures and filing-policy refusals remain. Any explicit keep preserves all copies. Same-text markers never authorize another producer\u2019s first ask or confirm its debt."
       ]
     },
     {

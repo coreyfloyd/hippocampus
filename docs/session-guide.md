@@ -84,6 +84,26 @@ provider prompt cache expires (about an hour after last activity in Claude Code)
 and before idle compaction, using cached, uncompacted context.
 
 
+If publication recovers a failed owed ask, supported per-item evidence updates the
+ledger, every covered filing row, handoff and local report before returning.
+Accepted drops succeed, and unrelated filing failures remain. Each covered diagnostic
+is cleared once, only when its producer emitted a failure. Silent R1 evidence,
+unbound rows and delivered asks retain no authority to clear another item’s diagnostic;
+an old raw error alone is insufficient. Publication proof does not override filing policy or user approval.
+Pickup then sees the same result,
+and retry finds the saved ask. Counts and a report destination alone cannot clear
+work. Unsupported or mismatched evidence and publication refusal leave it carried.
+An explicit keep on any copy prevents publication from settling that identity.
+An unrelated saved ask with the same text cannot confirm legacy owed work.
+Text-only pending markers cannot authorize another producer's first ask request.
+Sweep also retains original-request proof in its journal and deferred asks. It
+checks that proof against the local ledger, preserving the original writer,
+working directory, request and owner even after a profile binding changes or is
+removed. Only the matching saved receipt settles the source; unverified proof
+stays unresolved. The current profile still governs whether owed asks are required.
+This source behavior does not enable owed asks or authorize rollout; the receiving
+adapter must support the versioned [publication contract](../INTERFACE.md#durable-checkpoint-and-file-4h).
+
 ### Finish a task with a profile bound
 
 A test run passes and the tool hook reminds you to wrap. Invoke `checklist`.
@@ -766,10 +786,19 @@ owed-asks.jsonl                         # append-only JSON lines
 ├── identity                            # session_id, produced_at, text (the item's context)
 ├── text                                # instead, for an item without its own session and time
 ├── tickets                             # ticket references known when the write was noted
-└── asked                               # true on the line added once the ask has its receipt
+├── ticket_receipt                      # confirmed identity-matched ticket receipt for quota retries
+├── asked                               # true on the line added once the ask has its receipt
+├── request_pending                     # a new record write precedes the first ask attempt
+├── request_identity                    # separate request-proof row: the ask's exact identity
+└── original_request                    # proof row: original binding and complete protocol request
 ```
 
-No example is required: it is a list of item names, outside the three captured
+Request-proof rows share this file but do not mark an item owed. For a new owed
+ask, request identity and payload context both use `Owed work: ` plus the original
+context; display text and the carried item's identity keep the original context.
+A saved proof with mismatched identity and payload remains unresolved.
+
+No example is required: these are bookkeeping rows, outside the three captured
 output formats above.
 
 ### Pre-compaction backups
@@ -875,3 +904,22 @@ lookup. That writer chooses the folder from the record's scope; a scope it canno
 place comes back as an ask. Missing words, source, bindings, or receipts keep the item
 carried. The documents record write refuses decisions.
 See the [record contract](../skills/record/SKILL.md#decision-records) for fields.
+
+### Original ask requests on retry
+
+Before first delivery the ask writer path saves the complete request in the existing
+owed-ask list. A failed delivery carries `original_request`; a writer question keeps
+it inside `writer_ask`. Both providers preserve that data through record, checkpoint,
+pickup and retry. Null and absent fields remain distinct, recommendation metadata
+stays separate, and retry invokes the original writer with the original request.
+A lookup finds a saved ask after a lost reply, avoiding a second write. Older
+attempted asks without proof stay unresolved instead of being rebuilt from prose.
+
+
+Pickup continuation uses exact remaining item identities to rebuild the wrap’s
+unfiled line and candidate text. Explicitly kept copies remain visible; protected
+record types cannot be dropped by a commitments read. Evidenced untyped loops can
+settle as filed or done. Ask links use read-only waiting status: answered/resolved
+links leave successor handoffs, while uncertain reads preserve them. Missing ask
+filing prerequisites stop pickup before ticket comments. A later ask failure names
+its own outcome and retains the successful ticket receipt for safe retry.

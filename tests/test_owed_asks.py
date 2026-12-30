@@ -100,8 +100,9 @@ def test_comment_and_new_ticket_each_get_a_ticket_receipt_and_an_ask_receipt(tmp
     asks = [request['item'] for request in writes(tmp_path, 'asks')]
     assert [ask['ticket'] for ask in asks] == [TICKET, second['receipt']['destination']]
     for ask, item in zip(asks, items):
-        assert {key: ask[key] for key in ('session_id', 'produced_at', 'context')} == {
-            key: item[key] for key in ('session_id', 'produced_at', 'context')}
+        assert {key: ask[key] for key in ('session_id', 'produced_at')} == {
+            key: item[key] for key in ('session_id', 'produced_at')}
+        assert ask['context'] == 'Owed work: ' + item['context']
         assert ask['text'] == item['context']
     assert asks[0]['owed_by'] == 'the maintainer' and asks[0]['choices'] == ['done', 'later']
     assert asks[1]['choices']
@@ -116,7 +117,7 @@ def test_the_row_says_whether_the_item_is_owed(tmp_path):
     assert [row['status'] for row in output['filing']['items']] == ['filed', 'filed', 'failed']
     assert 'owed' in output['filing']['items'][2]['error']
     assert [request['item']['context'] for request in writes(tmp_path, 'tickets')] == ['Owed', 'Progress note']
-    assert [request['item']['context'] for request in writes(tmp_path, 'asks')] == ['Owed']
+    assert [request['item']['text'] for request in writes(tmp_path, 'asks')] == ['Owed']
     assert [loop['context'] for loop in output['resume']['open_loops']] == ['Unsaid']
 
 
@@ -128,7 +129,9 @@ def test_a_failed_ask_is_the_only_thing_the_next_attempt_files(tmp_path, tool, r
     failed = filing(tmp_path, [item], [row], tool=tool)
     assert failed.returncode == 1
     output = json.loads(failed.stdout)
-    assert output['resume']['open_loops'] == [item]
+    assert [{k: v for k, v in loop.items() if k != 'original_request'}
+            for loop in output['resume']['open_loops']] == [item]
+    assert output['resume']['open_loops'][0]['original_request'] == output['filing']['items'][0]['original_request']
     assert 'ask' in output['filing']['items'][0]['error'] and 'ask_links' not in output['resume']
     user_profile(tmp_path)
     again = filing(tmp_path, [item], [row], tool=tool)
@@ -256,8 +259,8 @@ def sweep_run(sandbox, *, ask=True, routed=False, **row):
     profile.write_text(json.dumps({'name': 'test', 'owed_asks': True, 'record_writes': {'tickets': binding},
                                    **({'ask': dict(binding, **({'routed_owner': True} if routed else {}))} if ask else {})}))
     inspected = json.loads(command(sandbox, 'inspect', '--scope', 'all').stdout)
-    judged = [dict(handoff=candidate['path'], identity=item['identity'], rule='R2', destination=TICKET,
-                   read_status='ok', **row)
+    judged = [{**dict(handoff=candidate['path'], identity=item['identity'], rule='R2', destination=TICKET,
+                     read_status='ok'), **row}
               for candidate in inspected['candidates'] for item in candidate['items']
               if not item.get('judged')]
     (sandbox[0] / 'decisions.json').write_text(json.dumps(judged))
@@ -462,7 +465,7 @@ def test_an_answered_question_about_the_item_is_no_receipt_for_its_owed_ask(tmp_
     (tmp_path / 'asks.json').write_text(json.dumps([{'identity': key, 'destination': 'asks:question'}]))
     result = filing(tmp_path, [item], [comment(owed=True)], tool=tool)
     assert result.returncode == 0, result.stderr
-    assert [row['item']['context'] for row in writes(tmp_path, 'asks')] == ['Finish the report']
+    assert [row['item']['text'] for row in writes(tmp_path, 'asks')] == ['Finish the report']
     assert json.loads(result.stdout)['resume']['ask_links'][0]['ask'] == 'asks:1'
 
 
@@ -489,7 +492,8 @@ def test_an_item_whose_ask_failed_cannot_be_dropped(tmp_path, rule):
     assert filing(tmp_path, [item], [comment(owed=True)]).returncode == 1
     drop = {'index': 0, 'rule': rule, 'status': 'dropped', 'reason': 'Already on the ticket', 'read_status': 'ok'}
     output = json.loads(filing(tmp_path, [item], [drop]).stdout)
-    assert output['resume']['open_loops'] == [item]
+    assert [{k: v for k, v in loop.items() if k != 'original_request'}
+            for loop in output['resume']['open_loops']] == [item]
     assert 'R2 or R5' in output['filing']['items'][0]['error']
 
 
@@ -534,7 +538,14 @@ def test_the_sweep_cannot_drop_an_item_whose_ask_is_missing(sandbox, loop, outco
     if outcome == 'write-uncertain':
         complete(sandbox, run_, ['uncertain'])
     else:
-        complete(sandbox, complete(sandbox, run_), [None, 'failed'])
+        advanced = complete(sandbox, run_)
+        if 'session_id' in loop:
+            complete(sandbox, advanced, [None, 'failed'])
+        else:
+            assert advanced['phase'] == 'completed'
+            assert 'missing original request proof' in advanced['work'][0]['error']
+            assert not any(row['operation'] == 'ask' for row in advanced['work'])
+            assert path.exists()
     judged = sandbox[0] / 'decisions.json'
     inspected = json.loads(command(sandbox, 'inspect', '--scope', 'all').stdout)
     judged.write_text(json.dumps([
@@ -553,11 +564,12 @@ def test_sweep_settles_a_routed_owner_ask_only_with_its_owner(sandbox):
     ask = planned['work'][1]
     assert ask['identity']['text'] == 'Owed work: Finish the report'
     results = sandbox[0] / 'results.json'
-    answer = {'write_id': ask['write_id'], 'status': 'written', 'destination': 'asks:1', 'receipt': 'asks:1'}
+    saved = {'identity': ask['identity'], 'destination': 'asks:1'}
+    answer = {'write_id': ask['write_id'], 'status': 'written', 'destination': 'asks:1', 'receipt': saved}
     results.write_text(json.dumps([answer]))
     refused = command(sandbox, 'complete', '--run-id', planned['run_id'], '--results', str(results), code=1)
     assert 'owner_agent' in refused.stdout + refused.stderr
-    results.write_text(json.dumps([dict(answer, receipt={'owner_agent': 'routed-agent'})]))
+    results.write_text(json.dumps([dict(answer, receipt=dict(saved, owner_agent='routed-agent'))]))
     done = read_run(json.loads(command(sandbox, 'complete', '--run-id', planned['run_id'],
                                        '--results', str(results)).stdout)['report'])
     assert done['phase'] == 'completed' and not path.exists()
@@ -630,3 +642,73 @@ def test_a_resubmitted_returned_row_settles_and_links_the_commented_ticket(tmp_p
     output = json.loads(again.stdout)
     assert output['resume']['open_loops'] == [] and not output['filing']['warnings']
     assert output['resume']['ask_links'] == [{'ask': 'asks:0', 'ticket': TICKET}]
+
+@PROVIDERS
+@pytest.mark.parametrize('limit', [0, 2])
+@pytest.mark.parametrize('retry_destination', [TICKET, 'https://github.com/example/project/issues/7#issuecomment-1', 'example/project#99'])
+def test_existing_ticket_r5_retry_spends_no_new_ticket_quota(sandbox, tool, limit, retry_destination):
+    from test_sweep import decisions
+    from test_sweep_results import new_work
+    sandbox[3]['HIPPOCAMPUS_HARNESS'] = tool
+    path = source(sandbox, loops=[owed_item('Finish existing', session='source')])
+    first = complete(sandbox, sweep_run(sandbox, rule='R5', priority='p2',
+                                        priority_reason='Fixture work', owed=True))
+    complete(sandbox, first, [None, 'failed'])
+    data = json.loads(path.read_text())
+    data['resume']['open_loops'].extend(owed_item('New ' + str(n), n + 2, 'source') for n in range(3))
+    path.write_text(json.dumps(data))
+    import os
+    os.utime(path, (1, 1))
+    config = json.loads(sandbox[2].read_text())
+    config['sweep']['new_ticket_limit'] = limit
+    sandbox[2].write_text(json.dumps(config))
+    args = decisions(sandbox, [dict(new_work(), destination=retry_destination, owed=True),
+                               dict(new_work(), owed=True), dict(new_work(), owed=True), dict(new_work(), owed=True)])
+    result = command(sandbox, 'run', '--scope', 'all', *args, '--user-profile', str(sandbox[0] / 'profile.json'))
+    planned = read_run(json.loads(result.stdout)['report'])
+    tickets = [row for row in planned['work'] if row['operation'] == 'create_ticket']
+    assert len(tickets) == limit + (retry_destination != 'example/project#99')
+    if not tickets:
+        return
+    assert tickets[0]['identity']['text'] == 'Finish existing'
+
+
+@PROVIDERS
+@pytest.mark.parametrize('destination', ['new ticket', 'unknown', 'example/project#nope', '',
+                                        TICKET, 'https://github.com/example/project/issues/7'])
+@pytest.mark.parametrize('status', ['uncertain', None, 'written', 'already_written', 'failed'])
+@pytest.mark.parametrize('limit', [0, 2])
+def test_quota_requires_confirmed_ticket_destination(sandbox, tool, destination, status, limit):
+    """Completion evidence, not a proposed target, authorizes the retry exemption."""
+    import os
+    from test_sweep import decisions
+    from test_sweep_results import new_work
+    sandbox[3]['HIPPOCAMPUS_HARNESS'] = tool
+    path = source(sandbox, loops=[owed_item('Retry', session='source')])
+    first = sweep_run(sandbox, rule='R5', destination=destination, priority='p2',
+                      priority_reason='Fixture', owed=True)
+    done = complete(sandbox, first, [status])
+    if status in ('written', 'already_written') and done['phase'] == 'planned':
+        complete(sandbox, done, [None, 'failed'])
+    os.utime(path, (1, 1))
+    entries = [dict(new_work(), destination=destination, owed=True)]
+    if limit:
+        for n, name in enumerate(('second', 'third', 'fourth'), 2):
+            source(sandbox, name, directory=sandbox[0]/name,
+                   loops=[owed_item('New '+str(n), n, name)])
+            entries.append(dict(new_work(), owed=True))
+    cfg = json.loads(sandbox[2].read_text())
+    cfg['sweep']['new_ticket_limit'] = limit
+    sandbox[2].write_text(json.dumps(cfg))
+    args = decisions(sandbox, entries)
+    rows = json.loads((sandbox[0]/'decisions.json').read_text())
+    for row in rows:
+        row['destination'] = destination if row['identity']['text'] == 'Retry' else 'new ticket'
+    (sandbox[0]/'decisions.json').write_text(json.dumps(rows))
+    result = command(sandbox, 'run', '--scope', 'all', *args,
+                     '--user-profile', str(sandbox[0]/'profile.json'))
+    planned = read_run(json.loads(result.stdout)['report'])
+    tickets = [w for w in planned['work'] if w['operation'] == 'create_ticket']
+    exempt = status in ('written', 'already_written') and destination in (
+        TICKET, 'https://github.com/example/project/issues/7')
+    assert len(tickets) == limit + int(exempt)

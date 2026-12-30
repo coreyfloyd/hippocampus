@@ -1197,7 +1197,10 @@ def save_act(path, report):
 def add_intent(report, row, directory, operation):
     for key in ('item', 'ask'):
         if isinstance(row.get(key), dict):
-            row[key] = checklist.record_write._as_judged(row[key])
+            carried = row[key]
+            row[key] = checklist.record_write._as_judged(carried)
+            if 'original_request' in carried:
+                row[key]['original_request'] = carried['original_request']
     if operation == 'ask' and 'ask_binding' not in report:
         raise ValueError('act report missing ask_binding; replan delivery with the user profile; pending work retained')
     row.update(directory=directory, operation=operation, outcome='intent',
@@ -1208,6 +1211,12 @@ def add_intent(report, row, directory, operation):
     if operation == 'ask':
         row.update(destination='ask', binding='ask')
         row['ask'] = checklist.owned_ask(row['ask'], report.get('ask_binding'))
+        if 'original_request' in row['ask']:
+            try:
+                checklist.record_write.prepare_ask_request(report['ask_binding'], row['ask'], row['ask'],
+                                                            key=row['identity'])
+            except ValueError as error:
+                row.update(outcome='failed', error='ask: ' + str(error))
         row.update({key: row['ask'].get(key) for key in ('choices', 'ticket')})
     elif operation == 'native_step':
         row.update(native_step=row['binding'], unattended=True,
@@ -1503,7 +1512,9 @@ def plan_act(report, discovery, ask, config, path, persist=None):
             elif row.get('binding') != 'ask':
                 operation = {'R2': 'comment', 'R5': 'create_ticket', 'R7': 'edit_document',
                              'R4': 'native_step'}[row['rule']]
-                if operation == 'create_ticket':
+                if operation == 'create_ticket' and not (
+                        checklist.owed_ask_due(row['item']) and
+                        checklist.confirmed_owed_ticket_destination(row['item'], row['destination'])):
                     if created >= config['new_ticket_limit']:
                         row.update(outcome='tripwire', reason='new-ticket limit reached')
                         tripwires[directory] = row['source_handoff']
@@ -1600,6 +1611,13 @@ def load_results(path, work, statuses, ask_binding=None):
                 receipt = checklist.record_write.receipt(row, original['identity'])
                 if row.get('destination') != receipt['destination']:
                     raise ValueError('confirmed write destination must match its receipt')
+            elif original.get('operation') == 'ask' and 'original_request' in original.get('ask', {}):
+                payload = original['ask']
+                checklist.record_write.prepare_ask_request(ask_binding, payload, payload, key=original['identity'])
+                saved = checklist.record_write.receipt(row, original['identity'])
+                if row.get('destination') != saved['destination']:
+                    raise ValueError('confirmed ask destination must match its receipt')
+                checklist.require_ask_receipt(ask_binding, saved, payload)
             elif original.get('operation') == 'ask' and (original.get('ask', {}).get('owner_agent')
                                                          or (ask_binding or {}).get('routed_owner')):
                 checklist.require_ask_receipt(ask_binding, row.get('receipt'), original['ask'])
@@ -1749,14 +1767,24 @@ def raise_owed_ask(report, row, target):
     identity = row['identity']
     row['record_outcome'] = row['outcome']
     item = dict(row['item'], session_id=identity['session_id'], produced_at=identity['produced_at'])
-    if not report['ask_bound']:
-        row.update(outcome='unbound', missing_binding='ask', error='missing ask binding',
-                   reason='Record written; missing ask binding; the item stays carried')
-        return
     try:
+        if 'original_request' not in item:
+            _, name, lines = checklist._owed_asks_lines(item)
+            if not any(line.get('request_pending') and all(line.get(field) == value for field, value in name.items())
+                       for line in lines):
+                raise ValueError('missing original request proof; owed item retained without another ask write')
+            if not report['ask_bound']:
+                row.update(outcome='unbound', missing_binding='ask', error='missing ask binding',
+                           reason='Record written; missing ask binding; the item stays carried')
+                return
         ticket = checklist.owed_ticket(row['rule'], row['binding'], item, row['destination'], target)
-        ask = checklist.owed_ask_payload(item, {'working_directory': row['directory']}, report['ask_binding'],
-                                         ticket)
+        subject = {'working_directory': row['directory']}
+        ask = (checklist.ask_payload(item, subject, report['ask_binding']) if 'original_request' in item
+               else checklist.owed_ask_payload(item, subject, report['ask_binding'], ticket))
+        proof = checklist.record_write.prepare_ask_request(report['ask_binding'], ask, ask,
+                                                          key=checklist.owed_ask_identity(identity))
+        ask = dict(proof['request']['item'], original_request=proof)
+        row['item']['original_request'] = proof
     except ValueError as error:
         row.update(outcome='failed', error='ask: ' + str(error))
         return
@@ -2063,6 +2091,8 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
             # The item as carried, which is what a later R1 or R6 judgment is checked with.
             checklist.note_owed_ask_due(row['item'], target, row.get('destination'))
             if row['outcome'] != 'uncertain':
+                if row.get('binding') == 'tickets':
+                    checklist.note_owed_ticket_receipt(row['item'], row)
                 raise_owed_ask(report, row, target)
         if row.get('owed_for'):
             settle_owed_ask(report, row)
