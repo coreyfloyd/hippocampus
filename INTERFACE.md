@@ -1410,10 +1410,11 @@ when `run` receives `--decisions`. Without decisions it writes a watch-only
 inventory, even with act configured. The agent performs every profile binding
 call, following its `command` and `instructions` as during a checklist wrap.
 The agent executes record writes as described in `skills/record/SKILL.md`; the package never executes record-read or persist bindings.
-An owed R5 retry whose destination matches a ticket in its owed-ask record
-consumes zero new-ticket quota; every genuinely new destination remains subject
+An owed R5 retry whose destination matches a ticket confirmed by an identity-matched
+saved receipt in its owed-ask record consumes zero new-ticket quota; every genuinely new destination remains subject
 to the configured `sweep.new_ticket_limit`. Lookup, original-request proof and
-both receipt requirements still apply.
+both receipt requirements still apply. Proposed targets, including valid-looking ticket
+references without a confirmed receipt, still reserve capacity.
 With `owed_asks` on, an R2 or R5 decision says `owed`; one that does not is `failed`,
 naming the field. When `complete` confirms the comment or new ticket of an owed item,
 it returns `phase: "planned"` with an `ask` intent carrying the [owed-work ask](#owed-work-asks).

@@ -637,10 +637,11 @@ def test_a_resubmitted_returned_row_settles_and_links_the_commented_ticket(tmp_p
 
 @PROVIDERS
 @pytest.mark.parametrize('limit', [0, 2])
-@pytest.mark.parametrize('retry_destination', [TICKET, 'example/project#99'])
+@pytest.mark.parametrize('retry_destination', [TICKET, 'https://github.com/example/project/issues/7#issuecomment-1', 'example/project#99'])
 def test_existing_ticket_r5_retry_spends_no_new_ticket_quota(sandbox, tool, limit, retry_destination):
     from test_sweep import decisions
     from test_sweep_results import new_work
+    sandbox[3]['HIPPOCAMPUS_HARNESS'] = tool
     path = source(sandbox, loops=[owed_item('Finish existing', session='source')])
     first = complete(sandbox, sweep_run(sandbox, rule='R5', priority='p2',
                                         priority_reason='Fixture work', owed=True))
@@ -658,7 +659,48 @@ def test_existing_ticket_r5_retry_spends_no_new_ticket_quota(sandbox, tool, limi
     result = command(sandbox, 'run', '--scope', 'all', *args, '--user-profile', str(sandbox[0] / 'profile.json'))
     planned = read_run(json.loads(result.stdout)['report'])
     tickets = [row for row in planned['work'] if row['operation'] == 'create_ticket']
-    assert len(tickets) == limit + (retry_destination == TICKET)
+    assert len(tickets) == limit + (retry_destination != 'example/project#99')
     if not tickets:
         return
     assert tickets[0]['identity']['text'] == 'Finish existing'
+
+
+@PROVIDERS
+@pytest.mark.parametrize('destination', ['new ticket', 'unknown', 'example/project#nope', '',
+                                        TICKET, 'https://github.com/example/project/issues/7'])
+@pytest.mark.parametrize('status', ['uncertain', None, 'written', 'already_written', 'failed'])
+@pytest.mark.parametrize('limit', [0, 2])
+def test_quota_requires_confirmed_ticket_destination(sandbox, tool, destination, status, limit):
+    """Completion evidence, not a proposed target, authorizes the retry exemption."""
+    import os
+    from test_sweep import decisions
+    from test_sweep_results import new_work
+    sandbox[3]['HIPPOCAMPUS_HARNESS'] = tool
+    path = source(sandbox, loops=[owed_item('Retry', session='source')])
+    first = sweep_run(sandbox, rule='R5', destination=destination, priority='p2',
+                      priority_reason='Fixture', owed=True)
+    done = complete(sandbox, first, [status])
+    if status in ('written', 'already_written') and done['phase'] == 'planned':
+        complete(sandbox, done, [None, 'failed'])
+    os.utime(path, (1, 1))
+    entries = [dict(new_work(), destination=destination, owed=True)]
+    if limit:
+        for n, name in enumerate(('second', 'third', 'fourth'), 2):
+            source(sandbox, name, directory=sandbox[0]/name,
+                   loops=[owed_item('New '+str(n), n, name)])
+            entries.append(dict(new_work(), owed=True))
+    cfg = json.loads(sandbox[2].read_text())
+    cfg['sweep']['new_ticket_limit'] = limit
+    sandbox[2].write_text(json.dumps(cfg))
+    args = decisions(sandbox, entries)
+    rows = json.loads((sandbox[0]/'decisions.json').read_text())
+    for row in rows:
+        row['destination'] = destination if row['identity']['text'] == 'Retry' else 'new ticket'
+    (sandbox[0]/'decisions.json').write_text(json.dumps(rows))
+    result = command(sandbox, 'run', '--scope', 'all', *args,
+                     '--user-profile', str(sandbox[0]/'profile.json'))
+    planned = read_run(json.loads(result.stdout)['report'])
+    tickets = [w for w in planned['work'] if w['operation'] == 'create_ticket']
+    exempt = status in ('written', 'already_written') and destination in (
+        TICKET, 'https://github.com/example/project/issues/7')
+    assert len(tickets) == limit + int(exempt)

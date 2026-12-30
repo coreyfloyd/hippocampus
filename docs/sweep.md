@@ -496,7 +496,8 @@ whose outcome is not `written`, `already_written` or `dropped`. A save refuses a
 journal another process changed or replaced since this one read it. The
 default new-ticket limit is 10 across the entire run. Each planned creation
 reserves capacity, except an owed R5 retry whose destination matches a ticket
-already retained in its owed-ask record: that retry reserves zero new tickets.
+confirmed by an identity-matched saved receipt in its owed-ask record: that retry reserves zero new tickets.
+A proposed target alone, even a valid ticket reference, is not confirmation.
 A different destination still spends capacity. This applies at zero and non-default
 configured limits, without changing ask proof or settlement requirements.
 Other planned creations conservatively include failures, unknown results and

@@ -365,6 +365,36 @@ def owed_ticket_destination(item: Mapping[str, Any], destination: str) -> bool:
     return ticket(destination) in {ticket(value) for value in owed_ask_tickets(item)}
 
 
+def confirmed_owed_ticket_destination(item: Mapping[str, Any], destination: str) -> bool:
+    """Only an identity-matched saved ticket receipt can waive creation capacity."""
+    def ticket(value):
+        if not isinstance(value, str):
+            return None
+        match = re.fullmatch(r'https?://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/issues/([1-9]\d*)/?(?:[?#].*)?', value, re.I)
+        short = match[1] + '#' + match[2] if match else value
+        return short.lower() if re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9]\d*', short) else None
+    wanted = ticket(destination)
+    if not wanted:
+        return False
+    for line in _owed_asks_lines(item)[2]:
+        try:
+            saved = record_write.receipt({'receipt': line.get('ticket_receipt')}, record_write.identity(item))
+        except ValueError:
+            continue
+        if ticket(saved['destination']) == wanted:
+            return True
+    return False
+
+
+def note_owed_ticket_receipt(item: Mapping[str, Any], row: Mapping[str, Any]) -> None:
+    """Retain the confirmed record receipt separately from speculative ticket targets."""
+    try:
+        saved = record_write.receipt(row, record_write.identity(item))
+    except ValueError:
+        return
+    _add_owed_asks_line(item, ticket_receipt=saved)
+
+
 def note_owed_ask_due(item: Mapping[str, Any], *tickets: Any) -> None:
     """Saved before the ask is tried: a later session or sweep sees the line, not the missing ask.
 
@@ -391,6 +421,9 @@ def note_owed_write(row: Mapping[str, Any], item: Mapping[str, Any], target: str
     """An owed item's record write was confirmed or may have happened, so its ask is due."""
     if row.get("files_ask") and row.get("status") in ("filed", "uncertain"):
         note_owed_ask_due(item, target, row.get("destination"))
+        if row.get("status") == "filed" and row.get("rule") in OWED_RULES and record_write.kind_for(
+                row["rule"], item, row, {}) == "tickets":
+            note_owed_ticket_receipt(item, row)
 
 
 def file_owed_ask(row: Mapping[str, Any], kind: str, item: Mapping[str, Any], subject: Mapping[str, Any],
