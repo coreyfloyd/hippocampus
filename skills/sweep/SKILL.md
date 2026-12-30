@@ -547,3 +547,7 @@ Handoffs, asks and sweep records are primary; reconstruct conversation history
 only as a fallback to locate a missing source, then verify it through the reader.
 
 Sweep skips exact typed and untyped identities with settlement receipts, counting them in the handoff report, including spilled items. A written typed copy kept open after an earlier receipt is named and prevents archival. With auto-apply enabled, a settled lesson or knowledge ledger entry is not offered and its delivery is completed through its native apply step.
+
+An owed R5 retry targeting a ticket already retained in its owed-ask record uses
+zero new-ticket quota. New destinations obey `sweep.new_ticket_limit`, including
+zero and non-default limits. Keep the existing lookup and ask-proof protocol.

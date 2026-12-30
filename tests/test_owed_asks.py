@@ -259,8 +259,8 @@ def sweep_run(sandbox, *, ask=True, routed=False, **row):
     profile.write_text(json.dumps({'name': 'test', 'owed_asks': True, 'record_writes': {'tickets': binding},
                                    **({'ask': dict(binding, **({'routed_owner': True} if routed else {}))} if ask else {})}))
     inspected = json.loads(command(sandbox, 'inspect', '--scope', 'all').stdout)
-    judged = [dict(handoff=candidate['path'], identity=item['identity'], rule='R2', destination=TICKET,
-                   read_status='ok', **row)
+    judged = [{**dict(handoff=candidate['path'], identity=item['identity'], rule='R2', destination=TICKET,
+                     read_status='ok'), **row}
               for candidate in inspected['candidates'] for item in candidate['items']
               if not item.get('judged')]
     (sandbox[0] / 'decisions.json').write_text(json.dumps(judged))
@@ -634,3 +634,31 @@ def test_a_resubmitted_returned_row_settles_and_links_the_commented_ticket(tmp_p
     output = json.loads(again.stdout)
     assert output['resume']['open_loops'] == [] and not output['filing']['warnings']
     assert output['resume']['ask_links'] == [{'ask': 'asks:0', 'ticket': TICKET}]
+
+@PROVIDERS
+@pytest.mark.parametrize('limit', [0, 2])
+@pytest.mark.parametrize('retry_destination', [TICKET, 'example/project#99'])
+def test_existing_ticket_r5_retry_spends_no_new_ticket_quota(sandbox, tool, limit, retry_destination):
+    from test_sweep import decisions
+    from test_sweep_results import new_work
+    path = source(sandbox, loops=[owed_item('Finish existing', session='source')])
+    first = complete(sandbox, sweep_run(sandbox, rule='R5', priority='p2',
+                                        priority_reason='Fixture work', owed=True))
+    complete(sandbox, first, [None, 'failed'])
+    data = json.loads(path.read_text())
+    data['resume']['open_loops'].extend(owed_item('New ' + str(n), n + 2, 'source') for n in range(3))
+    path.write_text(json.dumps(data))
+    import os
+    os.utime(path, (1, 1))
+    config = json.loads(sandbox[2].read_text())
+    config['sweep']['new_ticket_limit'] = limit
+    sandbox[2].write_text(json.dumps(config))
+    args = decisions(sandbox, [dict(new_work(), destination=retry_destination, owed=True),
+                               dict(new_work(), owed=True), dict(new_work(), owed=True), dict(new_work(), owed=True)])
+    result = command(sandbox, 'run', '--scope', 'all', *args, '--user-profile', str(sandbox[0] / 'profile.json'))
+    planned = read_run(json.loads(result.stdout)['report'])
+    tickets = [row for row in planned['work'] if row['operation'] == 'create_ticket']
+    assert len(tickets) == limit + (retry_destination == TICKET)
+    if not tickets:
+        return
+    assert tickets[0]['identity']['text'] == 'Finish existing'

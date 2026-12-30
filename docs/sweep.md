@@ -495,7 +495,11 @@ names matching tickets. Retained work and errors are the `filing_outcomes` rows
 whose outcome is not `written`, `already_written` or `dropped`. A save refuses a
 journal another process changed or replaced since this one read it. The
 default new-ticket limit is 10 across the entire run. Each planned creation
-reserves capacity, conservatively including failures, unknown results and
+reserves capacity, except an owed R5 retry whose destination matches a ticket
+already retained in its owed-ask record: that retry reserves zero new tickets.
+A different destination still spends capacity. This applies at zero and non-default
+configured limits, without changing ask proof or settlement requirements.
+Other planned creations conservatively include failures, unknown results and
 identities later found to exist. One tripwire ask names affected directories
 and leaves excess work unfiled. Unknown results keep their source until a later
 run's identity lookup resolves them.

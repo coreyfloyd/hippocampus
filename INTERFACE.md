@@ -1271,7 +1271,14 @@ script does not execute this binding; the agent owns this read. The `ticket_stat
 A `commitments` read may file asks, and says what it filed or found finished in
 `settlements`; a caller that must not write skips it with `--no-commitments`. Record
 changes otherwise run through per-kind record writes in the package record step. The
-package supplies no record service.
+package supplies no record service. During setup, disclose that a commitments
+probe can create real asks and obtain explicit permission before invoking it.
+Without permission skip that probe; a read-only ticket-status probe can prove
+read access instead. The setup skill's executable `scripts/probe.py` gate refuses
+a commitments command without `--allow-ask-writes`; the agent sets that flag only
+for the agreed request after permission. Tool-native invocations use the same
+agent permission gate. This attended setup helper is separate from pickup and
+sweep, which never execute record-read bindings.
 
 Requests and responses have fixed fields. No additional, free-form, or
 tracker-specific fields are permitted. Skill authors put additional context in
@@ -1403,6 +1410,10 @@ when `run` receives `--decisions`. Without decisions it writes a watch-only
 inventory, even with act configured. The agent performs every profile binding
 call, following its `command` and `instructions` as during a checklist wrap.
 The agent executes record writes as described in `skills/record/SKILL.md`; the package never executes record-read or persist bindings.
+An owed R5 retry whose destination matches a ticket in its owed-ask record
+consumes zero new-ticket quota; every genuinely new destination remains subject
+to the configured `sweep.new_ticket_limit`. Lookup, original-request proof and
+both receipt requirements still apply.
 With `owed_asks` on, an R2 or R5 decision says `owed`; one that does not is `failed`,
 naming the field. When `complete` confirms the comment or new ticket of an owed item,
 it returns `phase: "planned"` with an `ask` intent carrying the [owed-work ask](#owed-work-asks).
