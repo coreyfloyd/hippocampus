@@ -781,6 +781,7 @@ owed-asks.jsonl                         # append-only JSON lines
 ├── identity                            # session_id, produced_at, text (the item's context)
 ├── text                                # instead, for an item without its own session and time
 ├── tickets                             # ticket references known when the write was noted
+├── ticket_receipt                      # confirmed identity-matched ticket receipt for quota retries
 ├── asked                               # true on the line added once the ask has its receipt
 ├── request_pending                     # a new record write precedes the first ask attempt
 ├── request_identity                    # separate request-proof row: the ask's exact identity
