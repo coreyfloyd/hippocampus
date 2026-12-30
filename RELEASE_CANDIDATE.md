@@ -48,6 +48,42 @@ Public launch milestone.
   prior activity boundary; subsequent real work still restores activity
   ([PR 726](https://github.com/coreyfloyd/hippocampus/pull/726)).
 
+- The context guard records one warning per session when usage reaches 50% and
+  rearms only below 50%. Controller-owned sessions receive the threshold
+  warning and leave checkpoint and restart decisions to the controller. In
+  ordinary sessions a self-started checkpoint begins one nonrenewable five-
+  minute monotonic budget before preparation. Operations run in cancellable
+  process groups. Failure or expiry stops the pass without a retry. Its saved
+  receipt lists completed and incomplete steps and the stop reason. A changed
+  or unavailable boot identity invalidates the deadline.
+  ([PR 745](https://github.com/coreyfloyd/hippocampus/pull/745)).
+- Keep-warm ignores its own scheduled skill-loader notices when checking for
+  new activity. A real follow-up prompt still counts.
+  ([PR 757](https://github.com/coreyfloyd/hippocampus/pull/757)).
+- Pickup matches a waiting loop by its source namespace and identifier, even
+  when the reference already carries its prefix. Settling the wait preserves
+  its evidence and the work that follows.
+  ([PR 740](https://github.com/coreyfloyd/hippocampus/pull/740)).
+- Sweep journals retain the original offered batch and its judgment marks
+  across retries, so pending items stay visible and an unfinished sweep reports
+  failure.
+  ([PR 744](https://github.com/coreyfloyd/hippocampus/pull/744)).
+- When a lesson delivery retry hits a merge conflict, the error explains how to
+  use lesson-pull-requests. The committed lesson remains available for
+  delivery.
+  ([PR 750](https://github.com/coreyfloyd/hippocampus/pull/750)).
+- An unanswered user fact stays in the handoff with its question and choices. A
+  persist receipt for other knowledge cannot settle that fact.
+  ([PR 751](https://github.com/coreyfloyd/hippocampus/pull/751)).
+- Saved-state checks verify that the configured push destination and branch
+  contain the current commit before reporting that changes were pushed.
+  ([PR 752](https://github.com/coreyfloyd/hippocampus/pull/752)).
+- Checkpoint, pickup and sweep retries preserve locally verified original ask
+  requests and confirmed writes. Per-item settlements keep unfinished work
+  visible, and retrying a confirmed ticket does not consume new-ticket quota.
+  Setup asks for consent before a commitments probe that can create asks.
+  ([PR 759](https://github.com/coreyfloyd/hippocampus/pull/759)).
+
 ## Migration
 
 No required profile change from 0.22.1. Leave `owed_asks` absent or false to keep
@@ -66,6 +102,10 @@ writes must skip commitments with `--no-commitments`. Implementations returning
 settlements must use the exact identity, disposition and destination schema in
 the [interface](INTERFACE.md#commitments). A dropped row uses its destination as
 the reason; unmatched identities change nothing.
+
+Launchers should identify controller ownership explicitly for the context guard.
+Missing or invalid ownership produces a diagnostic and suppresses restart guidance.
+See the [interface](INTERFACE.md) for the hook field and environment setting.
 
 The transcript routes depend on available tools and sign-in. They do not install
 those tools. Only the newly created temporary notebook is deleted, including on
@@ -122,6 +162,22 @@ Scheduled durable checkpoint prompts pasted inside an opening `pasted_content`
 wrapper, optionally containing a relay prefix, no longer rearm activity in either
 tool. Repeated scheduled passes preserve prior activity, while subsequent real
 work restores it ([PR 726](https://github.com/coreyfloyd/hippocampus/pull/726)).
+The context guard warns once per crossing of 50% context usage, including across
+hook invocations. Controller-owned sessions receive only the threshold warning.
+In ordinary sessions a self-started checkpoint has one nonrenewable five-minute
+monotonic budget. Operations run in cancellable groups. Failure, expiry or loss
+of the original boot identity stops the pass without retry. The saved receipt
+shows what finished, what remains and why the pass stopped.
+
+Keep-warm ignores its own loader notices on an idle wake. Pickup settles the
+matching wait while retaining follow-up work. Sweep journals preserve pending
+items across retries. Owed-work retries reuse confirmed writes and preserve the
+original ask. Setup requests consent before a probe that can create asks.
+
+Unanswered user facts stay open until answered. Saved-state checks verify the
+configured push destination, and a lesson delivery conflict explains how to
+use a pull request.
+
 Linked-worktree snapshot growth and custom-configuration sweep recovery retain
 the limits listed [above](#known-limits). This preparation does not announce the
 Public launch.
