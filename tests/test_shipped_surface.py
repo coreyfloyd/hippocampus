@@ -72,8 +72,10 @@ def test_no_shipped_file_names_a_script_the_package_does_not_ship():
     shipped = {os.path.basename(path) for path in shipped_files()}
     missing = {}
     for path in shipped_files():
-        if os.path.relpath(path, ROOT).startswith(("tests" + os.sep, "docs/examples/", "docs/implementation/", "docs/reviews/")):
-            continue  # tests name the stubs they build, and recorded sessions name what they ran
+        if os.path.relpath(path, ROOT).startswith(("tests" + os.sep, "docs/examples/", "docs/implementation/", "docs/reviews/", "docs/reports/")):
+            # Tests name stubs; recorded sessions and historical reports name temporary programs.
+            # Operative instructions belong outside these evidence directories.
+            continue
         if path.endswith(".tsv"):
             continue  # recorded inventories name files as they were when recorded
         text = read_text(path)
@@ -85,6 +87,100 @@ def test_no_shipped_file_names_a_script_the_package_does_not_ship():
                 continue
             missing.setdefault(name, set()).add(os.path.relpath(path, ROOT))
     assert not missing, {name: sorted(paths) for name, paths in missing.items()}
+
+
+@pytest.fixture
+def script_inventory(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", str(tmp_path))
+
+    def supply(contents):
+        paths = []
+        for relative, content in contents.items():
+            path = tmp_path / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content.encode() if isinstance(content, str) else content)
+            paths.append(str(path))
+        monkeypatch.setattr(sys.modules[__name__], "shipped_files", lambda: iter(paths))
+
+    return supply
+
+
+@pytest.mark.parametrize("extension", ["sh", "py", "mjs"])
+def test_script_references_allow_historical_report_programs(script_inventory, extension):
+    name = "disposable." + extension
+    script_inventory({"docs/reports/nested/evidence.md": (
+        f"The reproduction wrote a temporary fixture:\n"
+        f"```python\nfrom pathlib import Path\n"
+        f"Path('/tmp/{name}').write_text('print(1)')\n```\n"
+        f"The disposable driver was {name}; searching for absent-{name} failed.\n")})
+    test_no_shipped_file_names_a_script_the_package_does_not_ship()
+
+
+@pytest.mark.parametrize("source", [
+    "skills/example/SKILL.md", "hooks/example.sh", "scripts/lib/example.py",
+    "docs/guide.md", "RUNBOOK.md", "docs/guides/nested/guide.md",
+    "docs/reports-adjacent/guide.md", "docs/reports.md", "docs/reports2/guide.md",
+    "docs/nested/reports/guide.md", "reports/guide.md",
+])
+@pytest.mark.parametrize("extension", ["sh", "py", "mjs"])
+def test_script_references_reject_missing_operative_targets(script_inventory, source, extension):
+    name = "unshipped." + extension
+    script_inventory({source: f"Run {name}.\n"})
+    with pytest.raises(AssertionError) as failure:
+        test_no_shipped_file_names_a_script_the_package_does_not_ship()
+    assert str(failure.value).splitlines()[0] == repr({name: [source]})
+
+
+def test_script_references_report_only_operative_use_of_same_name(script_inventory):
+    name = "shared-missing." + "py"
+    source = "docs/guide.md"
+    script_inventory({
+        "docs/reports/evidence.md": f"Temporary driver: {name}",
+        source: f"Run {name}",
+    })
+    with pytest.raises(AssertionError) as failure:
+        test_no_shipped_file_names_a_script_the_package_does_not_ship()
+    assert str(failure.value).splitlines()[0] == repr({name: [source]})
+
+
+@pytest.mark.parametrize("extension", ["sh", "py", "mjs"])
+def test_script_references_require_target_in_inventory(script_inventory, extension):
+    name = "shipped-target." + extension
+    source = "docs/guide.md"
+    script_inventory({source: f"Run {name}", f"scripts/{name}": ""})
+    test_no_shipped_file_names_a_script_the_package_does_not_ship()
+    # The file still exists on disk; only its distribution membership changes.
+    script_inventory({source: f"Run {name}"})
+    with pytest.raises(AssertionError) as failure:
+        test_no_shipped_file_names_a_script_the_package_does_not_ship()
+    assert str(failure.value).splitlines()[0] == repr({name: [source]})
+
+
+@pytest.mark.parametrize("source", [
+    "tests/fixture.md", "docs/examples/example.md", "docs/implementation/evidence.md",
+    "docs/reviews/nested/review.md", "docs/inventory.tsv", "assets/binary.dat",
+])
+def test_script_references_preserve_existing_exclusions(script_inventory, source):
+    text = b"temporary." + b"py"
+    script_inventory({source: b"\xff" + text if source.endswith(".dat") else text})
+    test_no_shipped_file_names_a_script_the_package_does_not_ship()
+
+
+def test_script_references_inventory_uses_git_index(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", str(tmp_path))
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    name = "index-target." + "py"
+    source = tmp_path / "guide.md"
+    source.write_text(f"Run {name}")
+    (tmp_path / name).write_text("")
+    (tmp_path / "untracked.md").write_text("Run another-missing." + "sh")
+    subprocess.run(["git", "add", "guide.md"], cwd=tmp_path, check=True)
+    assert list(shipped_files()) == [str(source)]
+    with pytest.raises(AssertionError) as failure:
+        test_no_shipped_file_names_a_script_the_package_does_not_ship()
+    assert str(failure.value).splitlines()[0] == repr({name: ["guide.md"]})
+    subprocess.run(["git", "add", name], cwd=tmp_path, check=True)
+    test_no_shipped_file_names_a_script_the_package_does_not_ship()
 
 
 TERMS = os.environ.get("REFERENCE_CHECK_TERMS")
