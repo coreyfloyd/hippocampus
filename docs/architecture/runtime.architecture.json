@@ -563,7 +563,7 @@
       "id": "setup",
       "type": "backend",
       "label": "setup",
-      "sublabel": "approved root and local policy",
+      "sublabel": "setup and ask-write probe consent",
       "pos": [
         275,
         1600

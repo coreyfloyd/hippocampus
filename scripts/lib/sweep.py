@@ -1503,7 +1503,9 @@ def plan_act(report, discovery, ask, config, path, persist=None):
             elif row.get('binding') != 'ask':
                 operation = {'R2': 'comment', 'R5': 'create_ticket', 'R7': 'edit_document',
                              'R4': 'native_step'}[row['rule']]
-                if operation == 'create_ticket':
+                if operation == 'create_ticket' and not (
+                        checklist.owed_ask_due(row['item']) and
+                        checklist.confirmed_owed_ticket_destination(row['item'], row['destination'])):
                     if created >= config['new_ticket_limit']:
                         row.update(outcome='tripwire', reason='new-ticket limit reached')
                         tripwires[directory] = row['source_handoff']
@@ -2063,6 +2065,8 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
             # The item as carried, which is what a later R1 or R6 judgment is checked with.
             checklist.note_owed_ask_due(row['item'], target, row.get('destination'))
             if row['outcome'] != 'uncertain':
+                if row.get('binding') == 'tickets':
+                    checklist.note_owed_ticket_receipt(row['item'], row)
                 raise_owed_ask(report, row, target)
         if row.get('owed_for'):
             settle_owed_ask(report, row)

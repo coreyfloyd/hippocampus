@@ -406,8 +406,27 @@ invocation in `record_read.command`, with the same behavior in both tools.
 
 Run the new skill at least once with a real request agreed with the user. Prefer
 one known work reference for `ticket_status`; an empty input cannot prove access.
-For a commitments probe use the actual session identity, repository and handoff;
-do not manufacture a resumed session or handoff. Preserve the exact response in
+Before a commitments probe, disclose: “This probe can create real asks for
+carried work in your record; it is not read-only.” Obtain explicit permission
+for those writes for this request. Setup approval, user presence, and permission
+to configure a binding do not grant that permission. If absent or declined,
+skip commitments; use an agreed read-only ticket-status probe, or leave this
+proof incomplete. Never invoke the commitments skill to find out whether it writes.
+
+Use the actual session identity, repository and handoff; do not manufacture a
+resumed session or handoff. For an executable read skill, run it only through
+`scripts/probe.py` in this skill, passing the unchanged request on stdin and its
+executable invocation after `--`. Add `--allow-ask-writes` only after the above
+permission. The helper refuses commitments before starting the command without
+that flag and forwards the exact response and exit code. For a tool-native skill,
+the agent applies the same permission gate before invoking it; the helper cannot
+execute tool-native commands. Both providers follow this gate. For example:
+
+```bash
+python3 <this-skill>/scripts/probe.py --allow-ask-writes -- <agreed-executable-read-invocation> < <agreed-request-file>
+```
+
+The flag attests to the user's answer; never add it merely to clear a refusal. Preserve the exact response in
 a user-approved evidence location outside the package. Run the package validator
 with the matching request kind, replacing the angle-bracket paths:
 
