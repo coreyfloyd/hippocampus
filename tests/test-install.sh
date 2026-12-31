@@ -42,6 +42,40 @@ release_manifest_legacy() {
     find $manifest_paths -type f -not -path '*/.build/*' -exec cksum {} \; | LC_ALL=C sort | cksum | awk '{print $1 ":" $2}'
   )
 }
+# The extractor may finish at the end-of-archive marker before the writer has sent
+# its final padding (#779). A tar stand-in delays that padding, or fails one side.
+TAR_DIR="$TEST_HOME/slow-tar"
+mkdir -p "$TAR_DIR"
+cat >"$TAR_DIR/tar" <<'PY'
+#!/usr/bin/env python3
+import os, subprocess, sys, time
+real, mode, args = os.environ["REAL_TAR"], os.environ["TAR_MODE"], sys.argv[1:]
+if "-cf" not in args:
+    if mode == "extract-fails":
+        sys.exit(2)
+    os.execv(real, [real] + args)
+data = subprocess.run([real] + args, stdout=subprocess.PIPE, check=True).stdout
+end = len(data.rstrip(b"\0"))
+end += -end % 512 + 1024
+sys.stdout.buffer.write(data[:end])
+sys.stdout.buffer.flush()
+time.sleep(0.5)
+sys.stdout.buffer.write(data[end:] + bytes(10240))
+sys.stdout.buffer.flush()
+sys.exit(2 if mode == "create-fails" else 0)
+PY
+chmod +x "$TAR_DIR/tar"
+REAL_TAR="$(command -v tar)"
+slow_tar_install() {
+  HOME="$TAR_DIR/$1" CODEX_HOME="$TAR_DIR/$1/.codex" PATH="$TAR_DIR:$PATH" REAL_TAR="$REAL_TAR" TAR_MODE="$1" \
+    bash "$SOURCE_ROOT/install.sh"
+}
+slow_tar_install delayed-padding
+test -L "$TAR_DIR/delayed-padding/.local/share/hippocampus/current"
+for mode in extract-fails create-fails; do
+  if slow_tar_install "$mode"; then echo "install succeeded although $mode" >&2; exit 1; fi
+  test ! -e "$TAR_DIR/$mode/.local/share/hippocampus/current"
+done
 PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tests/test-compose-rules.py"
 PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tests/test-rules-setup.py"
 HOME="$TEST_HOME" CODEX_HOME="$TEST_HOME/.codex" bash "$SOURCE_ROOT/install.sh"

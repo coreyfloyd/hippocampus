@@ -26,7 +26,7 @@ sandbox_repo() {
   # developer's checkout (a tracked .DS_Store that T3 later truncates reads as
   # a dirty tree).
   (cd "$ROOT" && tar --exclude='.git' --exclude='.worktrees' --exclude='.DS_Store' \
-      --exclude='.Ulysses-*' --exclude='.build' --exclude='dist' -cf - .) | (cd "$dest" && tar -xf -)
+      --exclude='.Ulysses-*' --exclude='.build' --exclude='dist' -cf - .) | (cd "$dest" && tar -xf - && cat >/dev/null)
   (
     cd "$dest"
     git init --quiet

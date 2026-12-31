@@ -2996,9 +2996,11 @@ def context_guard(payload: Mapping[str, Any]) -> None:
             return
         if type(ownership) is not bool:
             print("context guard: controller_owned must be an explicit boolean", file=sys.stderr)
-            return
+            ownership = None  # checkpoint_pass requires an explicit false
         atomic_write(str(state_path), {"warned": True, "controller_owned": ownership})
-    if ownership:
+    if ownership is None:
+        print(f"CONTEXT USAGE: {percentage}% of context window. Session ownership is not set, so no checkpoint or restart guidance follows; continue incoming work. If you run this session yourself, set HIPPOCAMPUS_CONTROLLER_OWNED=false to get full guidance.")
+    elif ownership:
         print(f"CONTEXT USAGE: {percentage}% of context window. The external controller owns restart decisions; continue incoming work.")
     else:
         window_note = "checkpoint threshold 50%" if codex else "warn 50%, auto-compaction 75%"
