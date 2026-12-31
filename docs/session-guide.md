@@ -389,6 +389,7 @@ handoff JSON
 │   ├── touched_tickets[]              # references read, changed, or closed in the chain
 │   ├── resumed_chain[]                # selected handoff, producing session, resume time
 │   │   └── handoff, session_id, resumed_at, written_at, skeleton
+│   ├── ask_links[]                    # ask and ticket for each ask filed for owed work
 │   └── open_loops[]                   # unconsumed items, with original provenance
 ├── uncommitted_files[]                # absolute changed paths owned by this session in the ledger
 ├── spawned_processes[]                # processes to reconcile before adoption or teardown
@@ -507,6 +508,13 @@ ledger JSONL                          # one JSON object per line
 ├── resumed handoff snapshot
 │   └── kind, handoff, data
 │       # kind=resumed_handoff; canonical source path and complete selected data
+├── ask link
+│   └── kind, link
+│       # kind=ask_link; the ask and ticket filed for owed work; each later
+│       # checkpoint of the session restores it
+├── settled ask link
+│   └── kind, ask
+│       # kind=ask_link_settled; an ask read as answered or resolved, no longer linked
 ├── start marker
 │   └── kind, session_id, ts
 │       # kind=checklist-start; current session; UTC plan start
@@ -730,6 +738,8 @@ State remains in `timed-checkpoints/` beside handoffs (`HANDOFF_TIMER_DIR` overr
 
 ```text
 <encoded-session-id>.context.json      # transcript location and harness
+<encoded-session-id>.context-guard.json    # whether the current 50% crossing has warned
+<encoded-session-id>.checkpoint-pass.json  # a self-started checkpoint's five-minute budget and steps
 <encoded-session-id>.keep-warm.json    # fixed activation, budget, incoming activity
 <encoded-session-id>.pending.json      # one Codex wake, activation and wake number
 <encoded-session-id>.claude.json       # native one-shot job id

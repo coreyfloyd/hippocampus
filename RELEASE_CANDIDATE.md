@@ -186,7 +186,7 @@ with boolean `owed`; durable checkpoint and catch-up also require an agent owner
 Commitments bindings can return settlements for work filed, dropped or done.
 Responses without settlements still work. A commitments read may now file asks;
 use `--no-commitments` when writes must be excluded. See the
-[binding and migration details](#migration).
+[binding and migration details](https://github.com/coreyfloyd/hippocampus/blob/v0.23.0/RELEASE_CANDIDATE.md#migration).
 
 Video transcript acquisition now falls back through captions, temporary
 NotebookLM indexing and local transcription. Temporary notebooks are removed
@@ -213,16 +213,18 @@ Release verification refuses a checksum file that has more than one line or name
 a file other than the archive being verified, and installation then extracts and
 runs nothing. Pickup refreshes candidates without starting a process per handoff;
 candidates outside the current repository show their saved text. Adapters with a
-custom record helper should read the [migration note](#migration).
+custom record helper should read the
+[migration note](https://github.com/coreyfloyd/hippocampus/blob/v0.23.0/RELEASE_CANDIDATE.md#migration).
 
 A Claude Code session started from a shell that carried a Codex thread id can
 again run checklist and checkpoint commands under its own session id, within the
-[process-listing limit](#known-limits).
+[process-listing limit](https://github.com/coreyfloyd/hippocampus/blob/v0.23.0/RELEASE_CANDIDATE.md#known-limits).
 
 Unanswered user facts stay open until answered. Saved-state checks verify the
 configured push destination, and a lesson delivery conflict explains how to
 use a pull request.
 
 Linked-worktree snapshot growth, custom-configuration sweep recovery and
-running-tool detection retain the limits listed [above](#known-limits). This
-preparation does not announce the Public launch.
+running-tool detection retain their
+[known limits](https://github.com/coreyfloyd/hippocampus/blob/v0.23.0/RELEASE_CANDIDATE.md#known-limits).
+This preparation does not announce the Public launch.

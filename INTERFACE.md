@@ -1965,8 +1965,9 @@ renews an existing pass. Saved progress is retained on failure or expiry.
 
 Pickup reconstructs the wrap’s `Unfiled items:` continuation from exact remaining
 identities and whole contexts, including spilled ledger items. It never removes
-substrings from another context. Candidate lists use the same local receipt filter,
-without copying a chain or invoking a record binding.
+substrings from another context. Candidate lists apply the same local receipt filter
+to this directory's and sibling worktrees' candidates; candidates from elsewhere show
+their saved text. Neither copies a chain or invokes a record binding.
 
 Ask links request read-only `waiting_status` for exactly their references. Supply
 its validated output to `pickup_record.py --waiting-status FILE`. Only answered or
