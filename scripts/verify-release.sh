@@ -26,4 +26,20 @@ if [ "$SIGNING_FINGERPRINT" != "$NORMALIZED_EXPECTED" ]; then
   echo "signing fingerprint mismatch" >&2
   exit 1
 fi
-(cd "$(dirname "$ARCHIVE")" && shasum -a 256 -c "$(basename "$ARCHIVE").sha256")
+if [ "$(awk 'END {print NR}' "$ARCHIVE.sha256")" != "1" ]; then
+  echo "checksum file must contain exactly one line" >&2
+  exit 1
+fi
+CHECKSUM_LINE=""
+IFS= read -r CHECKSUM_LINE < "$ARCHIVE.sha256" || [ -n "$CHECKSUM_LINE" ]
+CHECKSUM_PATTERN='^([[:xdigit:]]{64}) [ *](.*)$'
+if [[ ! "$CHECKSUM_LINE" =~ $CHECKSUM_PATTERN ]] || [ "${BASH_REMATCH[2]}" != "$(basename "$ARCHIVE")" ]; then
+  echo "checksum must name the archive being verified" >&2
+  exit 1
+fi
+EXPECTED_CHECKSUM="$(printf '%s' "${BASH_REMATCH[1]}" | tr '[:upper:]' '[:lower:]')"
+ACTUAL_CHECKSUM="$(shasum -a 256 < "$ARCHIVE" | awk '{print $1}')"
+if [ "$ACTUAL_CHECKSUM" != "$EXPECTED_CHECKSUM" ]; then
+  echo "archive checksum mismatch" >&2
+  exit 1
+fi
