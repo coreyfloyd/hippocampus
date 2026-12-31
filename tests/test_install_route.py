@@ -40,7 +40,7 @@ def signed():
         for name in filter(None, files):
             tar.add(ROOT / name, arcname='hippocampus/' + name, recursive=False)
     checksum = Path(str(archive) + '.sha256')
-    checksum.write_text(run(env, 'shasum', '-a', '256', archive).stdout)
+    checksum.write_text(run(env, 'shasum', '-a', '256', archive.name, cwd=directory).stdout)
     run(env, 'gpg', '--batch', '--yes', '--armor', '--output', str(archive) + '.asc', '--detach-sign', checksum)
     yield archive, key, fingerprint
     run(env, 'gpgconf', '--kill', 'gpg-agent')
