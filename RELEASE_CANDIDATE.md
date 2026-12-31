@@ -2,8 +2,8 @@
 
 ## Scope
 
-Prepare Claude Code and Codex metadata and documentation for the complete
-`v0.22.1..main` range. This minor release adds optional owed-work asks and pickup
+Prepare Claude Code and Codex metadata, documentation and two late fixes for the
+complete `v0.22.1..main` range. This minor release adds optional owed-work asks and pickup
 settlements, fixes sweep discovery and finished-handoff reporting, binds release
 checksum verification to the requested archive, refreshes pickup candidates
 without a subprocess per handoff, identifies the running tool despite inherited
@@ -110,6 +110,9 @@ recognition. It is separate from the Public launch milestone.
   once per crossing of 50%, with no checkpoint or restart guidance, and says how
   to get full guidance
   ([PR 778](https://github.com/coreyfloyd/hippocampus/pull/778)).
+- `install.sh` no longer fails with `tar: Write error` when the extracting `tar`
+  finishes before the writing one. A failed copy on either side still stops the
+  install ([PR 778](https://github.com/coreyfloyd/hippocampus/pull/778)).
 
 ## Migration
 
@@ -170,7 +173,8 @@ including their corrections to the 0.22.0 notes.
 Claude Code and Codex share the filing, pickup, sweep and transcript workflow
 contracts; the skill-load detection fix uses Claude's transcript fields.
 `VERSION` supplies the Codex installation receipt version and the generated Claude
-plugin version. This preparation changes only metadata and documentation.
+plugin version. This preparation changes metadata and documentation; PR 778 also
+carries the context-warning and installer-copy fixes listed above.
 
 Unsigned package preparation is checked in isolation. Its output is verification
 evidence, not a frozen release candidate. The release owner freezes the clean
@@ -213,6 +217,9 @@ In ordinary sessions a self-started checkpoint has one nonrenewable five-minute
 monotonic budget. Operations run in cancellable groups. Failure, expiry or loss
 of the original boot identity stops the pass without retry. The saved receipt
 shows what finished, what remains and why the pass stopped.
+
+The installer no longer fails intermittently with `tar: Write error` while
+copying release files ([PR 778](https://github.com/coreyfloyd/hippocampus/pull/778)).
 
 Keep-warm ignores its own loader notices on an idle wake. Pickup settles the
 matching wait while retaining follow-up work. Sweep journals preserve pending
