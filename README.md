@@ -89,10 +89,13 @@ most two wakes around 55 and 110 minutes from activation, and stops at the first
 wake without new incoming work. Empty wakes write no handoff. `keep-warm off`
 cancels pending work; Claude Code executes native CronDelete.
 The pre-compaction hook preserves real work from retained facts.
-Hooks also remind you to checkpoint when context
-passes 50%, restore the handoff after compaction, and suggest a wrap after a
+Hooks also warn you when context passes 50%,
+restore the handoff after compaction, and suggest a wrap after a
 commit, push or passing test run. The [session guide](docs/session-guide.md)
 covers every skill, hook and file the package writes.
+The 50% warning tells you to checkpoint only when
+`HIPPOCAMPUS_CONTROLLER_OWNED=false`. Set it in the environment you start Claude
+Code or Codex from, for sessions you run yourself.
 
 ## What it remembers
 

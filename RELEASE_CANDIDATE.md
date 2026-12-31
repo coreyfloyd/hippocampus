@@ -106,6 +106,10 @@ recognition. It is separate from the Public launch milestone.
   nearest `claude` or `codex` process above the command decides. See the
   [limit](#known-limits) and [interface](INTERFACE.md)
   ([PR 775](https://github.com/coreyfloyd/hippocampus/pull/775)).
+- When session ownership is missing or invalid, the context guard still warns
+  once per crossing of 50%, with no checkpoint or restart guidance, and says how
+  to get full guidance
+  ([PR 778](https://github.com/coreyfloyd/hippocampus/pull/778)).
 
 ## Migration
 
@@ -134,7 +138,10 @@ sibling worktrees' rows. The import has no 30-second timeout. A selected handoff
 runs the helper as a command.
 
 Launchers should identify controller ownership explicitly for the context guard.
-Missing or invalid ownership produces a diagnostic and suppresses restart guidance.
+Missing or invalid ownership produces a diagnostic and a warning with no
+checkpoint or restart guidance. To get full guidance in a session you run
+yourself, set `HIPPOCAMPUS_CONTROLLER_OWNED=false` in the environment you start
+Claude Code or Codex from.
 See the [interface](INTERFACE.md) for the hook field and environment setting.
 
 The transcript routes depend on available tools and sign-in. They do not install
@@ -199,6 +206,9 @@ tool. Repeated scheduled passes preserve prior activity, while subsequent real
 work restores it ([PR 726](https://github.com/coreyfloyd/hippocampus/pull/726)).
 The context guard warns once per crossing of 50% context usage, including across
 hook invocations. Controller-owned sessions receive only the threshold warning.
+Sessions with no ownership set receive the warning alone; set
+`HIPPOCAMPUS_CONTROLLER_OWNED=false` for checkpoint and restart guidance in a
+session you run yourself ([PR 778](https://github.com/coreyfloyd/hippocampus/pull/778)).
 In ordinary sessions a self-started checkpoint has one nonrenewable five-minute
 monotonic budget. Operations run in cancellable groups. Failure, expiry or loss
 of the original boot identity stops the pass without retry. The saved receipt

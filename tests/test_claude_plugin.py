@@ -243,6 +243,30 @@ def test_a_session_at_half_its_context_window_is_told_to_checkpoint(tmp_path, ho
     assert "target file and section, the proposed text, and the evidence" in warned[0]
 
 
+@pytest.mark.parametrize("ownership", [{}, {"controller_owned": "invalid"}])
+def test_a_session_with_no_ownership_is_warned_once_per_crossing(tmp_path, home, ownership):
+    env = clean_env(home)
+    env.pop("HIPPOCAMPUS_CONTROLLER_OWNED", None)
+    repo = new_repo(tmp_path / "work")
+    transcript = tmp_path / "session.jsonl"
+    shutil.copy(TRANSCRIPT_FIXTURE, transcript)
+    fill_context(transcript)
+    payload = dict(base("UserPromptSubmit", "session-one", repo, home), transcript_path=str(transcript),
+                   permission_mode="default", prompt="carry on", **ownership)
+    warned = "".join(fire("UserPromptSubmit", payload, env))
+    assert warned.startswith("CONTEXT USAGE: 54% of context window")
+    assert 'Session ownership is not set' in warned
+    assert 'HIPPOCAMPUS_CONTROLLER_OWNED=false' in warned
+    for banned in ('/clear', 'fresh session', 'handoff_checkpoint', 'checkpoint-pass', 'save durable progress'):
+        assert banned not in warned
+    assert fire("UserPromptSubmit", payload, env) == []
+
+    shutil.copy(TRANSCRIPT_FIXTURE, transcript)  # 46%: rearms
+    assert fire("UserPromptSubmit", payload, env) == []
+    fill_context(transcript)
+    assert "".join(fire("UserPromptSubmit", payload, env)).startswith("CONTEXT USAGE")
+
+
 def test_a_session_that_stops_with_work_newer_than_its_handoff_is_told_it_is_stale(tmp_path, home):
     env = clean_env(home)
     repo = new_repo(tmp_path / "work")

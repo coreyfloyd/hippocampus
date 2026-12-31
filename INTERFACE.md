@@ -849,7 +849,8 @@ through hook stderr without repeating checkpoint instructions.
 Launchers for either provider supply explicit `controller_owned` boolean in the
 hook payload or `HIPPOCAMPUS_CONTROLLER_OWNED=true|false` in the session environment.
 Payload identity takes precedence. Missing or invalid ownership gives a field
-diagnostic and no restart guidance. `true` leaves checkpoint and restart decisions
+diagnostic and one threshold warning per crossing with no checkpoint or restart
+guidance; it cannot start a self-started checkpoint pass. `true` leaves checkpoint and restart decisions
 to the controller; `false` retains provider-specific restart guidance under the
 checkpoint skill's five-minute bound. Both adapters use the shared guard and
 inherit the launcher environment. Repository names never establish ownership.
@@ -1947,7 +1948,8 @@ Both provider hook paths accept an explicit boolean `controller_owned` in the ho
 payload, or the launcher's `HIPPOCAMPUS_CONTROLLER_OWNED=true|false` environment
 value. The payload wins. Launchers must supply the ownership for the calling session;
 it must not be inferred from subject, directory or model. Missing or invalid ownership
-reports `controller_owned` on stderr and emits no restart directive. Codex relays these
+reports `controller_owned` on stderr, emits the threshold warning once per crossing with no
+checkpoint or restart directive, and names `HIPPOCAMPUS_CONTROLLER_OWNED=false`. Codex relays these
 diagnostics; Claude's shared command writes them directly.
 
 The guard stores a locked, atomically replaced warning flag under the existing
