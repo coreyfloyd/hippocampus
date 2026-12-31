@@ -710,9 +710,14 @@ adapter installs it away from the scripts. The wrapper resolves its own real
 location, including when invoked through a symlink, and supplies its package's
 `scripts/lib/pickup_record.py` independently of the engine location.
 `PICKUP_RECORD_HELPER` overrides that helper path for an adapter that installs
-helpers elsewhere. Both paths may be absolute or relative to the invoking
-working directory. A direct engine invocation uses `PICKUP_RECORD_HELPER` when
-set; otherwise it resolves the helper from the engine's real package location.
+helpers elsewhere. The override must be a Python file ending `.py`. Listing
+candidates imports it and calls `settled_identities()` and
+`drop_settled(report, store=store)` for this directory's and sibling worktrees'
+rows, so it defines both and does no work on import; a helper that cannot be
+imported that way reports `record_helper_failed` on those rows. A selected
+handoff runs the same file as a command. Both paths may be absolute or relative
+to the invoking working directory. A direct engine invocation uses
+`PICKUP_RECORD_HELPER` when set; otherwise it resolves the helper from the engine's real package location.
 A standalone engine outside the package therefore needs the helper override.
 The helper's accompanying library modules must remain available alongside it.
 
