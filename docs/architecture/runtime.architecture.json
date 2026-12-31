@@ -350,6 +350,28 @@
       ]
     },
     {
+      "id": "current-state",
+      "type": "backend",
+      "label": "current-state edit",
+      "sublabel": "permitted owner + cited fact",
+      "pos": [
+        1015,
+        805
+      ],
+      "size": [
+        210,
+        90
+      ],
+      "sources": [
+        {
+          "path": "contracts/karpathy-wiki.md",
+          "line": 172,
+          "end_line": 229,
+          "label": "workflow contract"
+        }
+      ]
+    },
+    {
       "id": "report-retention",
       "type": "frontend",
       "label": "Same research report",
@@ -811,6 +833,20 @@
       ],
       "fromSide": "right",
       "toSide": "left"
+    },
+    {
+      "id": "current-state-write",
+      "from": "current-state",
+      "to": "wiki",
+      "label": "correct",
+      "via": [],
+      "variant": "dashed",
+      "labelAt": [
+        1128,
+        797
+      ],
+      "fromSide": "top",
+      "toSide": "bottom"
     },
     {
       "id": "report-terminal-check",

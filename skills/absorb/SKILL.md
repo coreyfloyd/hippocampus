@@ -44,7 +44,9 @@ confirmation; no second generic approval after a caller approved the concrete ro
 4. Document rows use the named target's workflow. Project/context/content rules
    remain authoritative: confirm historical claims before promoting them to current
    context, and preserve authored prose. A document update or wiki row executes
-   inline; it cannot silently become a task for another session.
+   inline; it cannot silently become a task for another session. For a wiki page,
+   the contract's [current-state edit](../../contracts/karpathy-wiki.md#current-state-edits)
+   decides which claims are edited directly and which are wiki rows.
 5. Action rows use `artifact_followup_destination`, the source-derived task route for both meeting actions and research follow-ups, with owner, evidence, next
    action, dependencies and source timing or explained planning dates. Search
    existing tasks, enrich exact matches without losing notes, then read back

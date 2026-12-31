@@ -53,7 +53,7 @@ def workflow_svg(panel=None,prefix='workflow'):
     top,bottom=panels[panel] if panel else (0,model['meta']['viewBox'][1])
     height=bottom-top+130 if panel else model['meta']['viewBox'][1]
     out=tag('title',{'id':prefix+'-title'},'Capture creates both records before approved absorption; primary evidence and retention are separate')
-    out+=tag('desc',{'id':prefix+'-desc'},'Research reports in output and meeting records in their configured folder carry proposed rows into authority checks and absorb. Wiki compilation reads selected primary evidence and supports direct authorized scope. Terminal research reports are excluded references; separately authorized transcript filing preserves primary sources. Meeting records stay in place.')
+    out+=tag('desc',{'id':prefix+'-desc'},'Research reports in output and meeting records in their configured folder carry proposed rows into authority checks and absorb. Wiki compilation reads selected primary evidence and supports direct authorized scope. A permitted current-state correction edits its owning wiki page without compile. Terminal research reports are excluded references; separately authorized transcript filing preserves primary sources. Meeting records stay in place.')
     out+=tag('style',{},css)
     out+=tag('defs',{},'<marker id="'+prefix+'-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="var(--dim)"/></marker>')
     out+=tag('rect',{'width':1240,'height':height,'fill':'var(--bg)','rx':12})
@@ -65,7 +65,7 @@ def workflow_svg(panel=None,prefix='workflow'):
         if panel is None or panel==key:content+=text(30,y,title,'wf-heading')
     nodes=[n for n in model['components'] if not panel or top<=n['pos'][1]<bottom]
     ids={n['id'] for n in nodes}
-    label_at={'research-read':(232,213),'report-create':(500,213),'meeting-read':(232,358),'meeting-create':(500,358),'report-review':(779,247),'meeting-review':(779,352),'approved':(961,283),'local-rows':(255,545),'delegate':(380,628),'primary-subset':(375,718),'direct-compile':(554,855),'wiki-write':(963,718),'report-terminal-check':(276,1032),'finalize-report':(545,1032),'retained-report':(846,1032),'source-terminal-check':(276,1207),'file-authorized':(540,1207),'source-retained':(853,1207)}
+    label_at={'research-read':(232,213),'report-create':(500,213),'meeting-read':(232,358),'meeting-create':(500,358),'report-review':(779,247),'meeting-review':(779,352),'approved':(961,283),'local-rows':(255,545),'delegate':(380,628),'primary-subset':(375,718),'direct-compile':(554,855),'wiki-write':(963,718),'current-state-write':(1128,797),'report-terminal-check':(276,1032),'finalize-report':(545,1032),'retained-report':(846,1032),'source-terminal-check':(276,1207),'file-authorized':(540,1207),'source-retained':(853,1207)}
     for e in model['connections']:
         if e['from'] not in ids or e['to'] not in ids:continue
         source=next(n for n in model['components'] if n['id']==e['from'])
