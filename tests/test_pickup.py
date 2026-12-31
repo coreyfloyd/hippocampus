@@ -1157,29 +1157,94 @@ def test_pickup_wrapper_lists_handoffs_from_the_configured_location(tmp_path):
     assert json.loads(result.stdout)["error"] == "handoff_config_error"
 
 
-@pytest.mark.parametrize('failure', ['timeout', 'launch', 'json', 'missing', 'null', 'list', 'fields', 'field_type', 'exit'])
+@pytest.mark.parametrize('failure', ['exception', 'missing', 'null', 'list', 'fields', 'field_type', 'next_type'])
 def test_candidate_refresh_failure_preserves_continuation(tmp_path, monkeypatch, failure):
+    from types import SimpleNamespace
     state = tmp_path / 'state'
-    data = _handoff(str(tmp_path), str(tmp_path), 'main', 'Original', 'Continue original',
-                    '2026-12-29T12:00:00Z')
-    _write_handoff(state / 'A.json', data)
-    original = rw.subprocess.run
-    def injected(command, **kwargs):
-        if '--refresh-only' not in command:
-            return original(command, **kwargs)
-        if failure == 'timeout':
-            raise subprocess.TimeoutExpired(command, 30)
-        if failure == 'launch':
-            raise OSError('launch unavailable')
-        outputs = {'json': 'not JSON', 'missing': '{}', 'null': '{"handoff":null}',
-                   'list': '{"handoff":{"resume":[]}}',
-                   'fields': '{"handoff":{"resume":{}}}',
-                   'field_type': '{"handoff":{"resume":{"headline":[],"next_action":null}}}', 'exit': ''}
-        return subprocess.CompletedProcess(command, 1 if failure == 'exit' else 0,
-                                           outputs[failure], 'fixture error')
-    monkeypatch.setattr(rw.subprocess, 'run', injected)
+    for name in ('A', 'B'):
+        _write_handoff(state / (name + '.json'), _handoff(
+            str(tmp_path), str(tmp_path), 'main', name, 'Continue original',
+            '2026-12-29T12:00:00Z'))
+    def injected(report, store):
+        if report['handoff']['resume']['headline'] == 'B':
+            report['handoff']['resume']['next_action'] = 'Refreshed'
+            return
+        report['handoff']['resume']['next_action'] = 'Partial mutation'
+        if failure == 'exception':
+            raise RuntimeError('fixture error')
+        outputs = {'missing': {}, 'null': None, 'list': {'resume': []},
+                   'fields': {'resume': {}},
+                   'field_type': {'resume': {'headline': [], 'next_action': None}},
+                   'next_type': {'resume': {'headline': 'A', 'next_action': 7}}}
+        report['handoff'] = outputs[failure]
+    monkeypatch.setattr(rw, '_load_record_helper', lambda _: SimpleNamespace(
+        settled_identities=lambda: set(), drop_settled=injected))
     rows = rw.handoff_candidates(str(state), str(tmp_path))
-    assert rows[0]['headline'] == 'Original'
+    assert rows[0]['headline'] == 'A'
     assert rows[0]['next_action'] == 'Continue original'
     assert rows[0]['error'] == 'record_helper_failed'
-    assert 'message' in rows[0]
+    assert rows[0]['message']
+    assert rows[1]['next_action'] == 'Refreshed'
+    assert 'error' not in rows[1]
+
+
+def test_candidate_refresh_snapshot_scope_and_null(tmp_path, monkeypatch):
+    helper = rw._load_record_helper(os.path.join(ROOT, 'scripts/lib/pickup_record.py'))
+    state = tmp_path / 'state'
+    calls = []
+    snapshot = set()
+    for name, subject, repo in [('A', tmp_path, tmp_path),
+                                ('B', tmp_path / 'sibling', tmp_path),
+                                ('C', tmp_path / 'other', tmp_path / 'other')]:
+        data = _handoff(str(subject), str(repo), 'main', name, None,
+                        '2026-12-29T12:00:00Z')
+        data['resume']['open_loops'] = [{'context': 'Settled loop', 'disposition': 'file later'}, {'context': 'Remaining loop', 'disposition': 'file later'}]
+        snapshot.add(helper.settled_key(data['resume']['open_loops'][0], data))
+        _write_handoff(state / (name + '.json'), data)
+    original = helper.drop_settled
+    def refresh(report, store):
+        assert store is snapshot
+        calls.append(report['handoff']['resume']['headline'])
+        original(report, store=store)
+        assert report['handoff']['resume']['next_action'] is None
+        assert report['handoff']['resume']['open_loops'] == [{'context': 'Remaining loop', 'disposition': 'file later'}]
+    snapshots = []
+    monkeypatch.setattr(helper, 'settled_identities', lambda: snapshots.append(True) or snapshot)
+    monkeypatch.setattr(helper, 'drop_settled', refresh)
+    monkeypatch.setattr(rw, '_load_record_helper', lambda _: helper)
+    monkeypatch.setattr(rw.subprocess, 'run', lambda *a, **k: pytest.fail('unexpected subprocess'))
+    rows = rw.handoff_candidates(str(state), str(tmp_path))
+    assert calls == ['A', 'B'] and snapshots == [True]
+    assert [r['group'] for r in rows] == ['this_directory', 'sibling_worktrees', 'elsewhere']
+    assert all(r['next_action'] == '' and 'error' not in r for r in rows)
+
+
+@pytest.mark.parametrize('prune', [True, False])
+def test_alternate_routes_skip_candidates(tmp_path, monkeypatch, prune):
+    monkeypatch.setattr(rw, 'handoff_candidates', lambda *a, **k: pytest.fail('discovery'))
+    monkeypatch.setattr(rw, 'prune_candidates', lambda *a, **k: [])
+    monkeypatch.setattr(rw, 'resolve_session', lambda *a: (_ for _ in ()).throw(
+        rw.SourceError('fixture_error', 'explicit route reached')))
+    report = rw.directory_resume(str(tmp_path), str(tmp_path), str(tmp_path), [],
+                                 prune=prune, transcript_session=None if prune else 'explicit')
+    if prune:
+        assert report['source'] == 'handoff_prune' and report['moved'] == []
+    else:
+        assert report['error'] == 'fixture_error'
+
+
+def test_shared_refresh_retains_pending_items_and_rewrites_unfiled_line(tmp_path, monkeypatch):
+    helper = rw._load_record_helper(os.path.join(ROOT, 'scripts/lib/pickup_record.py'))
+    data = _handoff(str(tmp_path), str(tmp_path), 'main', 'Resume', None,
+                    '2026-12-29T12:00:00Z')
+    settled, retained, pending = [{'context': text} for text in ('Done', 'Keep', 'Pending')]
+    data['resume'].update(open_loops=[settled, retained, pending],
+                          next_action=helper.UNFILED + 'Done; Keep; Pending')
+    data['filing'] = {'items': [{'item': retained, 'status': 'pending'}]}
+    snapshot = {helper.settled_key(item, data) for item in (settled, retained)}
+    monkeypatch.setattr(helper, '_session_item_rows', lambda _: ({}, []))
+    report = {'source': 'handoff', 'handoff': data, 'briefing': []}
+    helper.drop_settled(report, store=snapshot)
+    assert data['resume']['open_loops'] == [retained, pending]
+    assert data['resume']['next_action'] == helper.UNFILED + 'Keep; Pending'
+    assert data['filing']['items'] == [{'item': retained, 'status': 'pending'}]

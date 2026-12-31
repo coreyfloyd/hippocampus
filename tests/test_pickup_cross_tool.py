@@ -1349,3 +1349,21 @@ def test_prune_refuses_unknown_codex_store_before_archiving(sb, unlistable):
     assert rc != 0
     assert report["error"] == "session_store_unavailable"
     assert handoff.is_file()
+
+
+def test_candidate_null_continuation_matches_across_invokers(sb):
+    from test_pickup import _handoff, _write_handoff
+    for name, subject, repo in [('local', sb.cwd, sb.cwd),
+                                ('sibling', sb.root / 'sibling', sb.cwd),
+                                ('elsewhere', sb.root / 'elsewhere', sb.root / 'elsewhere')]:
+        _write_handoff(sb.state / (name + '.json'), _handoff(
+            str(subject), str(repo), 'main', name, None,
+            '2026-09-06T00:00:00Z', session_id=name))
+    claude_rc, claude = sb.run('claude')
+    codex_rc, codex = sb.run('codex')
+    assert claude_rc == codex_rc == 0
+    fields = ('session_id', 'group', 'headline', 'next_action', 'error', 'message')
+    normalized = lambda report: [{key: row.get(key) for key in fields}
+                                  for row in report['candidates']]
+    assert normalized(claude) == normalized(codex)
+    assert all(row['next_action'] == '' and 'error' not in row for row in claude['candidates'])
