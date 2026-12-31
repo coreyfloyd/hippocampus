@@ -31,6 +31,7 @@ def _load(name, path):
 
 validator = _load("memory_validate_profile", HERE / "validate_profile.py")
 knowledge = _load("memory_knowledge", HERE / "lib/knowledge.py")
+handoff = _load("memory_handoff", HERE / "lib/handoff.py")
 
 
 def store(profile):
@@ -70,13 +71,10 @@ def write(profile, kind, title, body, subject=None):
             raise ValueError("title and subject must be one line")
     if not title.strip() or not body.strip():
         raise ValueError("an entry needs a title and a body")
-    # The writing session, for the citation: Codex's own thread, or HIPPOCAMPUS_HARNESS=codex,
-    # takes priority over Claude session variables a Codex session inherited.
-    codex = os.environ.get("HIPPOCAMPUS_HARNESS") == "codex"
-    keys = (("CODEX_THREAD_ID", "codex"),) + (() if codex else (
-        ("CLAUDE_SESSION_ID", "claude-code"), ("CLAUDE_CODE_SESSION_ID", "claude-code")))
-    session, tool = next(((os.environ[key], tool) for key, tool in keys if os.environ.get(key)),
-                         ("unknown", "codex" if codex else "unknown"))
+    # The writing session, for the citation.
+    session = handoff.ambient_session_id()
+    tool = "codex" if handoff.running_tool() == "codex" else "claude-code" if session else "unknown"
+    session = session or "unknown"
     now = datetime.datetime.now(datetime.timezone.utc)
     rows = [f"kind: {kind}", f"title: {title.strip()}", *([f"subject: {subject.strip()}"] if subject else []),
             f"written: {now.strftime('%Y-%m-%dT%H:%M:%SZ')}", f"written_by: {tool}", f"session_id: {session}"]

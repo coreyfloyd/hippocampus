@@ -268,9 +268,15 @@ together identify it, so two sessions on one subject never overwrite each other.
 `subject.working_directory` is a canonical path, and `git.repository_root` is the parent of
 `git rev-parse --git-common-dir`, so every worktree of a repository shares one root.
 
-The session id comes from `--session-id`, else `CODEX_THREAD_ID`, else
-`CLAUDE_SESSION_ID`, else `CLAUDE_CODE_SESSION_ID`. Codex's own thread takes priority
-over an inherited Claude parent's session identity.
+The session id comes from `--session-id`, else the running tool's own: `CODEX_THREAD_ID`
+in Codex, `CLAUDE_SESSION_ID` then `CLAUDE_CODE_SESSION_ID` in Claude Code.
+
+A tool started from the other inherits its variables, so one decision names the running
+tool. `HIPPOCAMPUS_HARNESS` (`claude` or `codex`) outranks everything. Without it, no
+`CODEX_THREAD_ID` means Claude Code, and `CODEX_THREAD_ID` with none of `CLAUDECODE`,
+`CLAUDE_PROJECT_DIR`, `CLAUDE_SESSION_ID` or `CLAUDE_CODE_SESSION_ID` means Codex. With
+both, the nearest `claude` or `codex` process above the command decides. Where neither is
+found or processes cannot be listed, as in a sandbox, the answer is Codex.
 
 ## 2. Configuration
 
@@ -359,9 +365,8 @@ the body. A failed validation removes what it created and leaves the profile unc
 root's `memory/` for the configured knowledge profile, and refuses (exit 1) while the
 profile lacks `memory_enabled: true` or `memory/` is missing. `write --kind fact|lesson --title T [--subject S]`
 reads the body from standard input and creates `memory/<date>-<title>.md` (the title part cut to at most 80 characters) with `kind`,
-`title`, `subject`, `written`, `written_by` (`claude-code` or `codex`, from the session
-variables in section 1 or `HIPPOCAMPUS_HARNESS=codex`, which outranks inherited Claude session
-variables) and `session_id`, never overwriting an entry. `list` writes nothing
+`title`, `subject`, `written`, `written_by` (`claude-code` or `codex`, the running tool of
+section 1) and `session_id`, never overwriting an entry. `list` writes nothing
 and prints `memory`, `problems` (malformed entries) and `entries`, each with its fields and a
 `proposal`: a fact's `destination` `wiki page`, a `target` when exactly one wiki page's name
 matches its subject (a page path matches by its name) or title, its `candidates` and the `citation` path in
@@ -1257,8 +1262,8 @@ previous install. `--uninstall` removes the adapter, retaining shared state.
 `scripts/codex-hook.py OPERATION` reads one captured-shape Codex payload on stdin,
 normalizes string tool responses and calls the shared engines through commands.
 Advisory errors exit zero. `HIPPOCAMPUS_HARNESS=codex` selects the Codex transcript
-context parser and actor classification for these calls. With `CODEX_THREAD_ID`
-present, command-line checklist operations also read that session's `session_meta`
+context parser and actor classification for these calls. When Codex is the running tool
+(section 1), command-line checklist operations also read that session's `session_meta`
 from `CODEX_HOME/sessions`. Source `exec`, subagents, unknown sources, mismatched
 identity, and unreadable metadata are refused; interactive CLI, desktop and
 app-server sources ignore a parent's `CLAUDE_CODE_ENTRYPOINT`. No caller-provided
