@@ -4,6 +4,8 @@
 Prints a version-2 JSON object; the agent renders it as a resume briefing.
 Git checks carry their own provenance. Record pointers remain handoff data.
 """
+import copy
+import importlib.util
 import datetime
 import json
 import os
@@ -178,6 +180,19 @@ def _load_handoff(path):
     return _load_handoff_with_reason(path)[0]
 
 
+def _load_record_helper(reader):
+    """Load the configured helper, including its sibling modules, after relocation."""
+    directory = os.path.dirname(os.path.realpath(reader))
+    sys.path.insert(0, directory)
+    try:
+        spec = importlib.util.spec_from_file_location("pickup_record", reader)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    finally:
+        sys.path.pop(0)
+
+
 def handoff_candidates(state_dir, current_cwd, include_skipped=False):
     """Return candidates ordered current subject, repository siblings, then
     all other subjects. A candidate is derived at read time, never indexed."""
@@ -216,6 +231,10 @@ def handoff_candidates(state_dir, current_cwd, include_skipped=False):
             break
     if current_repo is None:
         current_repo = _repository_root(current_cwd)
+    reader = os.environ.get("PICKUP_RECORD_HELPER") or os.path.join(
+        os.path.dirname(os.path.realpath(__file__)), "../../../scripts/lib/pickup_record.py")
+    helper = store = None
+    refresh_error = None
     rows = []
     for path, data, canonical_subject in raw:
         subject = data["subject"]["working_directory"]
@@ -227,26 +246,32 @@ def handoff_candidates(state_dir, current_cwd, include_skipped=False):
             group, rank = "sibling_worktrees", 1
         else:
             group, rank = "elsewhere", 2
-        reader = os.environ.get("PICKUP_RECORD_HELPER") or os.path.join(
-            os.path.dirname(os.path.realpath(__file__)), "../../../scripts/lib/pickup_record.py")
         diagnostic = {}
-        try:
-            refreshed = subprocess.run([sys.executable, reader, '--refresh-only'],
-                                       input=json.dumps({'source': 'handoff', 'handoff': data,
-                                                         'briefing': []}),
-                                       capture_output=True, text=True, timeout=30)
-            if refreshed.returncode != 0:
-                raise ValueError("exited %s: %s" % (refreshed.returncode, refreshed.stderr.strip()))
-            prepared = json.loads(refreshed.stdout)
-            if (not isinstance(prepared, dict) or not isinstance(prepared.get('handoff'), dict)
-                    or not isinstance(prepared['handoff'].get('resume'), dict)
-                    or any(not isinstance(prepared['handoff']['resume'].get(field), str)
-                           for field in ('headline', 'next_action'))):
-                raise ValueError("expected handoff resume object from helper")
-            resume = prepared['handoff']['resume']
-        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
-            diagnostic = dict(error="record_helper_failed",
-                              message="record-read helper %s: %s" % (reader, error))
+        if group != "elsewhere":
+            try:
+                if helper is None and refresh_error is None:
+                    try:
+                        helper = _load_record_helper(reader)
+                        store = helper.settled_identities()
+                    except Exception as error:
+                        refresh_error = error
+                if refresh_error is not None:
+                    raise refresh_error
+                prepared = {'source': 'handoff', 'handoff': copy.deepcopy(data), 'briefing': []}
+                helper.drop_settled(prepared, store=store)
+                if (not isinstance(prepared.get('handoff'), dict)
+                        or not isinstance(prepared['handoff'].get('resume'), dict)):
+                    raise ValueError("expected handoff resume object from helper")
+                refreshed = prepared['handoff']['resume']
+                if (not isinstance(refreshed.get('headline'), str)
+                        or 'next_action' not in refreshed
+                        or (refreshed['next_action'] is not None
+                            and not isinstance(refreshed['next_action'], str))):
+                    raise ValueError("expected headline and nullable next_action from helper")
+                resume = refreshed
+            except Exception as error:
+                diagnostic = dict(error="record_helper_failed",
+                                  message="record-read helper %s: %s" % (reader, error))
         rows.append({
             **diagnostic,
             "group": group,
@@ -1520,7 +1545,7 @@ def directory_resume(state_dir, cwd, home, current_session,
         current_session = [current_session]
     exclude = set(s for s in current_session or [] if s)
     transcript_dir = claude_project_dir(home, cwd)
-    candidates, skipped = handoff_candidates(state_dir, cwd, include_skipped=True)
+    skipped = []
     try:
         dead = prune_candidates(state_dir, home, codex_home=codex_home)
     except SourceError as exc:
@@ -1537,6 +1562,7 @@ def directory_resume(state_dir, cwd, home, current_session,
             return _directory_error(exc.code, exc.message)
         report = report_from_rows(rows, transcript_session)
     else:
+        candidates, skipped = handoff_candidates(state_dir, cwd, include_skipped=True)
         local_candidates = [row for row in candidates
                             if row["group"] in ("this_directory", "sibling_worktrees")]
         if local_candidates:

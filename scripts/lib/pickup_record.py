@@ -57,11 +57,13 @@ def without_settled_texts(next_action, loops, handoff, settled):
 
 
 
-def drop_settled(report):
+def drop_settled(report, store=None):
     """Leave items with a settlement receipt out of everything this pickup shows, requests or files."""
     if report.get('source') != 'handoff' or 'error' in report:
         return
-    handoff, store = report['handoff'], settled_identities()
+    handoff = report['handoff']
+    if store is None:
+        store = settled_identities()
 
     kept = {settled_key(entry.get('item'), handoff) for entry in handoff.get('filing', {}).get('items', [])
             if isinstance(entry, dict) and explicit_retention(entry)}

@@ -67,3 +67,21 @@ def test_every_top_level_import_is_stdlib():
         "non-stdlib import(s) %s would break every pickup invocation on a "
         "box that never installed them" % offenders
     )
+
+
+def test_relocated_engine_loads_configured_refresh_under_isolated_python(tmp_path):
+    import shutil
+    relocated = tmp_path / 'pickup.py'
+    shutil.copyfile(MODULE_PATH, relocated)
+    helper = MODULE_PATH.parents[3] / 'scripts/lib/pickup_record.py'
+    probe = (
+        "import importlib.util;"
+        "spec=importlib.util.spec_from_file_location('pickup', %r);"
+        "mod=importlib.util.module_from_spec(spec); spec.loader.exec_module(mod);"
+        "helper=mod._load_record_helper(%r);"
+        "report={'source':'transcript'}; helper.drop_settled(report, store=set());"
+        "assert report == {'source':'transcript'}"
+    ) % (str(relocated), str(helper))
+    completed = subprocess.run([sys.executable, '-I', '-S', '-c', probe],
+                               text=True, capture_output=True)
+    assert completed.returncode == 0, completed.stderr
