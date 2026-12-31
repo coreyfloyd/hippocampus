@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import functools
 import hashlib
 import importlib.util
 import json
@@ -256,12 +257,11 @@ def remember_transcript(payload: Mapping[str, Any]) -> None:
     if session_id and isinstance(transcript, str) and transcript:
         atomic_write(str(timer_file(session_id, ".context.json")), {
             "transcript_path": str(Path(transcript).resolve()),
-            "harness": "codex" if os.environ.get("HIPPOCAMPUS_HARNESS") == "codex" else "claude"})
+            "harness": running_tool()})
 
 
 def transcript_for_session(session_id: str, harness: str | None = None) -> tuple[str, bool]:
-    codex = harness == "codex" if harness else (
-        os.environ.get("HIPPOCAMPUS_HARNESS") == "codex" or bool(os.environ.get("CODEX_THREAD_ID")))
+    codex = (harness or running_tool()) == "codex"
     try:
         context = read_json(str(timer_file(session_id, ".context.json")))
         path = context["transcript_path"]
@@ -562,7 +562,7 @@ def keep_warm(mode: str, cwd: str, session_id: str) -> dict:
         now = time.time()
         state = {"activation": os.urandom(16).hex(), "activated_at": now, "expires_at": now + 7200,
                  "due_at": now + 3300, "wakes": 0, "activity": activity, "cwd": cwd,
-                 "harness": "codex" if os.environ.get("HIPPOCAMPUS_HARNESS") == "codex" or os.environ.get("CODEX_THREAD_ID") else "claude"}
+                 "harness": running_tool()}
         atomic_write(str(timer_file(session_id, ".keep-warm.json")), state)
         try:
             instructions = arm_keep_warm(session_id, state)
@@ -734,10 +734,51 @@ def state_dir() -> str:
                               or configured_handoff_dir() or DEFAULT_STATE_DIR)
 
 
+@functools.lru_cache(maxsize=None)
+def _nearest_tool_process() -> str:
+    """The nearest claude or codex process above this one; "" when none is found or readable."""
+    try:
+        listing = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,comm="], capture_output=True,
+                                 text=True, errors="replace", timeout=2, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    rows = (line.split(None, 2) for line in listing.splitlines())
+    table = {row[0]: (row[1], row[2]) for row in rows if len(row) == 3}
+    pid, seen = str(os.getppid()), set()
+    while pid in table and pid not in seen:
+        seen.add(pid)
+        pid, command = table[pid]
+        name = os.path.basename(command.strip())
+        if name in ("claude", "codex"):
+            return name
+    return ""
+
+
+def running_tool() -> str:
+    """The one decision of which tool is running: "claude" or "codex".
+
+    A tool started from the other inherits its variables, so when both are present only
+    the nearest tool process tells them apart. The explicit marker outranks everything.
+    """
+    marker = os.environ.get("HIPPOCAMPUS_HARNESS")
+    if marker in ("claude", "codex"):
+        return marker
+    if not os.environ.get("CODEX_THREAD_ID"):
+        return "claude"
+    # CLAUDE_PROJECT_DIR covers hooks; the others cover a tool's shell.
+    if not any(os.environ.get(name) for name in
+               ("CLAUDECODE", "CLAUDE_PROJECT_DIR", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID")):
+        return "codex"
+    # shortcut: a sandbox that forbids listing processes reads as Codex, whose sandbox does
+    # that; add a platform process query if a sandboxed Claude session meets an inherited id.
+    return _nearest_tool_process() or "codex"
+
+
 def ambient_session_id() -> str:
-    """The calling tool's id, not an inherited parent harness's session."""
-    return (os.environ.get("CODEX_THREAD_ID") or os.environ.get("CLAUDE_SESSION_ID")
-            or os.environ.get("CLAUDE_CODE_SESSION_ID", ""))
+    """The running tool's id, not one inherited from the other tool."""
+    if running_tool() == "codex":
+        return os.environ.get("CODEX_THREAD_ID", "")
+    return os.environ.get("CLAUDE_SESSION_ID") or os.environ.get("CLAUDE_CODE_SESSION_ID", "")
 
 
 def resolve_path(cwd: str, session_id: str, use_override: bool = True) -> str:
@@ -2290,8 +2331,7 @@ def is_interactive(payload: Mapping[str, Any], entrypoint: str | None = None) ->
     # The child's own harness decides: a headless Claude parent is not evidence
     # that its interactive Codex child is headless. CLI commands have no payload,
     # but Codex propagates the thread id and persists its source in session_meta.
-    codex = os.environ.get("HIPPOCAMPUS_HARNESS") == "codex" or bool(os.environ.get("CODEX_THREAD_ID"))
-    if codex:
+    if running_tool() == "codex":
         session_id = str(payload.get("session_id") or os.environ.get("CODEX_THREAD_ID") or "")
         transcript = payload.get("transcript_path")
         paths = [Path(transcript)] if isinstance(transcript, str) and transcript else []
@@ -2927,7 +2967,7 @@ def context_guard(payload: Mapping[str, Any]) -> None:
     if maintenance_only(str(payload.get("session_id") or ""), payload):
         return
     transcript = str(payload.get("transcript_path") or "")
-    codex = os.environ.get("HIPPOCAMPUS_HARNESS") == "codex"
+    codex = running_tool() == "codex"
     if not transcript or not os.path.isfile(transcript):
         return
     if not codex and os.path.getsize(transcript) < 512 * 1024:

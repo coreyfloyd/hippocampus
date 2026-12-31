@@ -280,8 +280,8 @@ Selecting a handoff copies its history entries, close outcomes, touched tickets,
 and resumed-chain records into the current session's ledger before the command
 returns. It also records the selected handoff, its producing session, and resume
 time, retaining its write time and skeleton marker. Claude Code and Codex use
-the same helper; the current identity comes from `CODEX_THREAD_ID`,
-`CLAUDE_SESSION_ID`, or `CLAUDE_CODE_SESSION_ID`. A standalone inspection without
+the same helper; the current identity is the running tool's own session id, never
+one inherited from the other tool. A standalone inspection without
 an identity has no successor ledger. Listing candidates never copies a chain.
 A copy failure is an error; do not continue as though the chain was saved.
 

@@ -6,12 +6,12 @@ handoff_is_interactive() { python3 "$_handoff_py" is-interactive "$1"; }
 handoff_repository_root() { python3 "$_handoff_py" repository-root "$1"; }
 resolve_handoff_subject_path() {
     python3 "$_handoff_py" resolve --subject "$1" \
-        --session-id "${2:-${CLAUDE_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-${CODEX_THREAD_ID:-}}}}"
+        ${2:+--session-id "$2"}
 }
 handoff_count_for_repository() { python3 "$_handoff_py" count "$1"; }
 resolve_handoff_path() {
     python3 "$_handoff_py" resolve "$1" \
-        --session-id "${2:-${CLAUDE_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-${CODEX_THREAD_ID:-}}}}"
+        ${2:+--session-id "$2"}
 }
 # Checkpoint entry point: reads continuation JSON on stdin, composes
 # subject/git, lints, writes atomically.

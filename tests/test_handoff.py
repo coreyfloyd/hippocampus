@@ -936,6 +936,7 @@ def test_state_dir_cli_prints_the_configured_location(tmp_path, monkeypatch):
 def test_ambient_session_id_uses_codex_identity_over_inherited_claude_identity(monkeypatch):
     """The child Codex thread owns its ledger even with Claude parent variables."""
     handoff = load_module()
+    monkeypatch.setattr(handoff, "_nearest_tool_process", lambda: "codex")
     for key in ("CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"):
         monkeypatch.delenv(key, raising=False)
     assert handoff.ambient_session_id() == ""

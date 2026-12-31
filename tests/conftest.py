@@ -137,11 +137,30 @@ def requires_codex_cli(codex_cli):
         pytest.skip('codex command unavailable')
 
 
+@pytest.fixture
+def under_tools(tmp_path):
+    """Wrap a command in bash processes named `claude` and `codex`, outer tool first."""
+    bin_dir = tmp_path / 'tool-processes'
+    bin_dir.mkdir()
+    for name in ('claude', 'codex'):
+        (bin_dir / name).symlink_to(shutil.which('bash'))
+
+    def wrap(tools, command):
+        command = [str(arg) for arg in command]
+        for tool in reversed(tools):
+            command = [str(bin_dir / tool), '-c', '"$@"; exit $?', '_', *command]
+        return command
+
+    return wrap
+
+
 @pytest.fixture(autouse=True)
 def isolate_session_identity(monkeypatch):
     """No test takes its invoking worker's session as a pickup successor."""
     monkeypatch.delenv("CLAUDE_SESSION_ID", raising=False)
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+    monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
     monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
     monkeypatch.delenv("HIPPOCAMPUS_HARNESS", raising=False)
 

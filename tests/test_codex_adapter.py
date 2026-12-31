@@ -610,12 +610,13 @@ def test_broken_advisory_payload_fails_open(sandbox):
         assert result.returncode==0 and result.stdout==''
 
 
-def test_codex_cli_uses_child_identity_instead_of_inherited_claude_identity(sandbox):
+def test_codex_cli_uses_child_identity_instead_of_inherited_claude_identity(sandbox, under_tools):
     _,work=sandbox
     payload('SessionStart',sandbox)
     env=dict(os.environ,CODEX_THREAD_ID='captured-session',CLAUDE_SESSION_ID='parent-session',
              CLAUDE_CODE_SESSION_ID='parent-session',CLAUDE_CODE_ENTRYPOINT='sdk-cli')
-    result=cli(ROOT/'scripts/lib/checklist.py','plan',env=env)
+    result=subprocess.run(under_tools(('claude','codex'),[sys.executable,ROOT/'scripts/lib/checklist.py','plan']),
+                          env=env,text=True,capture_output=True)
     assert result.returncode==0, result.stderr
     assert (Path(os.environ['HANDOFF_LEDGER_DIR'])/'session-touched-paths.captured-session.jsonl').exists()
     assert not (Path(os.environ['HANDOFF_LEDGER_DIR'])/'session-touched-paths.parent-session.jsonl').exists()
