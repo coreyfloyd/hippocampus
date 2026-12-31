@@ -6,8 +6,9 @@ Prepare Claude Code and Codex metadata and documentation for the complete
 `v0.22.1..main` range. This minor release adds optional owed-work asks and pickup
 settlements, fixes sweep discovery and finished-handoff reporting, binds release
 checksum verification to the requested archive, refreshes pickup candidates
-without a subprocess per handoff, and improves transcript acquisition and
-scheduled-prompt recognition. It is separate from the Public launch milestone.
+without a subprocess per handoff, identifies the running tool despite inherited
+session variables, and improves transcript acquisition and scheduled-prompt
+recognition. It is separate from the Public launch milestone.
 
 ## Included
 
@@ -97,6 +98,14 @@ scheduled-prompt recognition. It is separate from the Public launch milestone.
   and `--session` skip candidate discovery, so a `--session` report no longer
   lists unreadable handoffs under `skipped`
   ([PR 771](https://github.com/coreyfloyd/hippocampus/pull/771)).
+- A Claude Code session that inherited another session's `CODEX_THREAD_ID` is no
+  longer judged a factory session: before, its checklist and checkpoint commands
+  were refused and session-keyed commands used the other session's id. One
+  decision now names the running tool. `HIPPOCAMPUS_HARNESS` (`claude` or
+  `codex`) outranks everything; when both tools' variables are present, the
+  nearest `claude` or `codex` process above the command decides. See the
+  [limit](#known-limits) and [interface](INTERFACE.md)
+  ([PR 775](https://github.com/coreyfloyd/hippocampus/pull/775)).
 
 ## Migration
 
@@ -120,8 +129,8 @@ the reason; unmatched identities change nothing.
 Adapters that set `PICKUP_RECORD_HELPER`: candidate listing now imports that file
 as a Python module and calls `settled_identities()` and
 `drop_settled(report, store=store)`. A helper without both, or one that is not a
-Python module, reports `record_helper_failed` on this directory's and sibling
-worktrees' rows. The import has no 30-second timeout. A selected handoff still
+Python file ending `.py`, reports `record_helper_failed` on this directory's and
+sibling worktrees' rows. The import has no 30-second timeout. A selected handoff still
 runs the helper as a command.
 
 Launchers should identify controller ownership explicitly for the context guard.
@@ -143,6 +152,11 @@ including their corrections to the 0.22.0 notes.
   ledgers shrink only when `ledger-prune` is run.
 - Sweeps started with a custom `CLAUDE_CONFIG_DIR` are not recovered automatically
   ([issue 695](https://github.com/coreyfloyd/hippocampus/issues/695)).
+- A Claude Code session with an inherited `CODEX_THREAD_ID` still reads as Codex
+  when its shell cannot list processes, or the listing takes more than two
+  seconds. Setting `HIPPOCAMPUS_HARNESS=claude` names the tool. Sandboxed Claude
+  Code sessions were not tested
+  ([issue 774](https://github.com/coreyfloyd/hippocampus/issues/774)).
 
 ## Compatibility and operational boundaries
 
@@ -201,10 +215,14 @@ runs nothing. Pickup refreshes candidates without starting a process per handoff
 candidates outside the current repository show their saved text. Adapters with a
 custom record helper should read the [migration note](#migration).
 
+A Claude Code session started from a shell that carried a Codex thread id can
+again run checklist and checkpoint commands under its own session id, within the
+[process-listing limit](#known-limits).
+
 Unanswered user facts stay open until answered. Saved-state checks verify the
 configured push destination, and a lesson delivery conflict explains how to
 use a pull request.
 
-Linked-worktree snapshot growth and custom-configuration sweep recovery retain
-the limits listed [above](#known-limits). This preparation does not announce the
-Public launch.
+Linked-worktree snapshot growth, custom-configuration sweep recovery and
+running-tool detection retain the limits listed [above](#known-limits). This
+preparation does not announce the Public launch.
