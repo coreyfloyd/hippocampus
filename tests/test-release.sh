@@ -174,6 +174,37 @@ test -L "$PUBLISHED_INSTALL_HOME/.claude/skills/research-topic"
 test -f "$PUBLISHED_INSTALL_HOME/.local/share/hippocampus/current/scripts/validate_profile.py"
 test -f "$PUBLISHED_INSTALL_HOME/.local/share/hippocampus/current/scripts/compose_rules.py"
 
+# A valid signature for another archive must not authorize this payload.
+REFUSAL_DIR="$TEST_DIR/refusals"
+mkdir -p "$REFUSAL_DIR/bin" "$REFUSAL_DIR/payload/hippocampus"
+printf 'touch "$INSTALL_MARKER"\n' > "$REFUSAL_DIR/payload/hippocampus/install.sh"
+: > "$REFUSAL_DIR/payload/hippocampus/VERSION"
+CANDIDATE="$REFUSAL_DIR/candidate.tar.gz"
+tar -czf "$CANDIDATE" -C "$REFUSAL_DIR/payload" hippocampus
+cp "$ARCHIVE" "$REFUSAL_DIR/$(basename "$ARCHIVE")"
+cp "$ARCHIVE.sha256" "$CANDIDATE.sha256"
+cp "$ARCHIVE.asc" "$CANDIDATE.asc"
+# Any tar invocation during installation is a failure, even without execution.
+printf '#!/bin/bash\ntouch "$EXTRACTION_MARKER"\nexit 1\n' > "$REFUSAL_DIR/bin/tar"
+chmod +x "$REFUSAL_DIR/bin/tar"
+export INSTALL_MARKER="$REFUSAL_DIR/installed" EXTRACTION_MARKER="$REFUSAL_DIR/extracted"
+for refusal in mismatched-name multiple-lines; do
+  if [ "$refusal" = multiple-lines ]; then
+    (cd "$REFUSAL_DIR" && shasum -a 256 candidate.tar.gz candidate.tar.gz) > "$CANDIDATE.sha256"
+    gpg --batch --yes --local-user "$KEY" --detach-sign --armor --output "$CANDIDATE.asc" "$CANDIDATE.sha256"
+  fi
+  if bash "$ROOT/scripts/verify-release.sh" "$CANDIDATE" "$TEST_DIR/public.asc" "$KEY"; then
+    echo "verification accepted $refusal checksum" >&2
+    exit 1
+  fi
+  if PATH="$REFUSAL_DIR/bin:$PATH" bash "$ROOT/scripts/install-release.sh" "$CANDIDATE" "$TEST_DIR/public.asc" "$KEY"; then
+    echo "installation accepted $refusal checksum" >&2
+    exit 1
+  fi
+  test ! -e "$EXTRACTION_MARKER"
+  test ! -e "$INSTALL_MARKER"
+done
+
 printf x >> "$ARCHIVE"
 if bash "$ROOT/scripts/verify-release.sh" "$ARCHIVE" "$TEST_DIR/public.asc" "$KEY"; then
   exit 1
