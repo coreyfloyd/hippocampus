@@ -34,7 +34,12 @@ confirmation; no second generic approval after a caller approved the concrete ro
    approved rows with satisfied preconditions. Keep others pending or declined.
    In runtime use, return the concrete plan to the authorized caller and wait
    for its approval; capturing an artifact does not approve its mutations.
-3. Wiki rows stage selected complete extracted evidence, when needed, then call
+3. For each claim a row puts on a wiki page, apply the contract's
+   [current-state edit](../../contracts/karpathy-wiki.md#current-state-edits)
+   classification first. Edit a current-state correction directly by that rule,
+   without compile; the row keeps its kind and approved scope, so it needs no new
+   approval. Without a permitted owner, leave it pending and report the gap.
+   Other wiki rows stage selected complete extracted evidence, when needed, then call
    `wiki-compile` with only the approved primary subset and existing assignments,
    including any approved stance the row's change carries (the reader's chosen
    side of a disagreement).
@@ -44,9 +49,7 @@ confirmation; no second generic approval after a caller approved the concrete ro
 4. Document rows use the named target's workflow. Project/context/content rules
    remain authoritative: confirm historical claims before promoting them to current
    context, and preserve authored prose. A document update or wiki row executes
-   inline; it cannot silently become a task for another session. For a wiki page,
-   the contract's [current-state edit](../../contracts/karpathy-wiki.md#current-state-edits)
-   decides which claims are edited directly and which are wiki rows.
+   inline; it cannot silently become a task for another session.
 5. Action rows use `artifact_followup_destination`, the source-derived task route for both meeting actions and research follow-ups, with owner, evidence, next
    action, dependencies and source timing or explained planning dates. Search
    existing tasks, enrich exact matches without losing notes, then read back

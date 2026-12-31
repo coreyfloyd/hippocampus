@@ -188,6 +188,9 @@ kinds:
 - **No permitted owner:** leave the pages unchanged and report the routing gap:
   the fact, and which page would own it or that none does.
 
+A [memory-layer](#layers-outside-the-wiki) `fact` entry stays on the compile
+route, even when it states current state.
+
 ### Evidence
 
 Cite evidence beside the fact, with a date a reader can trace on the page or in
@@ -222,8 +225,8 @@ After the edit, finish as a compile does:
 2. Rewrite the session cache by the [session cache rule](#session-cache),
    replacing the obsolete fact and keeping active threads.
 3. Append an operation entry to the operation log.
-4. Run `scripts/knowledge_index.py all` to regenerate the master index block and
-   the output catalog.
+4. Run `python3 ../scripts/knowledge_index.py all` (resolved relative to this
+   contract) to regenerate the master index block and the output catalog.
 
 A current-state edit produces no report in `output/`. If a step fails, report the
 edit as incomplete with the failed step and the affected paths, never as done.

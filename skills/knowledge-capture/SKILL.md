@@ -28,12 +28,12 @@ workflows and `absorb` are unchanged. With the setting off, follow the Procedure
 
 Run steps 1 to 5 as above, but do not wait for approval of these rows:
 
-- **Wiki** (the profile records the wiki as enabled): capture the provenance and run `wiki-compile`.
+- **Wiki synthesis** (the profile records the wiki as enabled): capture the provenance and run `wiki-compile`.
+  A current-state correction is never an auto-applied wiki row: auto-apply does not authorize it.
 - **Source or output**: retain it under `raw/` or `output/` in the knowledge root.
 
 Every other row keeps today's approval: discards, destinations outside the knowledge root,
-Actions for other people, document updates and custom proposal classes. Auto-apply does not
-authorize a current-state edit. A **fact about the
+Actions for other people, document updates and custom proposal classes. A **fact about the
 user** (a preference, habit or circumstance) is never written without the user: it becomes an
 ordinary ask. Add any new knowledge item to `session_items` in `<remaining-items>`, then write one
 row per captured item or fact. `index` counts `resume.open_loops`, then unrecorded `session_items`:

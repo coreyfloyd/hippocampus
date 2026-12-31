@@ -351,7 +351,7 @@
     },
     {
       "id": "current-state",
-      "type": "backend",
+      "type": "security",
       "label": "current-state edit",
       "sublabel": "permitted owner + cited fact",
       "pos": [
@@ -360,13 +360,13 @@
       ],
       "size": [
         210,
-        90
+        110
       ],
       "sources": [
         {
           "path": "contracts/karpathy-wiki.md",
           "line": 172,
-          "end_line": 229,
+          "end_line": 232,
           "label": "workflow contract"
         }
       ]
