@@ -4,9 +4,10 @@
 
 Prepare Claude Code and Codex metadata and documentation for the complete
 `v0.22.1..main` range. This minor release adds optional owed-work asks and pickup
-settlements, fixes sweep discovery and finished-handoff reporting, and improves
-transcript acquisition and scheduled-prompt recognition. It is separate from the
-Public launch milestone.
+settlements, fixes sweep discovery and finished-handoff reporting, binds release
+checksum verification to the requested archive, refreshes pickup candidates
+without a subprocess per handoff, and improves transcript acquisition and
+scheduled-prompt recognition. It is separate from the Public launch milestone.
 
 ## Included
 
@@ -83,6 +84,19 @@ Public launch milestone.
   visible, and retrying a confirmed ticket does not consume new-ticket quota.
   Setup asks for consent before a commitments probe that can create asks.
   ([PR 759](https://github.com/coreyfloyd/hippocampus/pull/759)).
+- `verify-release.sh` accepts only a one-line checksum file that names the
+  archive being verified, and compares that archive's own hash. A checksum that
+  names another file, or a file with more than one line, fails even when the
+  named file matches. `install-release.sh` then extracts and runs nothing. An
+  unmodified published release still verifies and installs
+  ([PR 770](https://github.com/coreyfloyd/hippocampus/pull/770)).
+- Pickup refreshes candidate text in process, reading settlements once, and only
+  for this directory and its sibling worktrees. Candidates from elsewhere show
+  their saved headline and next action, which can still name settled items. A
+  null next action shows as empty instead of `record_helper_failed`. `--prune`
+  and `--session` skip candidate discovery, so a `--session` report no longer
+  lists unreadable handoffs under `skipped`
+  ([PR 771](https://github.com/coreyfloyd/hippocampus/pull/771)).
 
 ## Migration
 
@@ -102,6 +116,13 @@ writes must skip commitments with `--no-commitments`. Implementations returning
 settlements must use the exact identity, disposition and destination schema in
 the [interface](INTERFACE.md#commitments). A dropped row uses its destination as
 the reason; unmatched identities change nothing.
+
+Adapters that set `PICKUP_RECORD_HELPER`: candidate listing now imports that file
+as a Python module and calls `settled_identities()` and
+`drop_settled(report, store=store)`. A helper without both, or one that is not a
+Python module, reports `record_helper_failed` on this directory's and sibling
+worktrees' rows. The import has no 30-second timeout. A selected handoff still
+runs the helper as a command.
 
 Launchers should identify controller ownership explicitly for the context guard.
 Missing or invalid ownership produces a diagnostic and suppresses restart guidance.
@@ -173,6 +194,12 @@ Keep-warm ignores its own loader notices on an idle wake. Pickup settles the
 matching wait while retaining follow-up work. Sweep journals preserve pending
 items across retries. Owed-work retries reuse confirmed writes and preserve the
 original ask. Setup requests consent before a probe that can create asks.
+
+Release verification refuses a checksum file that has more than one line or names
+a file other than the archive being verified, and installation then extracts and
+runs nothing. Pickup refreshes candidates without starting a process per handoff;
+candidates outside the current repository show their saved text. Adapters with a
+custom record helper should read the [migration note](#migration).
 
 Unanswered user facts stay open until answered. Saved-state checks verify the
 configured push destination, and a lesson delivery conflict explains how to
