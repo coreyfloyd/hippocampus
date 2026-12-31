@@ -476,9 +476,10 @@ def durable_due(session_id: str, harness: str, enrolled: str, last_pass: str | N
 
 def maintenance_only(session_id: str, payload: Mapping[str, Any] | None = None) -> bool:
     """Empty/unchecked timer turns cannot create a handoff via another guard."""
-    prompt = (payload or {}).get("prompt", "")
-    messages = incoming_messages(session_id) if session_id else None
-    latest = prompt if isinstance(prompt, str) and prompt else (messages[-1] if messages else "")
+    latest = (payload or {}).get("prompt", "")
+    if not isinstance(latest, str) or not latest:
+        messages = incoming_messages(session_id) if session_id else None
+        latest = messages[-1] if messages else ""
     if session_id and not latest and timer_file(session_id, ".wake-result.json").exists():
         return True
     if not maintenance_message(latest):
