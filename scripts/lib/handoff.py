@@ -476,9 +476,10 @@ def durable_due(session_id: str, harness: str, enrolled: str, last_pass: str | N
 
 def maintenance_only(session_id: str, payload: Mapping[str, Any] | None = None) -> bool:
     """Empty/unchecked timer turns cannot create a handoff via another guard."""
-    prompt = (payload or {}).get("prompt", "")
-    messages = incoming_messages(session_id) if session_id else None
-    latest = prompt if isinstance(prompt, str) and prompt else (messages[-1] if messages else "")
+    latest = (payload or {}).get("prompt", "")
+    if not isinstance(latest, str) or not latest:
+        messages = incoming_messages(session_id) if session_id else None
+        latest = messages[-1] if messages else ""
     if session_id and not latest and timer_file(session_id, ".wake-result.json").exists():
         return True
     if not maintenance_message(latest):
@@ -2996,9 +2997,11 @@ def context_guard(payload: Mapping[str, Any]) -> None:
             return
         if type(ownership) is not bool:
             print("context guard: controller_owned must be an explicit boolean", file=sys.stderr)
-            return
+            ownership = None  # checkpoint_pass requires an explicit false
         atomic_write(str(state_path), {"warned": True, "controller_owned": ownership})
-    if ownership:
+    if ownership is None:
+        print(f"CONTEXT USAGE: {percentage}% of context window. Session ownership is not set, so no checkpoint or restart guidance follows; continue incoming work. If you run this session yourself, set HIPPOCAMPUS_CONTROLLER_OWNED=false to get full guidance.")
+    elif ownership:
         print(f"CONTEXT USAGE: {percentage}% of context window. The external controller owns restart decisions; continue incoming work.")
     else:
         window_note = "checkpoint threshold 50%" if codex else "warn 50%, auto-compaction 75%"

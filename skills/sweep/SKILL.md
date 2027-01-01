@@ -264,6 +264,9 @@ journaled before return, with a stable `write_id`, operation, unchanged identity
 producer, directory, source handoff, rule, destination and operation fields.
 Each entry carries the item as filing judged it; send that item unchanged.
 Keep this run id and the work list through all results rounds.
+An item carried by several handoffs has one entry per operation; the other
+copies' rows name it in `shares_ask` and share its result, so add no entry,
+write or result for them.
 
 Before **each** write, including a retry, slot work, ask or successor carrying
 the same identity, ask its selected record write or ask binding whether that identity was
@@ -465,7 +468,7 @@ anything: pass refreshed `--open-sessions` evidence on every completing call. An
 assessed item whose session is open again comes back `carried` with that reason,
 nothing is committed or pushed for it, and a commit from an earlier round whose
 session is now open stays `not pushed` for a later sweep. Two handoffs carrying one
-fact or always-loaded lesson get one ask; the second row shares its result.
+lesson or fact get one apply intent and at most one ask; each copy shares the result.
 An unreadable lesson routing, or a mistyped setting, stops only what it governs: those
 items stay `native_step`, and the report's errors name it.
 

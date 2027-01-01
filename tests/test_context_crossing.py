@@ -69,7 +69,10 @@ def test_missing_ownership_fails_closed(guard, capsys, monkeypatch):
     h.context_guard(guard)
     result = capsys.readouterr()
     assert 'controller_owned' in result.err
+    assert 'CONTEXT USAGE' in result.out
     assert '/clear' not in result.out and 'fresh session' not in result.out
+    with pytest.raises(ValueError, match='user-owned'):
+        h.checkpoint_pass('one', None, begin=True)
 
 
 def test_deadline_includes_preparation_and_prevents_retry(guard, monkeypatch):

@@ -779,7 +779,10 @@ for the item (the item's own ticket, the filing row's destination or the write's
 receipt destination, including equivalent short references, ticket URLs and comment URLs). The item stays carried, the row is reported,
 and the next filing attempt files the ask. When the setting is off, valid ticket-only
 settlements work. Recorded marks cannot bypass an unconfirmed owed ask while enabled;
-legacy text-only copies and identity-bearing copies use the same guard. Text
+legacy text-only copies and identity-bearing copies use the same guard. On another
+machine with no local owed-ask entry, a carried unconfirmed owed `original_request`
+also keeps the item carried and supplies its ticket reference for this guard.
+The carried request alone never authorizes a writer command. Text
 matches carry outstanding debt and ticket references, but a saved-ask confirmation
 counts only for its original producer identity; text-only debt remains unresolved. A `filed` row with any other destination,
 taken as naming an ask, or a `done` row, settles it.
@@ -849,7 +852,8 @@ through hook stderr without repeating checkpoint instructions.
 Launchers for either provider supply explicit `controller_owned` boolean in the
 hook payload or `HIPPOCAMPUS_CONTROLLER_OWNED=true|false` in the session environment.
 Payload identity takes precedence. Missing or invalid ownership gives a field
-diagnostic and no restart guidance. `true` leaves checkpoint and restart decisions
+diagnostic and one threshold warning per crossing with no checkpoint or restart
+guidance; it cannot start a self-started checkpoint pass. `true` leaves checkpoint and restart decisions
 to the controller; `false` retains provider-specific restart guidance under the
 checkpoint skill's five-minute bound. Both adapters use the shared guard and
 inherit the launcher environment. Repository names never establish ownership.
@@ -1144,7 +1148,9 @@ unchanged and no row needs `owed`. With it on, the `record` step in `plan` has
   item as filed, so its `session_id`, `produced_at` and full `context`, `text` equal
   to that context, `owed: true`, the linked `ticket`, and `choices` (the item's,
   else `done` and `drop`). `owed_by`, when the item names who owes it, goes with it.
-  The ticket is the commented one for R2 and the new one for R5. Owner rules are
+  The ticket is the commented one for R2 and the new one for R5. A GitHub issue
+  or issue comment URL is carried as `owner/repo#N`; other references pass through
+  unchanged. Owner rules are
   those of the ask binding; a durable checkpoint and catch-up also require an agent
   owner (the item's or the binding's `owner_agent`, or `routed_owner`), as for their
   other asks, and keep the item carried without one.
@@ -1529,7 +1535,20 @@ contains a stable `write_id`, `operation`, unchanged `identity`, producing
 Each work entry carries the item as filing judged it; the agent sends that item unchanged.
 Record-write work also carries the selected `command`, retained with its receipt
 for undo through the same record write. Identity consists of the producing session, production time and text, never
-position. A successor keeps the original identity. Per-operation fields are:
+position. A successor keeps the original identity.
+
+The run plans one intent per operation and item identity, however many handoffs carry the item
+(an owed record write or ask never stands in for one that owes nothing, and copies bound for
+different record kinds each keep their own write). A shared ask is the one from the copy carrying an
+`original_request` proof, when one does. Only the first copy is in
+`work`; every other copy's row carries `shares_ask`, the shared intent's write id, whatever the
+operation, and takes its result from that intent: the agent performs nothing for it and supplies no
+result. Completion gives each copy the shared outcome, receipt, destination and error, a `written`
+record write as `already_written`, so reports and undo name the write once; `apply_lesson` and
+`apply_knowledge` copies are each applied from the shared assessment, under their own open-session
+protection, and one whose session is open stays `carried`. Each source handoff is then archived or
+kept by its own rows: a failed, uncertain or carried result keeps them all. A run planned with one
+intent per copy completes unchanged. Per-operation fields are:
 
 | Operation | Agent uses | Additional fields |
 |---|---|---|
@@ -1668,9 +1687,9 @@ or a capture's files; a lesson row also keeps `target`, `change`, `commit`, `bra
 as `deliver-lessons` does, only when that result is `written` or `already_written`; any other
 result leaves the commits `not pushed` with the reason, including `uncertain` with a null `error`. With persist unbound it delivers at once. Asks for facts about the user, for new-skill lessons (`asked`, never written, with the item's choices; one already `asked` but not delivered is raised again from its recorded outcome, with no new assessment; one delivered or answered in any ledger is never raised again; a delivered one keeps its ask row `written`, while the lesson's row stays `carried` and its handoff kept, and is assessed again in every later act run without a new ask: the row's `answer` is read as at `apply-lessons`, and `create the skill` hands the lesson off once, in one run at most, its row `carried` with `skill_creator`, the proposal for the running tool's skill creator, and its handoff kept; an outcome with `creator_handed_off` is not handed off again: every later act run keeps the handoff and marks the row `carried` with `skill_creator_waiting: true`, its reason naming the handoff that keeps the proposal, until an assessment `skip` reports the skill written, whatever answer later runs read; another hand-off takes a new lesson with its own ask) and for always-loaded lessons follow in the
 same way, the latter only once its commit is delivered, with `choices: []`; a commit `not pushed` raises no ask yet; a delivered ask settles its item, apart from a new-skill lesson's, and its ledger records that, so no later run raises it again.
-One ask per item identity per run: when two handoffs carry the same item, the second's ask row
-carries `shares_ask` (the first ask's write id) and takes that ask's outcome, receipt and error
-instead of journaling a second intent.
+An ask raised during completion is shared the same way: when two handoffs carry the same item, the
+second's ask row carries `shares_ask` (the first ask's write id) and takes that ask's outcome,
+receipt and error instead of journaling a second intent.
 
 If an older slot leaves work pending without writing, return `failed` with `pending:
 true` and an error. Completion journals an ask for that item. If worktree
@@ -1947,7 +1966,8 @@ Both provider hook paths accept an explicit boolean `controller_owned` in the ho
 payload, or the launcher's `HIPPOCAMPUS_CONTROLLER_OWNED=true|false` environment
 value. The payload wins. Launchers must supply the ownership for the calling session;
 it must not be inferred from subject, directory or model. Missing or invalid ownership
-reports `controller_owned` on stderr and emits no restart directive. Codex relays these
+reports `controller_owned` on stderr, emits the threshold warning once per crossing with no
+checkpoint or restart directive, and names `HIPPOCAMPUS_CONTROLLER_OWNED=false`. Codex relays these
 diagnostics; Claude's shared command writes them directly.
 
 The guard stores a locked, atomically replaced warning flag under the existing
@@ -1965,8 +1985,9 @@ renews an existing pass. Saved progress is retained on failure or expiry.
 
 Pickup reconstructs the wrap’s `Unfiled items:` continuation from exact remaining
 identities and whole contexts, including spilled ledger items. It never removes
-substrings from another context. Candidate lists use the same local receipt filter,
-without copying a chain or invoking a record binding.
+substrings from another context. Candidate lists apply the same local receipt filter
+to this directory's and sibling worktrees' candidates; candidates from elsewhere show
+their saved text. Neither copies a chain or invokes a record binding.
 
 Ask links request read-only `waiting_status` for exactly their references. Supply
 its validated output to `pickup_record.py --waiting-status FILE`. Only answered or

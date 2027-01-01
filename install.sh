@@ -77,7 +77,8 @@ copy_release_tree() {
     tar --exclude='.build' --exclude='.DS_Store' --exclude='.Ulysses-*' --exclude='__pycache__' --exclude='*.pyc' --exclude='*.pyo' -cf - .
   ) | (
     cd "$destination"
-    tar -xf -
+    # Drain the writer's final padding, or it can fail on a closed pipe (#779).
+    tar -xf - && cat >/dev/null
   )
 }
 

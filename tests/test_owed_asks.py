@@ -294,6 +294,19 @@ def test_sweep_settles_an_owed_item_only_with_both_receipts(sandbox):
     assert row['outcome'] == 'already_written' and row['ask_status'] == 'filed'
 
 
+@pytest.mark.parametrize('ask_status', ['written', 'failed'])
+def test_sweep_copies_of_an_owed_item_share_its_write_and_its_ask(sandbox, ask_status):
+    paths = [source(sandbox, name, loops=[owed_item('Finish the report', session='origin')])
+             for name in ('source', 'successor')]
+    run_ = sweep_run(sandbox, owed=True)
+    assert [work['operation'] for work in run_['work']] == ['comment']
+    planned = complete(sandbox, run_)
+    assert [work['operation'] for work in planned['work']] == ['comment', 'ask']
+    done = complete(sandbox, planned, [None, ask_status])
+    assert done['phase'] == 'completed'
+    assert [path.exists() for path in paths] == [ask_status == 'failed'] * 2
+
+
 def test_sweep_missing_ask_binding_keeps_the_item(sandbox):
     path = source(sandbox, loops=[owed_item('Finish the report', session='source')])
     done = complete(sandbox, sweep_run(sandbox, ask=False, owed=True))
@@ -712,3 +725,53 @@ def test_quota_requires_confirmed_ticket_destination(sandbox, tool, destination,
     exempt = status in ('written', 'already_written') and destination in (
         TICKET, 'https://github.com/example/project/issues/7')
     assert len(tickets) == limit + int(exempt)
+
+
+@PROVIDERS
+@pytest.mark.parametrize('enabled,destination,settles', [
+    (True, TICKET, False), (True, 'asks:9', True), (False, TICKET, True)])
+def test_carried_owed_request_guards_a_second_machine(tmp_path, tool, enabled, destination, settles):
+    first, second = tmp_path / 'first', tmp_path / 'second'
+    first.mkdir()
+    second.mkdir()
+    user_profile(first, ask='failed')
+    item = owed_item('Finish on another machine', session='A', anchor={'ticket': TICKET})
+    result = filing(first, [item], [comment(owed=True)], tool=tool)
+    assert result.returncode == 1
+    carried = json.loads(result.stdout)['resume']['open_loops'][0]
+    assert 'original_request' in carried
+    assert checkpoint(first, 'A', loops=[carried], tool=tool).returncode == 0
+    # Only the handoff moves: neither machine's writer or debt ledgers are shared.
+    (second / 'A.json').write_text((first / 'A.json').read_text())
+    user_profile(second, owed=enabled, record_read={'command': '/read-work'})
+    configure(second, {'pickup': {'filing': True}})
+    marked = tmp_path / 'marked-machine'
+    marked.mkdir()
+    user_profile(marked, owed=enabled)
+    assert checkpoint(marked, 'B', [dict(carried, recorded=True)], tool=tool).returncode == 0
+    assert bool(handoff(marked, 'B')['resume']['open_loops']) is enabled
+    done = finish(second, 'C', pickup(second, 'C', 'A', tool), {
+        'kind': 'commitments', 'rows': [],
+        'settlements': [settlement(item, 'filed', destination)]}, tool)
+    assert bool(done['resume']['open_loops']) is not settles
+    assert [row['destination'] for row in receipts(second)] == ([destination] if settles else [])
+    assert not writes(second, 'asks') and not saved(second, 'asks')
+    # A carried writer command is still refused, even though its debt is recognized.
+    user_profile(second, owed=True, record_read={'command': '/read-work'})
+    retry = filing(second, [carried], [comment(owed=True)], tool=tool)
+    assert 'original writer not recorded locally' in retry.stdout + retry.stderr
+    assert not writes(second, 'asks') and not saved(second, 'asks')
+
+
+def test_sweep_cannot_drop_carried_debt_without_a_local_entry(sandbox):
+    first = sandbox[0] / 'first-machine'
+    first.mkdir()
+    user_profile(first, ask='failed')
+    item = owed_item('Finish elsewhere', session='source', anchor={'ticket': TICKET})
+    result = filing(first, [item], [comment(owed=True)])
+    assert result.returncode == 1
+    carried = json.loads(result.stdout)['resume']['open_loops'][0]
+    path = source(sandbox, loops=[carried])
+    refused = sweep_run(sandbox, rule='R1', reason='Already on the ticket', owed=True)
+    assert 'R2 or R5' in filed_row(sandbox, refused)['error']
+    assert path.exists()

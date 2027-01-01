@@ -57,9 +57,10 @@ h.context_guard({'session_id': sys.argv[3], 'transcript_path': sys.argv[6],
     assert 'fresh session' not in controlled
     for invalid in ('missing', 'invalid'):
         session = 'ownership-' + invalid
+        assert 'CONTEXT USAGE' in invoke(session, owned=invalid)
         assert invoke(session, owned=invalid) == ''
-        assert 'CONTEXT USAGE' in invoke(session, owned='false')
-        assert invoke(session, owned='false') == ''
+        assert invoke(session, usage=49, owned=invalid) == ''
+        assert 'CONTEXT USAGE' in invoke(session, owned=invalid)
 
 
 def test_deadline_preserves_progress_and_never_launches_retry(tmp_path, monkeypatch):

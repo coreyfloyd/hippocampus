@@ -503,6 +503,32 @@ def test_restore_precompact_and_context_half_window(sandbox):
     assert cli(ADAPTER,'context-guard',data=p).stdout==''
 
 
+@pytest.mark.parametrize('ownership', [{}, {'controller_owned': 'invalid'}])
+def test_context_warning_without_ownership_is_once_per_crossing(sandbox, monkeypatch, ownership):
+    monkeypatch.delenv('HIPPOCAMPUS_CONTROLLER_OWNED', raising=False)
+    p = payload('UserPromptSubmit', sandbox, **ownership)
+    transcript = Path(p['transcript_path'])
+    base = transcript.read_text()
+    row = json.loads((FIX/'usage.jsonl').read_text()); info = row['payload']['info']
+    window = info['model_context_window']
+
+    def fire(used):
+        info['last_token_usage']['input_tokens'] = used
+        transcript.write_text(base + json.dumps(row) + '\n')
+        return cli(ADAPTER, 'context-guard', data=p)
+
+    first = fire(window // 2)
+    warned = json.loads(first.stdout)['hookSpecificOutput']['additionalContext']
+    assert 'CONTEXT USAGE: 50%' in warned and 'controller_owned' in first.stderr
+    assert 'Session ownership is not set' in warned
+    assert 'HIPPOCAMPUS_CONTROLLER_OWNED=false' in warned
+    for banned in ('/clear', 'fresh session', 'handoff_checkpoint', 'checkpoint-pass', 'save durable progress'):
+        assert banned not in warned
+    assert fire(window // 2).stdout == ''
+    assert fire(window // 2 - 1).stdout == ''
+    assert 'CONTEXT USAGE' in fire(window // 2).stdout
+
+
 @pytest.mark.parametrize('source', ['headless','subagent'])
 def test_headless_cli_and_guard_refuse_wrap(sandbox,source):
     home,_=sandbox;p=payload('PostToolUse',sandbox,source, tool_input={'command':'python3 scripts/lib/checklist.py plan'})

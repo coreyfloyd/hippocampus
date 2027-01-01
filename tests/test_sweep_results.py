@@ -320,9 +320,10 @@ def test_carried_successor_identity_and_existing_archive_are_preserved(sandbox):
     existing = archive / paths[0].name
     existing.write_bytes(FIXTURE.read_bytes())
     run = act(sandbox)
-    assert run['work'][0]['identity'] == run['work'][1]['identity']
-    assert run['work'][0]['write_id'] != run['work'][1]['write_id']
-    done = complete(sandbox, run, ['written', 'already_written'])
+    work, = run['work']
+    first, second = run['directories'][str(sandbox[0])]['filing_outcomes']
+    assert first['identity'] == second['identity'] and second['shares_ask'] == work['write_id']
+    done = complete(sandbox, run, ['written'])
     assert not any(p.exists() for p in paths)
     assert existing.read_bytes() == FIXTURE.read_bytes()
     assert len(done['directories'][str(sandbox[0])]['new_tickets']) == 1

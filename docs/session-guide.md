@@ -61,7 +61,8 @@ commands; in Codex, invoke the skill by its name, for example `Use checkpoint`.
 ### Context is getting tight
 
 You are midway through a change when the prompt hook reports that context usage
-has reached 50%. Reconcile durable progress into your record, then invoke
+has reached 50%. With `HIPPOCAMPUS_CONTROLLER_OWNED=false` set for a session you
+run yourself, the warning says to reconcile durable progress into your record, then invoke
 `checkpoint`. It writes the next action and every unrecorded session item as an
 open loop, with uncommitted files drawn from the ledger. It does not commit,
 merge, or push. If the handoff fails lint, checkpoint still writes it and reports
@@ -296,7 +297,7 @@ headless sessions and subagents do not receive the hippocampus prompts.
 |---|---|---|
 | `scripts/post-compact-restore.sh` | Session start, including after compaction | At startup, a count of repository handoffs; after compaction, this session's handoff and a reminder to revalidate it. |
 | `scripts/pre-compact.sh` | Before compaction | A checkpoint written directly from retained ledger facts and git state, preserving continuation; the raw hook input is also backed up. |
-| `scripts/context-guard.sh` | Prompt submission | A context warning at 50% or above when usable usage data is available, with instructions to reconcile the record and checkpoint. |
+| `scripts/context-guard.sh` | Prompt submission | A context warning at 50% or above when usable usage data is available. With `HIPPOCAMPUS_CONTROLLER_OWNED=false` it includes instructions to reconcile the record and checkpoint; with `true`, or unset, it gives no checkpoint or restart guidance. |
 | `hooks/handoff-ledger.sh` | After every tool call | Usually nothing: the ledger records every tool call's working-directory checkout, edit-tool (Write, Edit) file paths, and existing commit ownership for checkpoint and the stop check. A Read of a file elsewhere adds no checkout. Shell-driven file edits need explicit ledger registration. |
 | `hooks/handoff-staleness-guard.sh` | Session stop | If no handoff exists, a skeleton is written without blocking. An existing handoff made stale by this session's own work prompts an update and blocks that stop. |
 | `hooks/checklist-nudge.sh` | After a shell tool call signaling commit, push, or passing tests | A once-per-session checklist reminder when that wraps a unit of work; configured unattended work uses checkpoint until the whole slate finishes. |
@@ -389,6 +390,7 @@ handoff JSON
 │   ├── touched_tickets[]              # references read, changed, or closed in the chain
 │   ├── resumed_chain[]                # selected handoff, producing session, resume time
 │   │   └── handoff, session_id, resumed_at, written_at, skeleton
+│   ├── ask_links[]                    # ask and ticket for each ask filed for owed work
 │   └── open_loops[]                   # unconsumed items, with original provenance
 ├── uncommitted_files[]                # absolute changed paths owned by this session in the ledger
 ├── spawned_processes[]                # processes to reconcile before adoption or teardown
@@ -507,6 +509,13 @@ ledger JSONL                          # one JSON object per line
 ├── resumed handoff snapshot
 │   └── kind, handoff, data
 │       # kind=resumed_handoff; canonical source path and complete selected data
+├── ask link
+│   └── kind, link
+│       # kind=ask_link; the ask and ticket filed for owed work; each later
+│       # checkpoint of the session restores it
+├── settled ask link
+│   └── kind, ask
+│       # kind=ask_link_settled; an ask read as answered or resolved, no longer linked
 ├── start marker
 │   └── kind, session_id, ts
 │       # kind=checklist-start; current session; UTC plan start
@@ -730,6 +739,8 @@ State remains in `timed-checkpoints/` beside handoffs (`HANDOFF_TIMER_DIR` overr
 
 ```text
 <encoded-session-id>.context.json      # transcript location and harness
+<encoded-session-id>.context-guard.json    # whether the current 50% crossing has warned
+<encoded-session-id>.checkpoint-pass.json  # a self-started checkpoint's five-minute budget and steps
 <encoded-session-id>.keep-warm.json    # fixed activation, budget, incoming activity
 <encoded-session-id>.pending.json      # one Codex wake, activation and wake number
 <encoded-session-id>.claude.json       # native one-shot job id

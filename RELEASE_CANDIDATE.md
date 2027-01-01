@@ -2,8 +2,8 @@
 
 ## Scope
 
-Prepare Claude Code and Codex metadata and documentation for the complete
-`v0.22.1..main` range. This minor release adds optional owed-work asks and pickup
+Prepare Claude Code and Codex metadata, documentation and two late fixes for the
+complete `v0.22.1..main` range. This minor release adds optional owed-work asks and pickup
 settlements, fixes sweep discovery and finished-handoff reporting, binds release
 checksum verification to the requested archive, refreshes pickup candidates
 without a subprocess per handoff, identifies the running tool despite inherited
@@ -106,6 +106,13 @@ recognition. It is separate from the Public launch milestone.
   nearest `claude` or `codex` process above the command decides. See the
   [limit](#known-limits) and [interface](INTERFACE.md)
   ([PR 775](https://github.com/coreyfloyd/hippocampus/pull/775)).
+- When session ownership is missing or invalid, the context guard still warns
+  once per crossing of 50%, with no checkpoint or restart guidance, and says how
+  to get full guidance
+  ([PR 778](https://github.com/coreyfloyd/hippocampus/pull/778)).
+- `install.sh` no longer fails with `tar: Write error` when the extracting `tar`
+  finishes before the writing one. A failed copy on either side still stops the
+  install ([PR 778](https://github.com/coreyfloyd/hippocampus/pull/778)).
 
 ## Migration
 
@@ -134,7 +141,10 @@ sibling worktrees' rows. The import has no 30-second timeout. A selected handoff
 runs the helper as a command.
 
 Launchers should identify controller ownership explicitly for the context guard.
-Missing or invalid ownership produces a diagnostic and suppresses restart guidance.
+Missing or invalid ownership produces a diagnostic and a warning with no
+checkpoint or restart guidance. To get full guidance in a session you run
+yourself, set `HIPPOCAMPUS_CONTROLLER_OWNED=false` in the environment you start
+Claude Code or Codex from.
 See the [interface](INTERFACE.md) for the hook field and environment setting.
 
 The transcript routes depend on available tools and sign-in. They do not install
@@ -163,14 +173,41 @@ including their corrections to the 0.22.0 notes.
 Claude Code and Codex share the filing, pickup, sweep and transcript workflow
 contracts; the skill-load detection fix uses Claude's transcript fields.
 `VERSION` supplies the Codex installation receipt version and the generated Claude
-plugin version. This preparation changes only metadata and documentation.
+plugin version. This preparation changes metadata and documentation; PR 778 also
+carries the context-warning and installer-copy fixes listed above.
 
 Unsigned package preparation is checked in isolation. Its output is verification
 evidence, not a frozen release candidate. The release owner freezes the clean
 merged commit only after full pull-request CI passes and repeats the release
 checks from [RELEASING.md](RELEASING.md). Signing, tagging, publication,
-installation and announcements are outside this ticket. No SIGN approval or
-public asset verification is claimed here.
+installation and announcements were outside that preparation. Publication
+results are recorded below.
+
+## Publication verification
+
+[Hippocampus 0.23.0](https://github.com/coreyfloyd/hippocampus/releases/tag/v0.23.0)
+was published on December 31, 2026 (Mountain time), neither a draft nor a
+prerelease, after [main CI](https://github.com/coreyfloyd/hippocampus/actions/runs/53050103396)
+passed. The remote annotated tag `v0.23.0` resolves to
+`2b6726c4cd0163ffcb1e15264c2518ec27004adc`.
+
+All six assets were downloaded from the public release.
+
+- `hippocampus-0.23.0.tar.gz`
+- `hippocampus-0.23.0.tar.gz.sha256`
+- `hippocampus-0.23.0.tar.gz.asc`
+- `hippocampus-release.asc`
+- `install-release.sh`
+- `verify-release.sh`
+
+The public key and both scripts matched the tagged files byte for byte. The
+verifier accepted the checksum signature against the pinned fingerprint and
+verified the archive SHA-256
+`3bd99d75576172dc6d88cb780797e8fad23658328594cd6cd59c1bf3812d52d8`. The
+archive has 535 entries, all under `hippocampus/`.
+
+The release is installed on five machines. `install.sh --verify` and
+`install.sh --verify-runtime` exit 0 on each.
 
 ## Release notes
 
@@ -186,7 +223,7 @@ with boolean `owed`; durable checkpoint and catch-up also require an agent owner
 Commitments bindings can return settlements for work filed, dropped or done.
 Responses without settlements still work. A commitments read may now file asks;
 use `--no-commitments` when writes must be excluded. See the
-[binding and migration details](#migration).
+[binding and migration details](https://github.com/coreyfloyd/hippocampus/blob/v0.23.0/RELEASE_CANDIDATE.md#migration).
 
 Video transcript acquisition now falls back through captions, temporary
 NotebookLM indexing and local transcription. Temporary notebooks are removed
@@ -199,10 +236,16 @@ tool. Repeated scheduled passes preserve prior activity, while subsequent real
 work restores it ([PR 726](https://github.com/coreyfloyd/hippocampus/pull/726)).
 The context guard warns once per crossing of 50% context usage, including across
 hook invocations. Controller-owned sessions receive only the threshold warning.
+Sessions with no ownership set receive the warning alone; set
+`HIPPOCAMPUS_CONTROLLER_OWNED=false` for checkpoint and restart guidance in a
+session you run yourself ([PR 778](https://github.com/coreyfloyd/hippocampus/pull/778)).
 In ordinary sessions a self-started checkpoint has one nonrenewable five-minute
 monotonic budget. Operations run in cancellable groups. Failure, expiry or loss
 of the original boot identity stops the pass without retry. The saved receipt
 shows what finished, what remains and why the pass stopped.
+
+The installer no longer fails intermittently with `tar: Write error` while
+copying release files ([PR 778](https://github.com/coreyfloyd/hippocampus/pull/778)).
 
 Keep-warm ignores its own loader notices on an idle wake. Pickup settles the
 matching wait while retaining follow-up work. Sweep journals preserve pending
@@ -213,16 +256,18 @@ Release verification refuses a checksum file that has more than one line or name
 a file other than the archive being verified, and installation then extracts and
 runs nothing. Pickup refreshes candidates without starting a process per handoff;
 candidates outside the current repository show their saved text. Adapters with a
-custom record helper should read the [migration note](#migration).
+custom record helper should read the
+[migration note](https://github.com/coreyfloyd/hippocampus/blob/v0.23.0/RELEASE_CANDIDATE.md#migration).
 
 A Claude Code session started from a shell that carried a Codex thread id can
 again run checklist and checkpoint commands under its own session id, within the
-[process-listing limit](#known-limits).
+[process-listing limit](https://github.com/coreyfloyd/hippocampus/blob/v0.23.0/RELEASE_CANDIDATE.md#known-limits).
 
 Unanswered user facts stay open until answered. Saved-state checks verify the
 configured push destination, and a lesson delivery conflict explains how to
 use a pull request.
 
 Linked-worktree snapshot growth, custom-configuration sweep recovery and
-running-tool detection retain the limits listed [above](#known-limits). This
-preparation does not announce the Public launch.
+running-tool detection retain their
+[known limits](https://github.com/coreyfloyd/hippocampus/blob/v0.23.0/RELEASE_CANDIDATE.md#known-limits).
+This preparation does not announce the Public launch.

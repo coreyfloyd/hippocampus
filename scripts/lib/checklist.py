@@ -273,6 +273,12 @@ OWED_RULES = ("R2", "R5")
 OWED_CHOICES = ("done", "drop")
 
 
+def _ticket_reference(value: str) -> str:
+    """Use a GitHub issue's short reference, preserving other destinations."""
+    match = re.fullmatch(r'https?://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/issues/([1-9]\d*)/?(?:[?#].*)?', value, re.I)
+    return match[1] + '#' + match[2] if match else value
+
+
 def owed_ticket(rule: str, kind: str, item: Mapping[str, Any], destination: str,
                 target: str | None = None) -> str | None:
     """The ticket an owed item's ask links: an R2 comment's commented ticket, an R5's new one.
@@ -283,7 +289,7 @@ def owed_ticket(rule: str, kind: str, item: Mapping[str, Any], destination: str,
     ticket = record_write.ticket_anchor(item)
     if kind == "tickets":
         ticket = (target or ticket if rule == "R2" else None) or destination
-    return ticket
+    return _ticket_reference(ticket) if ticket else ticket
 
 
 def owed_ask_payload(item: Mapping[str, Any], subject: Mapping[str, Any],
@@ -337,17 +343,35 @@ def _add_owed_asks_line(item: Mapping[str, Any], **facts: Any) -> None:
         handle.write(json.dumps(line, separators=(",", ":")) + "\n")
 
 
+def carried_owed_request(item: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Carried evidence keeps debt visible; it grants no permission to run its writer."""
+    if not item.get('original_request'):
+        return None
+    try:
+        proof = record_write.validate_original_request(
+            item['original_request'], owed_ask_identity(record_write.identity(item)))
+    except ValueError:
+        return None
+    return proof['request']['item'] if proof['request']['item'].get('owed') is True else None
+
+
 def owed_ask_due(item: Mapping[str, Any]) -> bool:
     """A record write made, or may have made, this item owe an ask that has no receipt yet."""
     _, name, lines = _owed_asks_lines(item)
     # Text can carry debt, but only the original producer can confirm its ask.
-    return bool(lines) and not ("identity" in name and any(
-        line.get("identity") == name["identity"] and line.get("asked") for line in lines))
+    if lines:
+        return not ("identity" in name and any(
+            line.get("identity") == name["identity"] and line.get("asked") for line in lines))
+    return carried_owed_request(item) is not None
 
 
 def owed_ask_tickets(item: Mapping[str, Any]) -> set[str]:
-    """Every ticket reference known for a listed item. Naming one of these names no ask."""
-    return {ticket for line in _owed_asks_lines(item)[2] for ticket in line.get("tickets", [])}
+    """Ticket references from local debt or its carried request name no saved ask."""
+    tickets = {ticket for line in _owed_asks_lines(item)[2] for ticket in line.get("tickets", [])}
+    carried = carried_owed_request(item)
+    if carried and carried.get('ticket'):
+        tickets.add(carried['ticket'])
+    return tickets
 
 
 def owed_ask_required(item: Mapping[str, Any], *, enabled: bool | None = None) -> bool:
@@ -359,10 +383,8 @@ def owed_ask_required(item: Mapping[str, Any], *, enabled: bool | None = None) -
 
 def owed_ticket_destination(item: Mapping[str, Any], destination: str) -> bool:
     """A ticket URL, comment URL and short reference name the same ticket."""
-    def ticket(value):
-        match = re.fullmatch(r'https?://github\.com/([^/]+/[^/]+)/issues/(\d+)/?(?:[?#].*)?', value, re.I)
-        return (match[1] + '#' + match[2] if match else value).lower()
-    return ticket(destination) in {ticket(value) for value in owed_ask_tickets(item)}
+    return _ticket_reference(destination).lower() in {
+        _ticket_reference(value).lower() for value in owed_ask_tickets(item)}
 
 
 def confirmed_owed_ticket_destination(item: Mapping[str, Any], destination: str) -> bool:
@@ -370,8 +392,7 @@ def confirmed_owed_ticket_destination(item: Mapping[str, Any], destination: str)
     def ticket(value):
         if not isinstance(value, str):
             return None
-        match = re.fullmatch(r'https?://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/issues/([1-9]\d*)/?(?:[?#].*)?', value, re.I)
-        short = match[1] + '#' + match[2] if match else value
+        short = _ticket_reference(value)
         return short.lower() if re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9]\d*', short) else None
     wanted = ticket(destination)
     if not wanted:

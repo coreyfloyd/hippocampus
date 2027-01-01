@@ -205,7 +205,7 @@ One item carried in a handoff, with its text in a non-empty `context` and a disp
 _Avoid_: todo, task
 
 **Untyped loop**:
-An open loop with context but no session-item type, written before carried items were typed. It is never filed: catch-up names it by its own session and time, else its handoff's, and its context, and only a dropped settlement receipt with a reason settles it.
+An open loop with context but no session-item type, written before carried items were typed. Catch-up never files it: it names it by its own session and time, else its handoff's, and its context, and only a settlement receipt with a reason settles it: dropped, or filed or done with destination evidence.
 _Avoid_: legacy item, bare loop
 
 **Empty loop**:
@@ -416,8 +416,9 @@ carry step reads it, is reported as already settled, never filed or counted as
 unfiled. Like the sweep, it counts every open loop, typed or not, as an item. An
 item's identity is its own session and time, else its handoff's; a typed item needs
 its own, an empty loop is named by its handoff and position, and a loop with no
-such identity is an inventory error. Untyped and empty loops are never filed: each
-is dropped by a dropped receipt with a reason, which the report keeps.
+such identity is an inventory error. Catch-up never files untyped or empty loops. An
+empty loop is settled only by a dropped receipt with a reason; an untyped loop also
+by a filed or done receipt with destination evidence. The report keeps the reason.
 Warnings never block: store lines the carry step skips, and a null `open_loops`.
 Only an unreadable store stops its writes. Knowledge, lessons, decisions and
 commitments are filed, never dropped; a progress, open loop or artifact item may
