@@ -651,6 +651,21 @@ def test_recovery_proof_cannot_authorize_carried_command(tmp_path, monkeypatch, 
     assert len(json.loads((tmp_path / 'asks.json').read_text())) == 1
 
 
+@pytest.mark.parametrize('kind', ['lesson', 'knowledge'])
+def test_delivered_ask_without_a_saved_request_still_awaits_capture(tmp_path, monkeypatch, kind):
+    import durable_checkpoint as checkpoint_module
+    import handoff as handoff_module
+    monkeypatch.setenv('HANDOFF_LEDGER_DIR', str(tmp_path / 'ledger'))
+    item = owed_item('Delivered ask', type=kind, delivered_ask='asks:0')
+    report = {'unfiled': [item], 'items': [{'item': item, 'index': 0, 'rule': 'R3', 'binding': 'ask',
+                                            'status': 'pending'}], 'errors': [], 'next_action': 'Continue'}
+    request = dict(operation='report', kind='durable_checkpoint', package_version='0.23.0')
+    assert checkpoint_module.publication_settlements(handoff_module, request,
+        {'settlements': [settlement(item, 'filed', 'asks:0')]}, report, {}, 'S') == []
+    assert report['unfiled'] == [item] and report['items'][0]['status'] == 'pending'
+    assert receipts(tmp_path) == []
+
+
 @PROVIDERS
 def test_explicit_durable_profile_controls_recorded_guard(tmp_path, tool):
     profile = user_profile(tmp_path, ask='failed')

@@ -75,6 +75,11 @@ def publication_settlements(module, request, response, report, data, session_id,
         owed_ask = entry.get('files_ask') or checklist.owed_ask_required(item, enabled=owed_asks)
         direct_ask = (entry.get('binding') == 'ask' and entry.get('rule') == 'R3'
                       and disposition != 'dropped')
+        if direct_ask and 'original_request' not in item:
+            # No saved request, so nothing to look up; a delivered ask still awaits its capture.
+            if item.get('delivered_ask') and item.get('type') in ('lesson', 'knowledge') and not item.get('applied'):
+                continue
+            direct_ask = False
         if owed_ask or direct_ask:
             if disposition != 'filed' or 'original_request' not in item:
                 continue

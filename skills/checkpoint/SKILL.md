@@ -280,9 +280,10 @@ error; failures retain local reports and filing receipts. Reporting is attempted
 even after filing failures. Enrollment is separate and explicit: a backend refusal
 fails publication and never enrolls the session.
 
-Publication can recover a direct R3 ask or an owed ask before pickup. Only supported per-item
+Publication can recover a direct R3 ask or an owed ask before pickup. A direct ask with no saved
+original request has nothing to look up and needs only the required destination. Only supported per-item
 `settlements` matching the original identity and exact required destination settle
-it; the original local writer proof and saved ask receipt must agree. Direct asks
+it; for an ask, the original local writer proof and saved ask receipt must agree. Direct asks
 use the item’s own identity; owed asks use the prefixed identity. A delivered lesson
 or knowledge ask stays carried as `delivered_ask` until its capture receipt exists.
 The ledger,

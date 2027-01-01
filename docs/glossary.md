@@ -280,8 +280,8 @@ _Avoid_: resolutions, closures
 
 A durable checkpoint’s publication receipt proves publication only. Supported
 per-item settlement evidence must name the original carried identity and required
-destination before the ledger, handoff and local report are reconciled. A direct R3 ask or an owed
-ask additionally requires the original local writer proof and saved ask receipt.
+destination before the ledger, handoff and local report are reconciled. An owed ask, or a direct R3
+ask with a saved original request, additionally requires the original local writer proof and saved ask receipt.
 A direct ask uses the item’s own identity; an owed ask uses its prefixed identity.
 Recorded marks and equivalent ticket references cannot replace ask proof.
 A delivered lesson or knowledge ask stays carried as `delivered_ask` until its
