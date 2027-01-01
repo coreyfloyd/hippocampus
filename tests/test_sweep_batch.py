@@ -237,7 +237,8 @@ def test_copies_of_one_lesson_in_several_handoffs_take_one_apply_slot(sandbox, t
                                  '--user-profile', str(profile(sandbox))).stdout)
     planned = read_run(Path(payload['report']))
     applying = [w['identity']['text'] for w in planned['work'] if w['operation'] == 'apply_lesson']
-    assert sorted(applying) == ['Read the brief before building.'] + ['Run the suite before reporting ready.'] * 5
+    assert sorted(applying) == ['Read the brief before building.', 'Run the suite before reporting ready.']
+    assert sum('shares_ask' in row for row in section(sandbox, planned)['filing_outcomes']) == 4
     over = [row for row in section(sandbox, planned)['filing_outcomes'] if row.get('apply_limited')]
     assert [row['identity']['text'] for row in over] == ['Name the run in every report.']
     assert planned['batch']['items_over_limit'] == 1 and planned['batch']['lessons_over_limit'] == 1

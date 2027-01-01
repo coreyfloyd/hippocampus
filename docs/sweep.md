@@ -367,8 +367,8 @@ carrying lessons and knowledge forever. It uses the same rules as a wrap:
   applies anything: an item whose session is open again is carried, nothing is committed or pushed
   for it, and its handoff is kept. A commit made in an earlier round of the run whose session is
   open by the time persist confirms is left unpushed for a later sweep.
-- When two handoffs carry the same fact or always-loaded lesson, the run raises one ask; both
-  handoffs archive once it is delivered, and both are kept when it fails.
+- When several handoffs carry the same lesson or fact, the run plans one intent to apply it and
+  raises at most one ask; each copy shares the result, and a failed one keeps every handoff.
 - Undo leaves this run's applied lessons and captures in place and lists them, with their
   commits, in the undo report. Revert a lesson commit through the repository's normal delivery.
 
@@ -418,7 +418,10 @@ python3 scripts/lib/sweep.py complete --run-id <run-id> --results /example/resul
 ```
 
 The plan includes stable write ids, operations, identities, sources and
-operation fields. The agent performs record reads and the open-ticket search
+operation fields. An item carried by several handoffs is one intent per
+operation: the other copies' report rows name it in `shares_ask` and take its
+result, so each handoff is archived or kept as if its copy had received that
+result, and an open session's copy stays protected. The agent performs record reads and the open-ticket search
 before choosing R5: one match becomes R2, several become an R3 ask. Successful
 `read_status` is agent evidence; the engine does not repeat the read or search.
 The R5 search uses the read-only `record_read` skill's `open_ticket_search`

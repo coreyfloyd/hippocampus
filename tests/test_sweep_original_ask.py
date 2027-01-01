@@ -221,3 +221,36 @@ def test_sibling_intent_constructors_keep_recovery_proof(tmp_path, monkeypatch, 
     payload = record_write.lookup_request('asks', row['identity'], row['ask'], row)
     assert 'original_request' not in json.dumps(payload)
     assert len(writes(tmp_path, 'asks')) == 1
+
+
+@pytest.mark.parametrize('tool', ['claude', 'codex'])
+def test_copies_share_the_ask_of_the_copy_that_carries_its_proof(tmp_path, monkeypatch, tool):
+    monkeypatch.setenv('HANDOFF_LEDGER_DIR', str(tmp_path / 'ledger'))
+    successor = tmp_path / 'sweep'
+    successor.mkdir()
+    box = sandbox.__wrapped__(successor)
+    box[3].update(HANDOFF_LEDGER_DIR=str(tmp_path / 'ledger'), HIPPOCAMPUS_HARNESS=tool)
+    config = json.loads(box[2].read_text())
+    config['sweep']['mode'] = 'act'
+    box[2].write_text(json.dumps(config))
+    profile = successor / 'profile.json'
+    profile.write_text(json.dumps({'name': 'fixture', 'ask': {'command': 'replacement-writer',
+                                                              'owner_agent': 'replacement-owner'}}))
+    item = owed_item('Original retry', session='source')
+    proof = record_write.prepare_ask_request({'command': 'original-writer', 'owner_agent': OWNER},
+                                             {**item, 'text': item['context'], 'choices': ['keep', 'drop'],
+                                              'owner_agent': OWNER}, {})
+    paths = [source(box, 'source', loops=[item]),
+             source(box, 'successor', loops=[{**item, 'original_request': proof}])]
+    args = decisions(box, [dict(rule='R3', destination='ask', choices=['keep', 'drop'], reason='Needs a choice')])
+    output = command(box, 'run', '--scope', 'all', *args, '--user-profile', str(profile))
+    planned = read_run(json.loads(output.stdout)['report'])
+    [work] = planned['work']
+    assert work['ask']['original_request'] == proof
+    rejected = finish(box, planned, dict(status='written', destination='asks:replacement',
+        receipt={'identity': work['identity'], 'destination': 'asks:replacement',
+                 'owner_agent': 'replacement-owner'}), code=1)
+    assert 'owner_agent' in rejected.stderr and all(path.exists() for path in paths)
+    finish(box, planned, dict(status='written', destination='asks:1',
+        receipt={'identity': work['identity'], 'destination': 'asks:1', 'owner_agent': OWNER}))
+    assert not any(path.exists() for path in paths)
