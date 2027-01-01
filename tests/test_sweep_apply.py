@@ -1581,6 +1581,17 @@ def test_two_refused_results_escalate(sandbox, tool):
     assert lesson_row(sandbox, interrupted)['outcome'] == 'uncertain'
     second, rounds = finish(sandbox, start(sandbox), answer)
     assert len([row for group in rounds for row in group if row['operation'] == 'ask']) == 1
+    payload = start(sandbox)
+    work, = payload['work']
+    assert work['escalation']['assessment']['choices'] == ['reassess', 'discard']
+    def recover(work):
+        if work['operation'] == 'read_ask':
+            return agent(dict(answer='reassess', waiting_status=dict(kind='waiting_status', rows=[dict(
+                reference=work['escalation']['receipt'], title='Retry decision', answer='reassess',
+                state='answered', link='https://example.test/ask/17')])))(work)
+        return agent(dict(recommend='skip', reason='No longer needed'))(work)
+    recovered, _ = finish(sandbox, payload, recover)
+    assert lesson_row(sandbox, recovered)['outcome'] == 'dropped'
 
 
 @pytest.mark.parametrize('ending', ['discard', 'ask'])
@@ -1614,7 +1625,7 @@ def test_copies_share_one_escalation_and_missing_answer_keeps_it_open(sandbox, t
     configure(sandbox)
     question = dict(recommend='ask', question='Does this rule belong in the selected target?',
         evidence='The target ownership is unclear.', choices=['apply', 'discard'], recommendation='discard',
-        proposal={'recommend': 'skip', 'reason': 'Owner declined'})
+        proposal=assessment(sandbox[0] / 'rules.md'))
     run, rounds = finish(sandbox, start(sandbox), agent(question))
     assert len([row for group in rounds for row in group if row['operation'] == 'ask']) == 1
     assert all(path.exists() for path in paths)
@@ -1627,7 +1638,7 @@ def test_unbound_escalation_is_kept_and_reported(sandbox, tool):
     path = source(sandbox, PRODUCER, loops=[lesson()])
     configure(sandbox)
     question = dict(recommend='ask', question='Which target should own this rule?', evidence='Targets conflict.',
-        choices=['apply', 'discard'], recommendation='discard', proposal={'recommend': 'skip', 'reason': 'Declined'})
+        choices=['apply', 'discard'], recommendation='discard', proposal=assessment(sandbox[0] / 'rules.md'))
     run, _ = finish(sandbox, start(sandbox, ask=False), agent(question))
     assert path.exists()
     assert 'undelivered' in lesson_row(sandbox, run)['reason']
@@ -1638,7 +1649,7 @@ def test_open_escalation_frees_the_only_apply_slot(sandbox, tool):
     source(sandbox, PRODUCER, loops=[lesson()])
     configure(sandbox)
     question = dict(recommend='ask', question='Does this rule belong here?', evidence='Unclear ownership.',
-        choices=['apply', 'discard'], recommendation='discard', proposal={'recommend': 'skip', 'reason': 'Declined'})
+        choices=['apply', 'discard'], recommendation='discard', proposal=assessment(sandbox[0] / 'rules.md'))
     finish(sandbox, start(sandbox), agent(question))
     source(sandbox, 'newer-session', loops=[lesson(NEWER, produced_at='2026-11-02T12:00:00Z')])
     config = json.loads(sandbox[2].read_text())
@@ -1656,7 +1667,7 @@ def test_escalation_delivery_survives_interruption_before_journal(sandbox, tool,
     payload = start(sandbox)
     module = in_process(sandbox, monkeypatch)
     question = dict(recommend='ask', question='Which rule should prevail?', evidence='Two rules conflict.',
-        choices=['apply', 'discard'], recommendation='discard', proposal={'recommend': 'skip', 'reason': 'Declined'})
+        choices=['apply', 'discard'], recommendation='discard', proposal=assessment(sandbox[0] / 'rules.md'))
     run = complete_in_process(sandbox, module, payload, [agent(question)(payload['work'][0])])
     ask, = [row for row in run['work'] if row['operation'] == 'ask']
     record = module.record_delivered_ask
@@ -1674,3 +1685,29 @@ def test_escalation_delivery_survives_interruption_before_journal(sandbox, tool,
     assert module.main(['complete', '--run-id', payload['run_id'], '--results', str(results)]) == 1
     run = read_run(Path(payload['report']))
     assert len([row for row in run['work'] if row['operation'] == 'ask']) == 1
+
+
+def test_approved_knowledge_plans_capture_before_validation(sandbox, tool):
+    root, extra = knowledge_root(sandbox)
+    source(sandbox, PRODUCER, loops=[knowledge()])
+    configure(sandbox)
+    proposal = dict(capture='wiki', created=['wiki/pickup.md'])
+    question = dict(recommend='ask', question='Save this topic?', evidence='Destination reviewed',
+                    choices=['apply', 'discard'], recommendation='apply', proposal=proposal)
+    finish(sandbox, start(sandbox, 'knowledge'), agent(knowledge_row=question), *extra)
+    assert not (root / 'wiki/pickup.md').exists()
+
+    def answer(work):
+        if work['operation'] == 'read_ask':
+            return agent(knowledge_row=dict(answer='apply', waiting_status=dict(kind='waiting_status', rows=[dict(
+                reference=work['escalation']['receipt'], title='Capture decision', answer='apply',
+                state='answered', link='https://example.test/ask/17')])))(work)
+        if work['operation'] == 'apply_knowledge':
+            assert work['approved_proposal'] == proposal
+            (root / 'wiki/pickup.md').write_text('# Pickup\n')
+            return agent(knowledge_row=proposal)(work)
+        return agent()(work)
+
+    run, rounds = finish(sandbox, start(sandbox, 'knowledge'), answer, *extra)
+    assert [work['operation'] for group in rounds for work in group] == ['read_ask', 'apply_knowledge']
+    assert section(sandbox, run)['knowledge_captured'][0]['receipt'] == 'wiki/pickup.md'

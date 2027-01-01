@@ -519,7 +519,11 @@ return the recorded assessment to retry delivery. Otherwise use the configured
 `record_read` waiting_status read for its exact receipt. Return the native
 assessment with `waiting_status` (the validated response), `answer` (the exact
 owner choice, also present on the matching waiting_status response row), and `reason`. An unreadable or pending answer keeps the ask open.
-Apply uses only the stored proposal; discard records the reason. Protected
+Apply uses only the stored proposal; discard records the reason. For knowledge,
+`complete` plans an `apply_knowledge` intent with `approved_proposal`: perform that
+exact capture, then return that proposal as the knowledge assessment for receipt
+validation. A failure escalation without an executable proposal offers `reassess`
+and `discard`; `reassess` plans a fresh native assessment, without approving a write. Protected
 proposals offer `applied` and `discard`; the sweep never writes their files.
 The report counts applied, discarded, escalated and failed items, with reasons.
 A first failure is retried; a second consecutive failure escalates with its error.

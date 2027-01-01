@@ -2026,6 +2026,9 @@ The next act sweep reads the ask status: apply authorizes exactly the stored
 proposal, discard settles it, and an unreadable answer leaves it open. Protected
 files are never written by the sweep; their owner chooses applied or discard.
 Legacy protected asks without choices keep their existing behavior.
+Approved knowledge proposals get a separate native capture intent before receipt
+validation. If repeated failures produced no executable proposal, the ask offers
+reassess or discard; reassess requests a fresh assessment without authorizing a write.
 
 A `waiting_status` response row may include `answer`, a nonempty string naming
 the owner's exact choice. Sweep answer assessments include this response and

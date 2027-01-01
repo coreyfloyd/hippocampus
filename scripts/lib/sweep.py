@@ -1480,14 +1480,44 @@ def save_item_outcome(row, **fields):
     return outcome
 
 
+def executable_proposal(row, proposal):
+    if not isinstance(proposal, dict):
+        return False
+    if row['item_kind'] == 'knowledge':
+        try:
+            checklist.knowledge._validate([dict(proposal, index=0)], [ledger_item(row)])
+        except ValueError:
+            return False
+        return True
+    return (proposal.get('recommend') == 'apply' and bool(proposal.get('target'))
+            and bool(proposal.get('edits')))
+
+
+def plan_answered_item(report, row, proposal=None):
+    """A read authorizes a separate native step; it never stands in for a capture."""
+    followup = {key: value for key, value in row.items()
+                if key not in ('write_id', 'shares_ask', 'escalation', 'sweep_escalation', 'request', 'applying')}
+    if proposal is not None:
+        followup['approved_proposal'] = proposal
+    else:
+        followup['sweep_failures'] = 0
+    add_intent(report, followup, row['directory'], APPLY_OPERATIONS[row['binding']])
+    section = report['directories'][row['directory']]
+    section['filing_outcomes'] = [followup if old is row else old for old in section['filing_outcomes']]
+    row.update(outcome='escalated', reason='Owner answered; native step planned')
+
+
 def escalate_item(report, row, assessment):
     question = assessment.get('question')
     choices = assessment.get('choices')
     if (not isinstance(question, str) or not question.strip() or not isinstance(choices, list)
-            or not {('applied' if assessment.get('protected') else 'apply'), 'discard'}.issubset(choices)
+            or 'discard' not in choices
+            or ('apply' in choices and not executable_proposal(row, assessment.get('proposal')))
+            or ('applied' if assessment.get('protected') else
+                'apply' if executable_proposal(row, assessment.get('proposal')) else 'reassess') not in choices
             or assessment.get('recommendation') not in choices
             or not assessment.get('evidence') or not isinstance(assessment.get('proposal'), dict)):
-        raise ValueError('ask requires an item-specific question, evidence, proposal, choices apply/discard and recommendation')
+        raise ValueError('ask requires an item-specific question, evidence, proposal, executable choices and recommendation')
     prior = outcome_for(ledger_item(row), ledger_outcomes(row['item_kind'], row['ledger_session']))
     outcome = prior if prior and prior.get('sweep_escalation') else save_item_outcome(
         row, status='asked', sweep_escalation=True, assessment=assessment, reason=question)
@@ -1931,12 +1961,16 @@ def apply_assessed(report, row, result, profile):
         if recorded and is_settled(row['item_kind'], recorded) and not row.get('applying'):
             # Another handoff in this run carried the item and got there first.
             settle_prior(row, recorded)
+        elif row.get('approved_proposal'):
+            if result.get('knowledge') != row['approved_proposal']:
+                raise ValueError('capture must match the approved proposal')
+            apply_knowledge(report, row, row['approved_proposal'], profile)
         elif row.get('escalation'):
             pending = row['escalation']
             assessment = result.get('lesson') or result.get('knowledge') or {}
             if not pending.get('ask_delivered'):
                 escalate_item(report, row, pending['assessment'])
-            elif assessment.get('answer') in ('apply', 'discard', 'applied'):
+            elif assessment.get('answer') in ('apply', 'discard', 'applied', 'reassess'):
                 status = assessment.get('waiting_status')
                 if (not isinstance(status, dict) or record_read.verdict(json.dumps(status), 'waiting_status')[0]
                         or not any(entry['state'] in ('answered', 'resolved') and entry['reference'] ==
@@ -1949,10 +1983,15 @@ def apply_assessed(report, row, result, profile):
                 if answer in ('discard', 'applied'):
                     outcome = save_item_outcome(row, status='dropped', reason=assessment.get('reason') or 'Owner chose ' + answer)
                     (settle_lesson if row['item_kind'] == 'lesson' else settle_capture)(row, outcome)
+                elif answer == 'reassess':
+                    save_item_outcome(row, status='failed', reason='Owner requested reassessment', sweep_failures=0)
+                    plan_answered_item(report, row)
                 else:
                     proposal = pending['assessment']['proposal']
-                    (apply_lesson(report, row, proposal) if row['item_kind'] == 'lesson'
-                     else apply_knowledge(report, row, proposal, profile))
+                    if row['item_kind'] == 'knowledge':
+                        plan_answered_item(report, row, proposal)
+                        return
+                    apply_lesson(report, row, proposal)
             else:
                 row.update(outcome='escalated', reason='Ask answer unreadable or pending; kept open')
         elif (result.get('lesson') or result.get('knowledge') or {}).get('recommend') == 'ask':
@@ -2234,9 +2273,10 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
             failures = lead.get('sweep_failures', 0) + 1
             save_item_outcome(lead, status='failed', error=error, sweep_failures=failures)
             if failures >= 2:
+                proposal = result.get('lesson') or result.get('knowledge') or {}
                 escalate_item(report, lead, dict(question='How should this item be settled: ' + lead['identity']['text'],
-                    choices=['apply', 'discard'], recommendation='discard', evidence=error,
-                    proposal=(result.get('lesson') or result.get('knowledge') or {})))
+                    choices=['apply' if executable_proposal(lead, proposal) else 'reassess', 'discard'],
+                    recommendation='discard', evidence=error, proposal=proposal))
                 for copy in copies:
                     share_result(copy, lead)
                     copy['reason'] = lead['reason']
