@@ -127,11 +127,13 @@ package version from 0.23.0 supports these rows; the consumer omits the field fo
 about publication support. Invalid arrays fail publication without settling items.
 
 A publication receipt or aggregate counts prove no item was saved. Settlement
-requires the exact carried identity and required destination. For an owed ask,
+requires the exact carried identity and required destination. For a direct R3 ask or an owed ask,
 the package checks the unchanged original request against its locally saved
 original-writer proof before invoking only that writer’s lookup; the found receipt
-must confirm the original owed-ask identity, saved owner and exact destination.
-Carried command/cwd fields alone authorize no execution. Missing, stale, mismatched
+must confirm the original ask identity (the item’s own identity for a direct ask,
+prefixed for owed work), saved owner and exact destination.
+A delivered lesson or knowledge ask stays carried as `delivered_ask` until its
+capture receipt exists. Carried command/cwd fields alone authorize no execution. Missing, stale, mismatched
 or unsupported evidence leaves work carried, as do explicit keeps and protected
 drops. If any filing row explicitly keeps a copy, publication cannot settle that
 identity or remove any of its carried copies, regardless of row order. Original requests travel unchanged inside `report.unfiled` items and
