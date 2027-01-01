@@ -1145,7 +1145,9 @@ unchanged and no row needs `owed`. With it on, the `record` step in `plan` has
   item as filed, so its `session_id`, `produced_at` and full `context`, `text` equal
   to that context, `owed: true`, the linked `ticket`, and `choices` (the item's,
   else `done` and `drop`). `owed_by`, when the item names who owes it, goes with it.
-  The ticket is the commented one for R2 and the new one for R5. Owner rules are
+  The ticket is the commented one for R2 and the new one for R5. A GitHub issue
+  or issue comment URL is carried as `owner/repo#N`; other references pass through
+  unchanged. Owner rules are
   those of the ask binding; a durable checkpoint and catch-up also require an agent
   owner (the item's or the binding's `owner_agent`, or `routed_owner`), as for their
   other asks, and keep the item carried without one.
