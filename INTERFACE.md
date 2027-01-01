@@ -863,7 +863,10 @@ checkpoint skill's five-minute bound. Both adapters use the shared guard and
 inherit the launcher environment. Repository names never establish ownership.
 
 For self-started checkpoints only, `handoff.py checkpoint-pass --begin --session-id ID`
-starts the nonrenewable monotonic five-minute budget before preparation. Without
+starts the nonrenewable monotonic five-minute budget before preparation. It first
+checks state access and the operating system boot identity; when either is
+unavailable it exits nonzero, names what it could not access and leaves the pass
+unused. Without
 `--begin`, it reads an array of `{label, argv}` operations from stdin, runs each
 in a cancellable process group within the remaining budget, and prints and saves
 completed/incomplete steps and the stop reason. Failure stops without retries;

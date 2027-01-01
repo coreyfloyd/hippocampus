@@ -625,9 +625,11 @@ error; failures retain local reports and filing receipts. Reporting is attempted
 even after filing failures. Enrollment is separate and explicit: a backend refusal
 fails publication and never enrolls the session.
 
-Publication can recover an owed ask before pickup. Only supported per-item
+Publication can recover a direct R3 ask or an owed ask before pickup. A direct ask
+with no saved original request needs only the required destination. Only supported per-item
 `settlements` matching the original identity and exact required destination settle
-it; the original local writer proof and saved ask receipt must agree. The ledger,
+it; for an ask, the original local writer proof and saved ask receipt must agree. A
+delivered lesson or knowledge ask stays carried until its capture receipt exists. The ledger,
 handoff and every covered local filing row are reconciled before returning. Accepted
 drops succeed; unrelated filing failures remain. Counts or a publication
 receipt alone settle nothing. Any explicit keep blocks publication settlement for
