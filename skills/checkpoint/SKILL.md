@@ -21,7 +21,15 @@ their controller decides when to checkpoint or restart.
 Before preparation, run `python3 <handoff.py> checkpoint-pass --begin --session-id <session>`.
 This starts a persisted monotonic five-minute deadline for the entire pass,
 including preparation, record filing, checkpoint writing and lint. It cannot be
-renewed. Scheduled checkpoints and pre-compaction are unchanged.
+renewed. Admission first checks state access and a trusted operating system boot
+identity. If `--begin` refuses, no pass is consumed: report the actual denied
+operation and path and the required permission. State access needs permission to
+create, lock, read and atomically write files in the state directory; use
+`HANDOFF_TIMER_DIR` for a permitted writable directory. Boot identity needs
+permission to read the reported operating system boot identity source. Do not
+bypass the sandbox or run pass operations after refusal. Preserve saved progress
+and report the pass as incomplete. This refusal behavior is shared by Claude Code
+and Codex. Scheduled checkpoints and pre-compaction are unchanged.
 
 Prepare the continuation and an ordered JSON array of operations, each with a
 `label` and string-array `argv`. Pipe that array once to
