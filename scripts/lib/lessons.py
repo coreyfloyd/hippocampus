@@ -760,9 +760,9 @@ def apply(handoff: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], module:
                     proposals.append(row["index"])
                 # Recorded again when the target changed, so the sweep compares against its current content.
                 if not (prior and prior["status"] == "asked"
+                        and prior.get("target") == outcome["target"]
                         and prior.get("target_sha256") == outcome["target_sha256"]):
-                    _record(module, session_id, {**outcome, **(record["outcome"] or {}),
-                                                 "target_sha256": outcome["target_sha256"]})
+                    _record(module, session_id, {**(record["outcome"] or {}), **outcome})
                 continue
             if outcome["status"] == "applied":
                 outcome["ask"] = outcome.pop("always_loaded")
