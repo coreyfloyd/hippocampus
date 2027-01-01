@@ -2013,3 +2013,24 @@ Deliberate pending no-rule keeps preserve the original carry/receipt identity th
 successor checkpoints, including artifacts and untyped loops, until explicit completion.
 Candidate refresh failures retain the readable original continuation and expose
 `record_helper_failed` with a helper diagnostic on that candidate.
+
+### Sweep item endings
+
+Every lesson or knowledge item taken up in an act sweep is applied with a receipt,
+discarded with a reason, or escalated with one identity-bound ask. A first failure
+is retried; a second consecutive failure escalates with the error. Missing and
+uncertain results do not count as failures. Copies share one outcome and ask.
+An open escalation takes no apply slot; the oldest remaining items fill the slots.
+Without an ask binding the escalation is undelivered and the item is kept.
+The next act sweep reads the ask status: apply authorizes exactly the stored
+proposal, discard settles it, and an unreadable answer leaves it open. Protected
+files are never written by the sweep; their owner chooses applied or discard.
+Legacy protected asks without choices keep their existing behavior.
+Approved knowledge proposals get a separate native capture intent before receipt
+validation. If repeated failures produced no executable proposal, the ask offers
+reassess or discard; reassess requests a fresh assessment without authorizing a write.
+
+A `waiting_status` response row may include `answer`, a nonempty string naming
+the owner's exact choice. Sweep answer assessments include this response and
+match the recorded receipt reference and choice; a status without an answer
+keeps the escalation open.

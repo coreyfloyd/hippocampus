@@ -483,7 +483,8 @@ def ask_record(module: Any, identity: Sequence[str]) -> dict[str, Any]:
     """What every session's ledger records about one new-skill lesson's ask: whether it was raised,
     delivered, answered yes and handed to the skill creator, and the choices it offered."""
     found = [outcome for session in module.ledger_sessions() for outcome in outcomes(module, session)
-             if tuple(outcome["identity"]) == tuple(identity) and outcome["status"] == "asked"]
+             if tuple(outcome["identity"]) == tuple(identity) and outcome["status"] == "asked"
+             and not outcome.get("sweep_escalation")]
     if not found:
         return dict(NO_ASK)
     flags = {key: any(outcome.get(field) is True for outcome in found)

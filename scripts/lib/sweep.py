@@ -1207,6 +1207,11 @@ def shared_intent(report, row, operation):
     return next((first for first in report['work'] if key(first, first['operation']) == wanted), None)
 
 
+def ask_reference(outcome):
+    receipt = outcome.get('receipt')
+    return receipt.get('destination') if isinstance(receipt, dict) else receipt
+
+
 def add_intent(report, row, directory, operation):
     """Plan one intent per operation and item identity; every other copy shares its result."""
     for key in ('item', 'ask'):
@@ -1223,6 +1228,9 @@ def add_intent(report, row, directory, operation):
                text=row['identity']['text'])
     if operation == 'ask':
         row.update(destination='ask', binding='ask')
+    elif operation == 'read_ask':
+        row.update(request=dict(kind='waiting_status', references=[ask_reference(row['escalation'])])
+                   if row['escalation'].get('ask_delivered') else None)
     elif operation == 'native_step':
         row.update(native_step=row['binding'], unattended=True,
                    command=checklist.NATIVE[row['binding']]['command'])
@@ -1292,7 +1300,7 @@ def module_for(kind):
 
 
 # The terminal statuses a ledger row may carry; any other status is a malformed row.
-STATUSES = {'lesson': checklist.lessons.STATUSES, 'knowledge': ('captured', 'asked', 'failed')}
+STATUSES = {'lesson': checklist.lessons.STATUSES, 'knowledge': ('captured', 'dropped', 'asked', 'failed')}
 
 
 def is_settled(kind, outcome):
@@ -1304,7 +1312,7 @@ def is_settled(kind, outcome):
     """
     if kind == 'lesson':
         return outcome['status'] in ('applied', 'dropped')
-    return outcome['status'] == 'captured' or bool(outcome.get('ask_delivered'))
+    return outcome['status'] in ('captured', 'dropped') or (not outcome.get('sweep_escalation') and bool(outcome.get('ask_delivered')))
 
 
 def ledger_outcomes(kind, session, errors=None, damaged=None):
@@ -1384,6 +1392,9 @@ def settle_lesson(row, outcome):
 
 
 def settle_capture(row, outcome):
+    if outcome['status'] == 'dropped':
+        row.update(outcome='dropped', reason=outcome['reason'])
+        return
     row.update(applied_kind='knowledge', capture=outcome.get('capture'))
     if outcome.get('status') == 'asked':
         row.update(receipt=outcome.get('receipt') or 'ask delivered', destination='ask', outcome='already_written')
@@ -1462,6 +1473,65 @@ def carry_new_skill(row):
                reason="New-skill lesson: carried until the user answers its ask")
 
 
+def save_item_outcome(row, **fields):
+    outcome = dict(identity=list(handoff.session_item_identity(ledger_item(row))), **fields)
+    handoff.append_ledger(row['ledger_session'], {'kind': module_for(row['item_kind']).OUTCOME,
+                                               'outcome': outcome})
+    return outcome
+
+
+def executable_proposal(row, proposal):
+    if not isinstance(proposal, dict):
+        return False
+    if row['item_kind'] == 'knowledge':
+        try:
+            checklist.knowledge._validate([dict(proposal, index=0)], [ledger_item(row)])
+        except ValueError:
+            return False
+        return True
+    return (proposal.get('recommend') == 'apply' and bool(proposal.get('target'))
+            and bool(proposal.get('edits')))
+
+
+def plan_answered_item(report, row, proposal=None):
+    """A read authorizes a separate native step; it never stands in for a capture."""
+    followup = {key: value for key, value in row.items()
+                if key not in ('write_id', 'shares_ask', 'escalation', 'sweep_escalation', 'request', 'applying')}
+    if proposal is not None:
+        followup['approved_proposal'] = proposal
+        followup['escalation'] = row['escalation']
+    else:
+        followup['sweep_failures'] = 0
+    add_intent(report, followup, row['directory'], APPLY_OPERATIONS[row['binding']])
+    section = report['directories'][row['directory']]
+    section['filing_outcomes'] = [followup if old is row else old for old in section['filing_outcomes']]
+    row.update(outcome='escalated', reason='Owner answered; native step planned')
+
+
+def escalate_item(report, row, assessment):
+    question = assessment.get('question')
+    choices = assessment.get('choices')
+    if (not isinstance(question, str) or not question.strip() or not isinstance(choices, list)
+            or 'discard' not in choices
+            or ('apply' in choices and not executable_proposal(row, assessment.get('proposal')))
+            or ('applied' if assessment.get('protected') else
+                'apply' if executable_proposal(row, assessment.get('proposal')) else 'reassess') not in choices
+            or assessment.get('recommendation') not in choices
+            or not assessment.get('evidence') or not isinstance(assessment.get('proposal'), dict)):
+        raise ValueError('ask requires an item-specific question, evidence, proposal, executable choices and recommendation')
+    prior = outcome_for(ledger_item(row), ledger_outcomes(row['item_kind'], row['ledger_session']))
+    outcome = prior if prior and prior.get('sweep_escalation') else save_item_outcome(
+        row, status='asked', sweep_escalation=True, assessment=assessment, reason=question)
+    row.update(outcome='escalated', sweep_escalation=True, reason=question)
+    if outcome.get('ask_delivered'):
+        return
+    item = dict(ledger_item(row), context=question + '\nChecked: ' + str(assessment['evidence']) +
+                '\nProposal: ' + json.dumps(assessment['proposal']) +
+                '\nRecommendation: ' + assessment['recommendation'], choices=choices)
+    raise_item_ask(report, row, item, row['item_kind'], question)
+    row.update(outcome='escalated', sweep_escalation=True, reason=question if report['ask_bound'] else question + '; undelivered: no ask binding')
+
+
 def plan_apply(section, row, session, index, directory, ask):
     """Mark what act mode would apply, unless a ledger already settles it."""
     row.update(item_kind=ITEM_TYPES[row['binding']], handoff_session=session)
@@ -1475,6 +1545,11 @@ def plan_apply(section, row, session, index, directory, ask):
         row.update(outcome='failed', error=error_text(exc))
         return
     found = index['found'].get(handoff.session_item_identity(ledger_item(row)), [])
+    row['sweep_failures'] = max((outcome.get('sweep_failures', 0) for _, outcome in found), default=0)
+    pending = next((outcome for _, outcome in found if outcome.get('sweep_escalation')), None)
+    if not prior and pending:
+        row.update(outcome='waiting', escalation=pending, reason=pending['reason'])
+        return
     if not prior and row['item_kind'] == 'lesson' and (protected_proposal(section, row, found, directory, ask)
                                                        or recorded_ask(section, row, found, directory, ask)):
         return
@@ -1524,8 +1599,8 @@ def plan_act(report, discovery, ask, config, path, persist=None):
                 row = slot_ask(row, directory, ask)
                 section['filing_outcomes'][index] = row
                 section['asks_raised'].append(row)
-            if row['outcome'] == 'would apply':
-                add_intent(report, row, directory, APPLY_OPERATIONS[row['binding']])
+            if row['outcome'] in ('would apply', 'waiting'):
+                add_intent(report, row, directory, 'read_ask' if row.get('escalation') else APPLY_OPERATIONS[row['binding']])
                 continue
             if row['outcome'] != 'dry run' and not (row['outcome'] == 'carried' and row.get('binding') in checklist.NATIVE
                                                     and not row.get('ledger_damaged') and not row.get('apply_limited')
@@ -1617,15 +1692,18 @@ def load_results(path, work, statuses, ask_binding=None):
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         raise ValueError('results must be an array of objects')
     known = {row['write_id']: row for row in work}
-    applying = {row['write_id']: row['operation'] for row in work if row.get('operation') in APPLY_OPERATIONS.values()}
+    applying = {row['write_id']: ('apply_lesson' if row.get('item_kind') == 'lesson' else 'apply_knowledge')
+                if row.get('operation') == 'read_ask' else row['operation']
+                for row in work if row.get('operation') in (*APPLY_OPERATIONS.values(), 'read_ask')}
     native = {row['write_id'] for row in work if row.get('operation') == 'native_step'} | set(applying)
     result = {}
     for row in rows:
         key = row.get('write_id')
         if key not in known or key in result:
             raise ValueError('unknown or duplicate write id')
-        if key in applying and row.get('status') in ('written', 'already_written'):
-            raise ValueError('an applied item returns its assessment; the sweep records the receipt')
+        if key in applying and row.get('status') in ('written', 'already_written', 'carried', 'nothing', 'declined', 'not configured'):
+            result[key] = dict(write_id=key, status='failed', error='apply rows require an assessment; leave-it results are refused')
+            continue
         if key in native and row.get('status') in ('written', 'already_written'):
             raise ValueError('an unattended native step carries items and applies nothing')
         if row.get('status') == 'assessed':
@@ -1660,6 +1738,19 @@ def load_results(path, work, statuses, ask_binding=None):
         if row['status'] == 'failed' and not (row.get('error') or row.get('reason')):
             raise ValueError('failed results require an error')
         result[key] = row
+    questions = {}
+    for key, row in result.items():
+        assessment = row.get('lesson') or row.get('knowledge') or {}
+        if row['status'] == 'assessed' and isinstance(assessment, dict) and assessment.get('recommend') == 'ask':
+            question = assessment.get('question')
+            if not isinstance(question, str) or not question.strip():
+                result[key] = dict(write_id=key, status='failed', error='ask requires an item-specific question')
+            else:
+                questions.setdefault(question, []).append(key)
+    for keys in questions.values():
+        if len({identity_key(known[key]['identity']) for key in keys}) > 1:
+            for key in keys:
+                result[key] = dict(write_id=key, status='failed', error='different items require different questions')
     return result
 
 
@@ -1685,6 +1776,12 @@ def required_outcome(item, outcomes):
 def apply_lesson(report, row, assessment):
     """Write one assessed lesson through the wrap's module."""
     item, payload = single_item(row)
+    protected_target = checklist.lessons._protected(assessment) if assessment.get('recommend') == 'apply' and assessment.get('target') else None
+    if protected_target:
+        escalate_item(report, row, dict(question='Apply this protected proposal through its owner, or discard: ' + item['context'],
+            choices=['applied', 'discard'], recommendation='applied', evidence=assessment.get('evidence'),
+            proposal=assessment, protected=True))
+        return
     done = checklist.lessons.apply(payload, [dict(assessment, index=0)], handoff, row['ledger_session'])
     if done['protected_asked']:
         raise_item_ask(report, row, done['resume']['open_loops'][0], 'lesson', PROTECTED_REASON)
@@ -1779,7 +1876,9 @@ def raise_item_ask(report, row, item, settles, reason):
     followup.update(binding='ask', destination='ask', outcome='dry run' if report['ask_bound'] else 'unbound',
                     settles=settles, reason=reason,
                     ask=dict(ask, identity=row['identity']))
-    if settles == 'lesson':
+    if row.get('sweep_escalation'):
+        row.update(outcome='escalated')
+    elif settles == 'lesson':
         carry_new_skill(row)  # Only the ask is delivered; the lesson waits for the answer.
     else:
         row.update(outcome='asked')
@@ -1863,6 +1962,46 @@ def apply_assessed(report, row, result, profile):
         if recorded and is_settled(row['item_kind'], recorded) and not row.get('applying'):
             # Another handoff in this run carried the item and got there first.
             settle_prior(row, recorded)
+        elif row.get('approved_proposal'):
+            if result.get('knowledge') != row['approved_proposal']:
+                raise ValueError('capture must match the approved proposal')
+            apply_knowledge(report, row, row['approved_proposal'], profile)
+        elif row.get('escalation'):
+            pending = row['escalation']
+            assessment = result.get('lesson') or result.get('knowledge') or {}
+            if not pending.get('ask_delivered'):
+                escalate_item(report, row, pending['assessment'])
+            elif assessment.get('answer') in ('apply', 'discard', 'applied', 'reassess'):
+                status = assessment.get('waiting_status')
+                if (not isinstance(status, dict) or record_read.verdict(json.dumps(status), 'waiting_status')[0]
+                        or not any(entry['state'] in ('answered', 'resolved') and entry['reference'] ==
+                                   ask_reference(pending)
+                                   and entry.get('answer') == assessment['answer'] for entry in status['rows'])):
+                    raise ValueError('answer requires an answered waiting_status read; ask kept open')
+                answer = assessment['answer']
+                if answer not in pending['assessment']['choices']:
+                    raise ValueError('answer is not a recorded choice')
+                if answer in ('discard', 'applied'):
+                    outcome = save_item_outcome(row, status='dropped', reason=assessment.get('reason') or 'Owner chose ' + answer)
+                    (settle_lesson if row['item_kind'] == 'lesson' else settle_capture)(row, outcome)
+                elif answer == 'reassess':
+                    save_item_outcome(row, status='failed', reason='Owner requested reassessment', sweep_failures=0)
+                    plan_answered_item(report, row)
+                else:
+                    proposal = pending['assessment']['proposal']
+                    if row['item_kind'] == 'knowledge':
+                        plan_answered_item(report, row, proposal)
+                        return
+                    apply_lesson(report, row, proposal)
+            else:
+                row.update(outcome='escalated', reason='Ask answer unreadable or pending; kept open')
+        elif (result.get('lesson') or result.get('knowledge') or {}).get('recommend') == 'ask':
+            escalate_item(report, row, result.get('lesson') or result['knowledge'])
+        elif row['item_kind'] == 'knowledge' and result['knowledge'].get('recommend') == 'discard':
+            reason = result['knowledge'].get('reason')
+            if not isinstance(reason, str) or not reason.strip():
+                raise ValueError('discard requires a reason')
+            settle_capture(row, save_item_outcome(row, status='dropped', reason=reason))
         elif row['operation'] == 'apply_lesson':
             apply_lesson(report, row, result['lesson'])
         else:
@@ -1871,7 +2010,10 @@ def apply_assessed(report, row, result, profile):
         # The profile validator exits after printing why; the item keeps its source.
         row.update(outcome='failed', error='the knowledge profile is invalid')
     except Exception as exc:
-        landed(row, exc)
+        if row.get('escalation'):
+            row.update(outcome='escalated', reason='Unreadable answer; ask kept open', error=error_text(exc))
+        else:
+            landed(row, exc)
 
 
 def mark_applying(row):
@@ -2091,7 +2233,7 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
         target = row.get('destination')
         # Copies of an applied item are applied from its one assessment, each under its own protection.
         copies = [copy for section in report['directories'].values() for copy in section['filing_outcomes']
-                  if copy.get('shares_ask') == row['write_id']] if row['operation'] in APPLY_OPERATIONS.values() else []
+                  if copy.get('shares_ask') == row['write_id']] if row['operation'] in (*APPLY_OPERATIONS.values(), 'read_ask') else []
         lead = next((each for each in (row, *copies) if not protected(each)), None)
         applies = result['status'] == 'assessed' and lead is not None
         confirmed = result['status'] in ('written', 'already_written')
@@ -2103,7 +2245,7 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
         if effect:
             save()  # Before the row changes: a retry must still find its intent.
         row.update(outcome=result['status'])
-        for key in ('receipt', 'destination', 'error'):
+        for key in ('receipt', 'destination', 'error', 'reason'):
             if key in result:
                 row[key] = result[key]
         if (row['operation'] == 'ask' and row.get('native_step') in checklist.NATIVE
@@ -2126,6 +2268,23 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
         else:
             for copy in copies:
                 share_result(copy, row)
+        if row['operation'] in APPLY_OPERATIONS.values() and row['outcome'] == 'failed' and lead is not None:
+            prior = outcome_for(ledger_item(lead), ledger_outcomes(lead['item_kind'], lead['ledger_session']))
+            error = row.get('error') or row.get('reason') or 'assessment failed'
+            failures = lead.get('sweep_failures', 0) + 1
+            # A failed approved step must retain its proposal and original ask receipt.
+            pending = dict(lead.get('escalation') or (prior if prior and prior.get('sweep_escalation') else {}))
+            pending.pop('identity', None)
+            pending.update(status='failed', error=error, sweep_failures=failures)
+            save_item_outcome(lead, **pending)
+            if failures >= 2 and not pending.get('sweep_escalation'):
+                proposal = result.get('lesson') or result.get('knowledge') or {}
+                escalate_item(report, lead, dict(question='How should this item be settled: ' + lead['identity']['text'],
+                    choices=['apply' if executable_proposal(lead, proposal) else 'reassess', 'discard'],
+                    recommendation='discard', evidence=error, proposal=proposal))
+                for copy in copies:
+                    share_result(copy, lead)
+                    copy['reason'] = lead['reason']
         for each in (row, *copies):
             each.pop('applying', None)
         if owes_ask:
@@ -2137,7 +2296,7 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
                 raise_owed_ask(report, row, target)
         if row.get('owed_for'):
             settle_owed_ask(report, row)
-        if row['operation'] not in APPLY_OPERATIONS.values():
+        if row['operation'] not in (*APPLY_OPERATIONS.values(), 'read_ask'):
             settle_shared_asks(report, row)
         if row.get('settles') and row['outcome'] in ('written', 'already_written'):
             record_delivered_ask(row)
@@ -2433,6 +2592,13 @@ def report_header(report, journal=None, revision=None):
             lines.append(report_fields(report.get(key, 'completed'), key.replace('_', ' ')))
     if journal is not None:
         lines.extend(['', f'Sweep journal: {journal} (committed revision {revision}).'])
+    if report.get('auto_apply'):
+        rows = {identity_key(row['identity']): row for section in report.get('directories', {}).values()
+                for row in section.get('filing_outcomes', []) if row.get('item_kind')}
+        counts = Counter(row.get('outcome') for row in rows.values() if not row.get('already_settled'))
+        lines.extend(['', 'Items applied: ' + str(counts['written']) +
+                      '; discarded: ' + str(counts['dropped']) + '; escalated: ' + str(counts['escalated']) +
+                      '; failed: ' + str(counts['failed'])])
     if report.get('note'):
         lines.extend(['', report['note']])
     return lines
