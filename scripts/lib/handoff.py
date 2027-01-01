@@ -3016,13 +3016,30 @@ def checkpoint_boot_id() -> str | None:
         if sys.platform == "darwin":
             return subprocess.check_output(
                 ["/usr/sbin/sysctl", "-n", "kern.bootsessionuuid"],
-                timeout=1, text=True, stderr=subprocess.DEVNULL).strip() or None
+                timeout=1, text=True, stderr=subprocess.PIPE).strip() or None
         return Path("/proc/sys/kernel/random/boot_id").read_text().strip() or None
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError) as error:
+        operation = ("/usr/sbin/sysctl -n kern.bootsessionuuid" if sys.platform == "darwin"
+                     else "read /proc/sys/kernel/random/boot_id")
+        detail = getattr(error, "stderr", None) or str(error)
+        print(f"checkpoint-pass: boot identity operation {operation}: {detail}; "
+              "requires permission to read the operating system boot identity", file=sys.stderr)
         return None
 
 
 def checkpoint_pass(session_id: str, steps: Any, begin: bool = False) -> int:
+    try:
+        return _checkpoint_pass(session_id, steps, begin)
+    except OSError as error:
+        if not begin:
+            raise
+        raise ValueError(
+            f"checkpoint-pass: state access failed in {timer_directory()}: {error}; "
+            "requires permission to create, lock, read and atomically write state files; "
+            "set HANDOFF_TIMER_DIR to a permitted writable state directory") from error
+
+
+def _checkpoint_pass(session_id: str, steps: Any, begin: bool = False) -> int:
     """One shared monotonic budget, including preparation between invocations."""
     path = timer_file(session_id, ".checkpoint-pass.json")
     with timer_lock(session_id):
@@ -3033,14 +3050,24 @@ def checkpoint_pass(session_id: str, steps: Any, begin: bool = False) -> int:
         if begin:
             if guard.get("pass_started"):
                 raise ValueError("checkpoint-pass: pass already started; no replacement or retry")
-            guard["pass_started"] = True
-            atomic_write(str(timer_file(session_id, ".context-guard.json")), guard)
-            state = {"deadline": time.monotonic() + 300, "boot_id": checkpoint_boot_id(),
+            boot_id = checkpoint_boot_id()
+            if not boot_id:
+                raise ValueError("checkpoint-pass: admission refused; trusted boot identity unavailable; "
+                                 "requires permission to read the operating system boot identity; "
+                                 "no pass consumed")
+            state = {"deadline": time.monotonic() + 300, "boot_id": boot_id,
                      "completed": [], "incomplete": [], "stopped": False}
             atomic_write(str(path), state)
+            guard["pass_started"] = True
+            try:
+                atomic_write(str(timer_file(session_id, ".context-guard.json")), guard)
+            except OSError:
+                with suppress(OSError):
+                    path.unlink(missing_ok=True)
+                raise
             print(json.dumps(state))
             return 0
-        if not state or state.get("stopped"):
+        if not guard.get("pass_started") or not state or state.get("stopped"):
             raise ValueError("checkpoint-pass: begin required or pass already stopped; no retry")
         state["incomplete"] = ([step.get("label", str(i)) if isinstance(step, dict) else str(i)
                                 for i, step in enumerate(steps)]
