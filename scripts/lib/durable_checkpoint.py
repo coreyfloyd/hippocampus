@@ -72,12 +72,22 @@ def publication_settlements(module, request, response, report, data, session_id,
         except ValueError:
             continue
         ask_receipt = None
-        if entry.get('files_ask') or checklist.owed_ask_required(item, enabled=owed_asks):
+        owed_ask = entry.get('files_ask') or checklist.owed_ask_required(item, enabled=owed_asks)
+        direct_ask = (entry.get('binding') == 'ask' and entry.get('rule') == 'R3'
+                      and disposition != 'dropped')
+        if direct_ask and 'original_request' not in item:
+            # No saved request, so nothing to look up; a delivered ask still awaits its capture.
+            if item.get('delivered_ask') and item.get('type') in ('lesson', 'knowledge') and not item.get('applied'):
+                continue
+            direct_ask = False
+        if owed_ask or direct_ask:
             if disposition != 'filed' or 'original_request' not in item:
                 continue
             try:
                 payload = checklist.ask_payload(item, data['subject'])
-                key_ask = checklist.owed_ask_identity(checklist.record_write.identity(item))
+                key_ask = checklist.record_write.identity(item)
+                if owed_ask:
+                    key_ask = checklist.owed_ask_identity(key_ask)
                 # prepare verifies this exact proof against the original local writer ledger.
                 proof = checklist.record_write.prepare_ask_request(
                     payload['original_request']['binding'], payload, {'original_request': payload['original_request']},
@@ -99,11 +109,15 @@ def publication_settlements(module, request, response, report, data, session_id,
             None if disposition == 'dropped' else destination)
         if not receipt:
             continue
-        receipts.append(receipt)
+        needs_capture = direct_ask and item.get('type') in ('lesson', 'knowledge') and not item.get('applied')
+        if not needs_capture:
+            receipts.append(receipt)
         accepted.append((item, covered, row, ask_receipt))
     # A durable receipt precedes ledger and handoff filtering, so retries cannot resurrect it.
     module.write_settlement_receipts(receipts)
-    module.settle_session_items([item for item, *_ in accepted], session_id)
+    settled = {module.receipt_key(r['identity']) for r in receipts}
+    module.settle_session_items([item for item, *_ in accepted
+                                 if module.carry_identity(item) in settled], session_id)
     for item, covered, evidence, ask_receipt in accepted:
         for entry in covered:
             if entry.get('error'):
@@ -143,6 +157,11 @@ def publication_settlements(module, request, response, report, data, session_id,
                          settlement=evidence)
             if ask_receipt:
                 entry.update(ask_status='filed', ask_receipt=ask_receipt)
+                if entry.get('binding') == 'ask':
+                    entry['receipt'] = ask_receipt
+                    if item.get('type') in ('lesson', 'knowledge') and not item.get('applied'):
+                        entry.update(status='pending', reason='Ask delivered; awaiting native capture receipt')
+                        item['delivered_ask'] = ask_receipt['destination']
             elif evidence['disposition'] == 'dropped':
                 entry.update(binding=None, reason=evidence['destination'])
         if ask_receipt:
@@ -150,7 +169,6 @@ def publication_settlements(module, request, response, report, data, session_id,
             link = {'ask': ask_receipt['destination'], 'ticket': covered[-1].get('ask_ticket')}
             module.append_ledger(session_id, {'kind': 'ask_link', 'link': link})
     if accepted:
-        settled = {module.carry_identity(item) for item, *_ in accepted}
         report['unfiled'] = [item for item in report['unfiled'] if module.carry_identity(item) not in settled]
         report['filed'] = [row for row in report.get('items', []) if row['status'] == 'filed']
         data['resume']['open_loops'] = report['unfiled']

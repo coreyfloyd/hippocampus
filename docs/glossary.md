@@ -284,10 +284,12 @@ _Avoid_: resolutions, closures
 
 A durable checkpoint’s publication receipt proves publication only. Supported
 per-item settlement evidence must name the original carried identity and required
-destination before the ledger, handoff and local report are reconciled. An owed
-ask additionally requires the original local writer proof and saved ask receipt;
-recorded marks and equivalent ticket references cannot stand in for it while the
-setting is enabled.
+destination before the ledger, handoff and local report are reconciled. An owed ask, or a direct R3
+ask with a saved original request, additionally requires the original local writer proof and saved ask receipt.
+A direct ask uses the item’s own identity; an owed ask uses its prefixed identity.
+Recorded marks and equivalent ticket references cannot replace ask proof.
+A delivered lesson or knowledge ask stays carried as `delivered_ask` until its
+capture receipt exists.
 
 **Sweep**:
 An unattended-safe pass over the handoffs in one scope: a directory together with every worktree of its repository, or every handoff on the machine. For each abandoned session in scope it applies the filing rules to the handoff's items, removes the session's clean, merged worktrees, archives the handoff once nothing in it is left unhandled, and writes a sweep report. With the auto-apply setting on, in act mode, it applies the session's carried lessons and knowledge by a wrap's rules. A sweep never acts on a session that is still open.

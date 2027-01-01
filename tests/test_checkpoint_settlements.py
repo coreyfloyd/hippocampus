@@ -530,16 +530,27 @@ def test_publication_reconciles_all_covered_rows_only(tmp_path, tool, mode, copi
 @PROVIDERS
 @pytest.mark.parametrize('mode', ['recover', 'legacy', 'missing', 'stale', 'mismatch', 'ticket',
                                   'alternate', 'malformed', 'refused'])
-def test_publication_recovery_agrees_across_four_surfaces(tmp_path, tool, mode):
+@pytest.mark.parametrize('kind', ['owed', 'direct', 'knowledge'])
+def test_publication_recovery_agrees_across_four_surfaces(tmp_path, tool, mode, kind):
     adapter = report_adapter(tmp_path, mode)
     owned_profile(tmp_path, ask='failed', scheduled_report=adapter, record_read={'command': '/read-work'})
     configure(tmp_path, {'pickup': {'filing': True}})
     item = owed_item('Finish owed work', anchor={'ticket': TICKET}, default=None)
-    result = durable(tmp_path, tool, item, comment(owed=True))
+    row = comment(owed=True)
+    if kind != 'owed':
+        item['choices'] = ['continue', 'stop']
+        row = {'index': 0, 'rule': 'R3', 'status': 'pending', 'ask_delivery': 'requested'}
+        if kind == 'knowledge':
+            item['type'] = 'knowledge'
+    result = durable(tmp_path, tool, item, row)
     report = json.loads((tmp_path / 'report.json').read_text())
     sent = json.loads((tmp_path / 'report-adapter.requests.jsonl').read_text().splitlines()[0])
     assert sent['package_version'] == (ROOT / 'VERSION').read_text().strip()
-    recovered = mode == 'recover'
+    recovered = mode == 'recover' and kind != 'knowledge'
+    if mode == 'recover' and kind == 'knowledge':
+        assert report['unfiled'][0]['delivered_ask'] == 'asks:0'
+        assert report['items'][0]['ask_status'] == 'filed'
+        assert len(json.loads((tmp_path / 'asks.json').read_text())) == 1
     assert bool(report['unfiled']) is not recovered, json.dumps(report, indent=2)
     assert bool(handoff(tmp_path, 'S')['resume']['open_loops']) is not recovered
     assert len(receipts(tmp_path)) == int(recovered)
@@ -554,12 +565,17 @@ def test_publication_recovery_agrees_across_four_surfaces(tmp_path, tool, mode):
         assert handoff(tmp_path, 'S')['filing']['items'][0] == report['items'][0]
         ledger = [json.loads(line) for line in (tmp_path / 'ledger/session-touched-paths.S.jsonl').read_text().splitlines()]
         assert any(row['kind'] == 'session_item_settled' for row in ledger)
-        assert durable(tmp_path, tool, item, comment(owed=True)).returncode == 0
+        assert durable(tmp_path, tool, item, row).returncode == 0
         assert len(json.loads((tmp_path / 'asks.json').read_text())) == 1
         assert len([r for r in writes(tmp_path, 'asks') if r['operation'] == 'write']) == 2  # failed then saved
     else:
-        assert result.returncode == 1
-        assert not (tmp_path / 'asks.json').exists()
+        assert result.returncode == (0 if mode == 'recover' else 1)
+        if mode == 'recover':
+            assert resumed['resume']['open_loops'][0]['delivered_ask'] == 'asks:0'
+            assert report['items'][0]['status'] == 'pending'
+            assert handoff(tmp_path, 'S')['filing']['items'] == report['items']
+        if mode != 'recover':
+            assert not (tmp_path / 'asks.json').exists()
 
 
 @pytest.mark.parametrize('version,supported', [('0.23.0', True), ('0.24.1', True), ('1.0.0', True),
@@ -595,20 +611,30 @@ def test_only_executing_package_version_establishes_publication_context(tmp_path
 
 
 @PROVIDERS
-@pytest.mark.parametrize('proof_problem', ['missing', 'altered', 'untrusted'])
-def test_recovery_proof_cannot_authorize_carried_command(tmp_path, monkeypatch, tool, proof_problem):
+@pytest.mark.parametrize('proof_problem', ['missing', 'altered', 'untrusted', 'owner'])
+@pytest.mark.parametrize('direct', [False, True])
+def test_recovery_proof_cannot_authorize_carried_command(tmp_path, monkeypatch, tool, proof_problem, direct):
     import durable_checkpoint as checkpoint_module
     import handoff as handoff_module
     from test_record_writes import requests
     owned_profile(tmp_path, ask='lost')
     item = owed_item('Finish owed work', anchor={'ticket': TICKET})
-    assert durable(tmp_path, tool, item, comment(owed=True)).returncode == 1
+    row = comment(owed=True)
+    if direct:
+        item['choices'] = ['continue', 'stop']
+        row = {'index': 0, 'rule': 'R3', 'status': 'pending', 'ask_delivery': 'requested'}
+    assert durable(tmp_path, tool, item, row).returncode == 1
     report = json.loads((tmp_path / 'report.json').read_text())
     carried = report['unfiled'][0]
     if proof_problem == 'missing':
         carried.pop('original_request')
     elif proof_problem == 'altered':
         carried['original_request']['binding']['command'] = ['/must-not-execute']
+    elif proof_problem == 'owner':
+        saved = tmp_path / 'asks.json'
+        rows = json.loads(saved.read_text())
+        rows[0]['owner_agent'] = 'another-owner'
+        saved.write_text(json.dumps(rows))
     else:
         (tmp_path / 'ledger/owed-asks.jsonl').write_text('')
     monkeypatch.setenv('HANDOFF_LEDGER_DIR', str(tmp_path / 'ledger'))
@@ -618,8 +644,26 @@ def test_recovery_proof_cannot_authorize_carried_command(tmp_path, monkeypatch, 
     assert checkpoint_module.publication_settlements(handoff_module, request,
         {'settlements': [settlement(item, 'filed', 'asks:0')]}, report, handoff(tmp_path, 'S'), 'S') == []
     assert report['unfiled'] and receipts(tmp_path) == []
-    assert requests(tmp_path, 'asks') == before  # Refusal precedes even lookup through a carried command.
+    if proof_problem == 'owner':
+        assert len(requests(tmp_path, 'asks')) == len(before) + 1  # Only the trusted lookup runs.
+    else:
+        assert requests(tmp_path, 'asks') == before  # Refusal precedes even lookup through a carried command.
     assert len(json.loads((tmp_path / 'asks.json').read_text())) == 1
+
+
+@pytest.mark.parametrize('kind', ['lesson', 'knowledge'])
+def test_delivered_ask_without_a_saved_request_still_awaits_capture(tmp_path, monkeypatch, kind):
+    import durable_checkpoint as checkpoint_module
+    import handoff as handoff_module
+    monkeypatch.setenv('HANDOFF_LEDGER_DIR', str(tmp_path / 'ledger'))
+    item = owed_item('Delivered ask', type=kind, delivered_ask='asks:0')
+    report = {'unfiled': [item], 'items': [{'item': item, 'index': 0, 'rule': 'R3', 'binding': 'ask',
+                                            'status': 'pending'}], 'errors': [], 'next_action': 'Continue'}
+    request = dict(operation='report', kind='durable_checkpoint', package_version='0.23.0')
+    assert checkpoint_module.publication_settlements(handoff_module, request,
+        {'settlements': [settlement(item, 'filed', 'asks:0')]}, report, {}, 'S') == []
+    assert report['unfiled'] == [item] and report['items'][0]['status'] == 'pending'
+    assert receipts(tmp_path) == []
 
 
 @PROVIDERS
