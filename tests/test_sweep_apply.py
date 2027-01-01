@@ -1457,3 +1457,35 @@ def test_an_interrupted_completion_reaches_every_copy_on_retry(sandbox, tool, mo
     assert not any(path.exists() for path in paths)
     assert commits(checkout) == count + (destination == 'lessons')
     assert len(section_rows(run, 'already_settled')) == 2
+
+
+def test_a_failed_apply_is_shared_with_later_copies_when_the_first_is_open(sandbox, tool, monkeypatch):
+    checkout, _, _ = clone_pair(sandbox[0])
+    paths = copies(sandbox, lesson(session_id='origin-session'))
+    configure(sandbox)
+    payload = start(sandbox)
+    evidence = sandbox[0] / 'evidence.json'
+    evidence.write_text(json.dumps({'session_ids': [HANDOFFS[0]], 'method': 'stub inspection'}))
+    module = in_process(sandbox, monkeypatch)
+    real, calls = module.apply_lesson, []
+
+    def fails_once(*args):
+        calls.append(args)
+        if len(calls) == 1:
+            raise RuntimeError('stub apply failure')
+        return real(*args)
+
+    monkeypatch.setattr(module, 'apply_lesson', fails_once)
+    run = complete_in_process(sandbox, module, payload,
+                              [agent(assessment(checkout / 'rules.md'))(payload['work'][0])],
+                              '--open-sessions', str(evidence))
+    assert [row['outcome'] for row in filed_rows(run)] == ['carried', 'failed', 'failed']
+    assert all(path.exists() for path in paths)
+
+
+def test_copies_bound_for_different_records_keep_their_own_writes(sandbox, tool):
+    item = unbound_item(type='commitment')
+    for name, extra in (('a', {}), ('b', {'due_at': '2026-12-01T12:00:00Z'})):
+        copies(sandbox, {**item, **extra}, [name])
+    payload = plan(sandbox, new_work())
+    assert sorted(work['binding'] for work in payload['work']) == ['scheduled_jobs', 'tickets']

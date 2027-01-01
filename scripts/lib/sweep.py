@@ -1198,8 +1198,10 @@ def shared_intent(report, row, operation):
     """The intent another copy of this item already planned for the same step, or None."""
     def key(other, step):
         item = other.get('item')
-        # An owed write or ask never stands in for one that owes nothing, or for another write's.
+        # An owed write or ask never stands in for one that owes nothing, or for another write's,
+        # and a write never stands in for one to another kind of record.
         return (step, identity_key(other['identity']), item.get('type') if isinstance(item, dict) else None,
+                None if step == 'ask' else other.get('binding'),
                 other.get('settles'), other.get('owed_for'), bool(other.get('files_ask')))
     wanted = key(row, operation)
     return next((first for first in report['work'] if key(first, first['operation']) == wanted), None)
@@ -1227,6 +1229,11 @@ def add_intent(report, row, directory, operation):
     elif operation in APPLY_OPERATIONS.values():
         row.update(native_step=row['binding'], command=checklist.NATIVE[row['binding']]['command'])
     if first is not None:
+        # The copy that proves the original request supplies the ask, so its receipt is checked.
+        if (operation == 'ask' and first['outcome'] == 'intent' and 'original_request' in row['ask']
+                and 'original_request' not in first['ask']):
+            set_ask(report, first, row['ask'])
+            settle_shared_asks(report, first)
         row.update(shares_ask=first['write_id'],
                    reason='One intent per item: shares the one planned for ' + first['source_handoff'])
         share_result(row, first)
@@ -1234,15 +1241,20 @@ def add_intent(report, row, directory, operation):
     row['write_id'] = hashlib.sha256((report['run_id'] + ':' + str(len(report['work'])) + ':' +
                                      identity_key(row['identity'])).encode()).hexdigest()
     if operation == 'ask':
-        row['ask'] = checklist.owned_ask(row['ask'], report.get('ask_binding'))
-        if 'original_request' in row['ask']:
-            try:
-                checklist.record_write.prepare_ask_request(report['ask_binding'], row['ask'], row['ask'],
-                                                            key=row['identity'])
-            except ValueError as error:
-                row.update(outcome='failed', error='ask: ' + str(error))
-        row.update({key: row['ask'].get(key) for key in ('choices', 'ticket')})
+        set_ask(report, row, row['ask'])
     report['work'].append(row)
+
+
+def set_ask(report, row, ask):
+    """Put an ask on its intent, confirming any original request it carries."""
+    row['ask'] = checklist.owned_ask(ask, report.get('ask_binding'))
+    if 'original_request' in row['ask']:
+        try:
+            checklist.record_write.prepare_ask_request(report['ask_binding'], row['ask'], row['ask'],
+                                                       key=row['identity'])
+        except ValueError as error:
+            row.update(outcome='failed', error='ask: ' + str(error))
+    row.update({key: row['ask'].get(key) for key in ('choices', 'ticket')})
 
 
 def slot_ask(row, directory, binding):
@@ -2101,17 +2113,18 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
         if row['outcome'] == 'written' and row['operation'] not in ('ask', 'persist'):
             report['undo_items'].append(dict(row, kind='record',
                 write_operation=row['operation'], write_outcome='written'))
-        if row['outcome'] == 'assessed':
-            if protected(row):
-                row.update(outcome='carried', reason=OPEN_SESSION + '; the sweep applies nothing from it')
-            else:
-                apply_assessed(report, row, result, knowledge_profile)
-        for copy in copies:
-            if result['status'] == 'assessed' and protected(copy):
-                copy.update(outcome='carried', reason=OPEN_SESSION + '; the sweep applies nothing from it')
-            elif result['status'] == 'assessed' and row['outcome'] != 'failed':
-                apply_assessed(report, copy, result, knowledge_profile)
-            else:
+        if result['status'] == 'assessed':
+            applied = None  # The first copy applied; if it fails, the later ones share its failure.
+            for each in (row, *copies):
+                if protected(each):
+                    each.update(outcome='carried', reason=OPEN_SESSION + '; the sweep applies nothing from it')
+                elif applied and applied['outcome'] == 'failed':
+                    share_result(each, applied)
+                else:
+                    apply_assessed(report, each, result, knowledge_profile)
+                    applied = applied or each
+        else:
+            for copy in copies:
                 share_result(copy, row)
         for each in (row, *copies):
             each.pop('applying', None)
