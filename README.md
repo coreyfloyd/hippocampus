@@ -132,6 +132,11 @@ underlying sources are. It never sweeps every uncompiled file. `wiki-audit`
 writes a ranked report on structure, source coverage, tensions and gaps
 without changing anything.
 
+A current fact, such as a version or path, does not need compile. Where your
+local policy permits, an authorized agent can correct it on the page that owns
+it, with evidence, as the
+[knowledge guide](docs/knowledge-guide.md#current-state-edits) describes.
+
 The wiki is part of the knowledge root that `hippocampus-set-up` configures.
 [Obsidian][7] is the practical
 way to browse it, since most Markdown viewers show wikilinks as plain text, but
@@ -255,8 +260,10 @@ edits uncommitted for you to check.
 
 One setting, `auto_apply` in your knowledge profile (off by
 default), lets these run without waiting for you. With it on, a wrap applies
-the lessons it recommends and captures wiki and retained knowledge under your
-knowledge root. It records files over their size limits, and a sweep in act
+the lessons it recommends and captures wiki synthesis and retained knowledge
+under your knowledge root. It does not authorize a
+[correction to a current fact](docs/knowledge-guide.md#current-state-edits) on a
+wiki page. It records files over their size limits, and a sweep in act
 mode applies the same items from abandoned sessions. `slim-unattended` slims
 the recorded files on a branch per repository for your review and never merges
 it. A fact about you always waits for your answer, and a lesson routing line

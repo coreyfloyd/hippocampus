@@ -863,7 +863,10 @@ checkpoint skill's five-minute bound. Both adapters use the shared guard and
 inherit the launcher environment. Repository names never establish ownership.
 
 For self-started checkpoints only, `handoff.py checkpoint-pass --begin --session-id ID`
-starts the nonrenewable monotonic five-minute budget before preparation. Without
+starts the nonrenewable monotonic five-minute budget before preparation. It first
+checks state access and the operating system boot identity; when either is
+unavailable it exits nonzero, names what it could not access and leaves the pass
+unused. Without
 `--begin`, it reads an array of `{label, argv}` operations from stdin, runs each
 in a cancellable process group within the remaining budget, and prints and saves
 completed/incomplete steps and the stop reason. Failure stops without retries;
@@ -1544,7 +1547,8 @@ position. A successor keeps the original identity.
 The run plans one intent per operation and item identity, however many handoffs carry the item
 (an owed record write or ask never stands in for one that owes nothing, and copies bound for
 different record kinds each keep their own write). A shared ask is the one from the copy carrying an
-`original_request` proof, when one does. Only the first copy is in
+`original_request` proof, when one does. The shared intent uses the first
+copy's destination and choices. Only the first copy is in
 `work`; every other copy's row carries `shares_ask`, the shared intent's write id, whatever the
 operation, and takes its result from that intent: the agent performs nothing for it and supplies no
 result. Completion gives each copy the shared outcome, receipt, destination and error, a `written`

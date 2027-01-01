@@ -264,7 +264,8 @@ journaled before return, with a stable `write_id`, operation, unchanged identity
 producer, directory, source handoff, rule, destination and operation fields.
 Each entry carries the item as filing judged it; send that item unchanged.
 Keep this run id and the work list through all results rounds.
-An item carried by several handoffs has one entry per operation; the other
+An item carried by several handoffs has one entry per operation (copies bound
+for different record kinds each keep their own); the other
 copies' rows name it in `shares_ask` and share its result, so add no entry,
 write or result for them.
 
