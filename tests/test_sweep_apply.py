@@ -1711,3 +1711,46 @@ def test_approved_knowledge_plans_capture_before_validation(sandbox, tool):
     run, rounds = finish(sandbox, start(sandbox, 'knowledge'), answer, *extra)
     assert [work['operation'] for group in rounds for work in group] == ['read_ask', 'apply_knowledge']
     assert section(sandbox, run)['knowledge_captured'][0]['receipt'] == 'wiki/pickup.md'
+
+
+@pytest.mark.parametrize('failure', ['driver', 'validation'])
+def test_failed_approved_capture_keeps_proposal_and_ask(sandbox, tool, failure):
+    root, extra = knowledge_root(sandbox)
+    source(sandbox, PRODUCER, loops=[knowledge()])
+    configure(sandbox)
+    proposal = dict(capture='wiki', created=['wiki/pickup.md'])
+    question = dict(recommend='ask', question='Save this topic?', evidence='Destination reviewed',
+                    choices=['apply', 'discard'], recommendation='apply', proposal=proposal)
+    finish(sandbox, start(sandbox, 'knowledge'), agent(knowledge_row=question), *extra)
+    receipts = []
+
+    def answer(work):
+        if work['operation'] == 'read_ask':
+            receipts.append(work['escalation']['receipt'])
+            assert work['escalation']['assessment']['proposal'] == proposal
+            return agent(knowledge_row=dict(answer='apply', waiting_status=dict(kind='waiting_status', rows=[dict(
+                reference=receipts[-1], title='Capture decision', answer='apply',
+                state='answered', link='https://example.test/ask/17')])))(work)
+        assert work['operation'] == 'apply_knowledge'
+        assert work['approved_proposal'] == proposal
+        if failure == 'driver':
+            return dict(write_id=work['write_id'], status='failed', error='Capture interrupted')
+        # The approved file is absent, so native capture validation fails.
+        return agent(knowledge_row=proposal)(work)
+
+    for _ in range(2):
+        run, rounds = finish(sandbox, start(sandbox, 'knowledge'), answer, *extra)
+        assert [work['operation'] for group in rounds for work in group] == ['read_ask', 'apply_knowledge']
+        assert not (root / 'wiki/pickup.md').exists()
+
+    def changed_proposal(work):
+        if work['operation'] == 'read_ask':
+            return answer(work)
+        assert work['approved_proposal'] == proposal
+        return agent(knowledge_row=dict(capture='wiki', created=['wiki/other.md']))(work)
+
+    run, rounds = finish(sandbox, start(sandbox, 'knowledge'), changed_proposal, *extra)
+    assert any('capture must match the approved proposal' in work.get('error', '')
+               for work in run['work'])
+    assert len(set(receipts)) == 1
+    assert not (root / 'wiki/other.md').exists()

@@ -1499,6 +1499,7 @@ def plan_answered_item(report, row, proposal=None):
                 if key not in ('write_id', 'shares_ask', 'escalation', 'sweep_escalation', 'request', 'applying')}
     if proposal is not None:
         followup['approved_proposal'] = proposal
+        followup['escalation'] = row['escalation']
     else:
         followup['sweep_failures'] = 0
     add_intent(report, followup, row['directory'], APPLY_OPERATIONS[row['binding']])
@@ -2271,8 +2272,12 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
             prior = outcome_for(ledger_item(lead), ledger_outcomes(lead['item_kind'], lead['ledger_session']))
             error = row.get('error') or row.get('reason') or 'assessment failed'
             failures = lead.get('sweep_failures', 0) + 1
-            save_item_outcome(lead, status='failed', error=error, sweep_failures=failures)
-            if failures >= 2:
+            # A failed approved step must retain its proposal and original ask receipt.
+            pending = dict(lead.get('escalation') or (prior if prior and prior.get('sweep_escalation') else {}))
+            pending.pop('identity', None)
+            pending.update(status='failed', error=error, sweep_failures=failures)
+            save_item_outcome(lead, **pending)
+            if failures >= 2 and not pending.get('sweep_escalation'):
                 proposal = result.get('lesson') or result.get('knowledge') or {}
                 escalate_item(report, lead, dict(question='How should this item be settled: ' + lead['identity']['text'],
                     choices=['apply' if executable_proposal(lead, proposal) else 'reassess', 'discard'],
