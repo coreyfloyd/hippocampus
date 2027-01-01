@@ -180,8 +180,34 @@ Unsigned package preparation is checked in isolation. Its output is verification
 evidence, not a frozen release candidate. The release owner freezes the clean
 merged commit only after full pull-request CI passes and repeats the release
 checks from [RELEASING.md](RELEASING.md). Signing, tagging, publication,
-installation and announcements are outside this ticket. No SIGN approval or
-public asset verification is claimed here.
+installation and announcements were outside that preparation. Publication
+results are recorded below.
+
+## Publication verification
+
+[Hippocampus 0.23.0](https://github.com/coreyfloyd/hippocampus/releases/tag/v0.23.0)
+was published on December 31, 2026 (Mountain time), neither a draft nor a
+prerelease, after [main CI](https://github.com/coreyfloyd/hippocampus/actions/runs/53050103396)
+passed. The remote annotated tag `v0.23.0` resolves to
+`2b6726c4cd0163ffcb1e15264c2518ec27004adc`.
+
+All six assets were downloaded from the public release.
+
+- `hippocampus-0.23.0.tar.gz`
+- `hippocampus-0.23.0.tar.gz.sha256`
+- `hippocampus-0.23.0.tar.gz.asc`
+- `hippocampus-release.asc`
+- `install-release.sh`
+- `verify-release.sh`
+
+The public key and both scripts matched the tagged files byte for byte. The
+verifier accepted the checksum signature against the pinned fingerprint and
+verified the archive SHA-256
+`3bd99d75576172dc6d88cb780797e8fad23658328594cd6cd59c1bf3812d52d8`. The
+archive has 535 entries, all under `hippocampus/`.
+
+The release is installed on five machines. `install.sh --verify` and
+`install.sh --verify-runtime` exit 0 on each.
 
 ## Release notes
 
