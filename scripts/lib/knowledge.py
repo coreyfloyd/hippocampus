@@ -86,7 +86,7 @@ def outcomes(module: Any, session_id: str) -> list[dict[str, Any]]:
 
 
 def report_section(rows: Sequence[Mapping[str, Any]]) -> dict[str, list[dict[str, Any]]]:
-    section: dict[str, list[dict[str, Any]]] = {"captured": [], "asked": [], "failed": []}
+    section: dict[str, list[dict[str, Any]]] = {"captured": [], "dropped": [], "asked": [], "failed": []}
     for row in rows:
         section[row["status"]].append({key: value for key, value in row.items()
                                        if key not in ("identity", "status") and value is not None})

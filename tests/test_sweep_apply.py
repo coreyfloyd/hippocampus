@@ -84,9 +84,9 @@ def finish(sandbox, payload, answer, *extra):
 def agent(lesson_row=None, knowledge_row=None):
     def answer(work):
         result = {'write_id': work['write_id']}
-        if work['operation'] == 'apply_lesson':
+        if work['operation'] in ('apply_lesson', 'read_ask') and work.get('item_kind') != 'knowledge':
             return {**result, 'status': 'assessed', 'lesson': lesson_row}
-        if work['operation'] == 'apply_knowledge':
+        if work['operation'] == 'apply_knowledge' or work['operation'] == 'read_ask' and work.get('item_kind') == 'knowledge':
             return {**result, 'status': 'assessed', 'knowledge': knowledge_row}
         return {**result, 'status': 'written', 'receipt': write_receipt(work, work['operation']),
                 'destination': work['operation']}
@@ -724,7 +724,7 @@ def test_an_item_the_agent_does_not_assess_keeps_its_handoff(sandbox, tool, stat
         return {'write_id': work['write_id'], 'status': status, 'error': 'stub'} if status else None
 
     run, _ = finish(sandbox, start(sandbox), answer)
-    assert section(sandbox, run)['filing_outcomes'][0]['outcome'] == (status or 'uncertain')
+    assert section(sandbox, run)['filing_outcomes'][0]['outcome'] == ('uncertain' if status is None else 'failed')
     assert path.exists()
 
 
@@ -734,8 +734,8 @@ def test_applied_item_cannot_claim_its_own_write(sandbox, tool):
     work, = start(sandbox)['work']
     results = sandbox[0] / 'results.json'
     results.write_text(json.dumps([{'write_id': work['write_id'], 'status': 'written', 'receipt': 'r', 'destination': 'd'}]))
-    result = command(sandbox, 'complete', '--run-id', work['run_id'], '--results', str(results), code=1)
-    assert 'returns its assessment' in result.stderr
+    command(sandbox, 'complete', '--run-id', work['run_id'], '--results', str(results))
+    assert not archived(sandbox, PRODUCER)
 
 
 def knowledge_root(sandbox):
@@ -1179,16 +1179,16 @@ def test_a_protected_target_becomes_one_ask_and_no_commit_and_a_delivered_ask_is
     write_policy(True, f'lesson-protected-targets:\n  - {checkout}/*.md\n')
     run, rounds = finish(sandbox, start(sandbox), agent(assessment(checkout / 'rules.md')))
     ask, = rounds[1]
-    assert ask['operation'] == 'ask' and ask['choices'] == [] and 'not applied' in ask['ask']['text']
-    assert 'Run the suite first.' in ask['ask']['text'] and ask['ask']['proposed']['edits'] == [{'new': 'Run the suite first.\n'}]
+    assert ask['operation'] == 'ask' and ask['choices'] == ['applied', 'discard']
+    assert 'Run the suite first.' in ask['ask']['text']
     row = lesson_row(sandbox, run)
-    assert row['outcome'] == 'carried' and row['reason'].startswith('Protected target')
+    assert row['outcome'] == 'escalated' and 'protected proposal' in row['reason']
     assert not section(sandbox, run)['lessons_applied'] and path.exists() and not archived(sandbox, PRODUCER)
     assert git(checkout, 'rev-parse', 'HEAD') == head and (checkout / 'rules.md').read_text() == before
     run, rounds = finish(sandbox, start(sandbox), agent(assessment(checkout / 'rules.md')))
-    assert not rounds[0] and not section(sandbox, run)['asks_raised']
+    assert len(rounds[0]) == 1 and not section(sandbox, run)['asks_raised']
     row = lesson_row(sandbox, run)
-    assert row['outcome'] == 'carried' and row['reason'].startswith(PROTECTED_WAITING)
+    assert row['outcome'] == 'escalated'
     assert git(checkout, 'rev-parse', 'HEAD') == head
 
 
@@ -1203,6 +1203,16 @@ def protected_then_newer(sandbox, ask=True):
     configure(sandbox)
     write_policy(True, f'lesson-protected-targets:\n  - {checkout}/rules.md\n')
     finish(sandbox, start(sandbox, ask=ask), agent(assessment(checkout / 'rules.md')))
+    # Seed the old protected ask shape to exercise compatibility for delivered asks without choices.
+    for path in (sandbox[0] / 'handoff-ledger').glob('*.jsonl'):
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        for entry in rows:
+            outcome = entry.get('outcome', {})
+            if outcome.get('sweep_escalation'):
+                proposal = outcome.pop('assessment')['proposal']
+                outcome.pop('sweep_escalation')
+                outcome.update(proposal, protected=True, target_sha256=hashlib.sha256((checkout / 'rules.md').read_bytes()).hexdigest())
+        path.write_text(''.join(json.dumps(entry) + '\n' for entry in rows))
     source(sandbox, 'newer-session', loops=[lesson(NEWER, produced_at='2026-11-02T12:00:00Z')])
     config = json.loads(sandbox[2].read_text())
     config['sweep']['apply_limit'] = 1
@@ -1252,16 +1262,15 @@ def test_reassessment_records_the_current_protected_proposal(sandbox, tool, targ
                 for line in path.read_text().splitlines()
                 if json.loads(line).get('kind') == 'lesson_outcome']
     current = [outcome for outcome in recorded
-               if outcome.get('edits') == [{'new': edits}]]
+               if (outcome.get('assessment', {}).get('proposal', outcome)).get('edits') == [{'new': edits}]]
     assert current
-    assert all(outcome['target'] == str(target.resolve())
-               and outcome['target_sha256'] == hashlib.sha256(target.read_bytes()).hexdigest()
+    assert all(outcome.get('assessment', {}).get('proposal', outcome)['target'] == str(target.resolve())
                for outcome in current)
     for _ in range(3):
         payload = start(sandbox)
         _, rows, applying = planned_rows(sandbox, payload)
         assert OLDER not in applying
-        assert rows[OLDER]['reason'].startswith(PROTECTED_WAITING)
+        assert rows[OLDER].get('escalation')
         finish(sandbox, payload, agent({'recommend': 'skip', 'reason': 'Already covered'}))
 
 
@@ -1521,3 +1530,147 @@ def test_copies_bound_for_different_records_keep_their_own_writes(sandbox, tool)
         copies(sandbox, {**item, **extra}, [name])
     payload = plan(sandbox, new_work())
     assert sorted(work['binding'] for work in payload['work']) == ['scheduled_jobs', 'tickets']
+
+
+@pytest.mark.parametrize('status', ['carried', 'nothing', 'declined', 'not configured', 'written'])
+def test_leave_it_result_fails_only_its_apply_row(tmp_path, status):
+    spec = importlib.util.spec_from_file_location('sweep_results', ENGINE)
+    engine = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(engine)
+    path = tmp_path / 'results.json'
+    work = [dict(write_id='old', operation='apply_lesson'),
+            dict(write_id='new', operation='apply_lesson')]
+    path.write_text(json.dumps([dict(write_id='old', status=status),
+                               dict(write_id='new', status='assessed', lesson={'recommend': 'skip', 'reason': 'obsolete'})]))
+    result = engine.load_results(path, work, ('assessed', 'failed', status))
+    assert result['old']['status'] == 'failed'
+    assert result['new']['status'] == 'assessed'
+
+
+@pytest.mark.parametrize('choice', ['apply', 'discard'])
+def test_escalation_waits_without_using_newer_items_slot(sandbox, tool, choice):
+    checkout, _, _ = clone_pair(sandbox[0])
+    source(sandbox, PRODUCER, loops=[lesson()])
+    configure(sandbox)
+    question = dict(recommend='ask', question='Should the suite rule be added?',
+                    evidence='The handoff conflicts with the existing rule.',
+                    choices=['apply', 'discard'], recommendation='apply',
+                    proposal=assessment(checkout / 'rules.md'))
+    run, rounds = finish(sandbox, start(sandbox), agent(question))
+    assert [row['operation'] for group in rounds for row in group] == ['apply_lesson', 'ask']
+    assert (checkout / 'rules.md').read_text() == '# Rules\n\nKeep tests green.\n'
+    payload = start(sandbox)
+    work, = payload['work']
+    assert work['escalation']['ask_delivered']
+    run, rounds = finish(sandbox, payload, agent(dict(answer=choice, reason='Owner decides',
+        waiting_status=dict(kind='waiting_status', rows=[dict(reference=work['escalation']['receipt'], title='Suite rule decision', answer=choice, state='answered', link='https://example.test/ask/17')]))))
+    assert not section(sandbox, run)['asks_raised']
+    assert lesson_row(sandbox, run)['outcome'] == ('written' if choice == 'apply' else 'dropped')
+
+
+def test_two_refused_results_escalate(sandbox, tool):
+    source(sandbox, PRODUCER, loops=[lesson()])
+    configure(sandbox)
+    def answer(work):
+        if work['operation'] == 'apply_lesson':
+            return dict(write_id=work['write_id'], status='carried')
+        return agent()(work)
+    first, _ = finish(sandbox, start(sandbox), answer)
+    assert lesson_row(sandbox, first)['outcome'] == 'failed'
+    interrupted, _ = finish(sandbox, start(sandbox), lambda work: None)
+    assert lesson_row(sandbox, interrupted)['outcome'] == 'uncertain'
+    second, rounds = finish(sandbox, start(sandbox), answer)
+    assert len([row for group in rounds for row in group if row['operation'] == 'ask']) == 1
+
+
+@pytest.mark.parametrize('ending', ['discard', 'ask'])
+def test_knowledge_settles_or_waits_for_owner(sandbox, tool, ending):
+    source(sandbox, PRODUCER, loops=[knowledge()])
+    configure(sandbox)
+    assessment_row = dict(recommend=ending, reason='Outdated', question='Save this knowledge in the chosen destination?',
+                          evidence='The destination needs approval.', choices=['apply', 'discard'],
+                          recommendation='discard', proposal={'capture': 'wiki', 'created': ['wiki/pickup.md']})
+    run, rounds = finish(sandbox, start(sandbox, 'knowledge'), agent(knowledge_row=assessment_row))
+    row, = section(sandbox, run)['filing_outcomes']
+    assert row['outcome'] == ('dropped' if ending == 'discard' else 'escalated')
+    assert len([work for group in rounds for work in group if work['operation'] == 'ask']) == (ending == 'ask')
+
+
+def test_duplicate_questions_fail_both_items_only(tmp_path):
+    spec = importlib.util.spec_from_file_location('sweep_questions', ENGINE)
+    engine = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(engine)
+    work = [dict(write_id=str(n), operation='apply_lesson', identity=dict(session_id='session',
+            produced_at='2026-11-01', type='lesson', text=str(n))) for n in range(3)]
+    path = tmp_path / 'results.json'
+    path.write_text(json.dumps([dict(write_id=str(n), status='assessed', lesson=dict(
+        recommend='ask' if n < 2 else 'skip', question='Same question', reason='Obsolete')) for n in range(3)]))
+    results = engine.load_results(path, work, ('assessed', 'failed'))
+    assert [row['status'] for row in results.values()] == ['failed', 'failed', 'assessed']
+
+
+def test_copies_share_one_escalation_and_missing_answer_keeps_it_open(sandbox, tool):
+    paths = copies(sandbox, lesson())
+    configure(sandbox)
+    question = dict(recommend='ask', question='Does this rule belong in the selected target?',
+        evidence='The target ownership is unclear.', choices=['apply', 'discard'], recommendation='discard',
+        proposal={'recommend': 'skip', 'reason': 'Owner declined'})
+    run, rounds = finish(sandbox, start(sandbox), agent(question))
+    assert len([row for group in rounds for row in group if row['operation'] == 'ask']) == 1
+    assert all(path.exists() for path in paths)
+    run, rounds = finish(sandbox, start(sandbox), agent({}))
+    assert not section_rows(run, 'asks_raised')
+    assert all(row['outcome'] == 'escalated' for row in section_rows(run, 'filing_outcomes'))
+
+
+def test_unbound_escalation_is_kept_and_reported(sandbox, tool):
+    path = source(sandbox, PRODUCER, loops=[lesson()])
+    configure(sandbox)
+    question = dict(recommend='ask', question='Which target should own this rule?', evidence='Targets conflict.',
+        choices=['apply', 'discard'], recommendation='discard', proposal={'recommend': 'skip', 'reason': 'Declined'})
+    run, _ = finish(sandbox, start(sandbox, ask=False), agent(question))
+    assert path.exists()
+    assert 'undelivered' in lesson_row(sandbox, run)['reason']
+    assert section(sandbox, run)['asks_raised'][0]['outcome'] == 'unbound'
+
+
+def test_open_escalation_frees_the_only_apply_slot(sandbox, tool):
+    source(sandbox, PRODUCER, loops=[lesson()])
+    configure(sandbox)
+    question = dict(recommend='ask', question='Does this rule belong here?', evidence='Unclear ownership.',
+        choices=['apply', 'discard'], recommendation='discard', proposal={'recommend': 'skip', 'reason': 'Declined'})
+    finish(sandbox, start(sandbox), agent(question))
+    source(sandbox, 'newer-session', loops=[lesson(NEWER, produced_at='2026-11-02T12:00:00Z')])
+    config = json.loads(sandbox[2].read_text())
+    config['sweep']['apply_limit'] = 1
+    sandbox[2].write_text(json.dumps(config))
+    payload = start(sandbox)
+    assert [row['identity']['text'] for row in payload['work'] if row['operation'] == 'apply_lesson'] == [NEWER]
+    assert len([row for row in payload['work'] if row['operation'] == 'read_ask']) == 1
+    finish(sandbox, payload, agent({'recommend': 'skip', 'reason': 'Already covered'}))
+
+
+def test_escalation_delivery_survives_interruption_before_journal(sandbox, tool, monkeypatch):
+    source(sandbox, PRODUCER, loops=[lesson()])
+    configure(sandbox)
+    payload = start(sandbox)
+    module = in_process(sandbox, monkeypatch)
+    question = dict(recommend='ask', question='Which rule should prevail?', evidence='Two rules conflict.',
+        choices=['apply', 'discard'], recommendation='discard', proposal={'recommend': 'skip', 'reason': 'Declined'})
+    run = complete_in_process(sandbox, module, payload, [agent(question)(payload['work'][0])])
+    ask, = [row for row in run['work'] if row['operation'] == 'ask']
+    record = module.record_delivered_ask
+    def interrupt(row):
+        record(row)
+        raise RuntimeError('interrupted after ask ledger write')
+    monkeypatch.setattr(module, 'record_delivered_ask', interrupt)
+    results = sandbox[0] / 'interrupted-results.json'
+    results.write_text(json.dumps([agent()(ask)]))
+    assert module.main(['complete', '--run-id', payload['run_id'], '--results', str(results)]) == 2
+    monkeypatch.setattr(module, 'record_delivered_ask', record)
+    run = complete_in_process(sandbox, module, payload, [agent()(ask)])
+    assert len([row for row in run['work'] if row['operation'] == 'ask']) == 1
+    # A completed run has released its reservation: repeating it is refused without another ask.
+    assert module.main(['complete', '--run-id', payload['run_id'], '--results', str(results)]) == 1
+    run = read_run(Path(payload['report']))
+    assert len([row for row in run['work'] if row['operation'] == 'ask']) == 1

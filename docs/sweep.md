@@ -678,3 +678,16 @@ reverting the package alone does not convert state. Do not test recovery command
 against live data.
 
 Sweep skips exact typed and untyped identities with settlement receipts, counting them in the handoff report, including spilled items. A written typed copy kept open after an earlier receipt is named and prevents archival. With auto-apply enabled, a settled lesson or knowledge ledger entry is not offered and its delivery is completed through its native apply step.
+
+### Sweep item endings
+
+Every lesson or knowledge item taken up in an act sweep is applied with a receipt,
+discarded with a reason, or escalated with one identity-bound ask. A first failure
+is retried; a second consecutive failure escalates with the error. Missing and
+uncertain results do not count as failures. Copies share one outcome and ask.
+An open escalation takes no apply slot; the oldest remaining items fill the slots.
+Without an ask binding the escalation is undelivered and the item is kept.
+The next act sweep reads the ask status: apply authorizes exactly the stored
+proposal, discard settles it, and an unreadable answer leaves it open. Protected
+files are never written by the sweep; their owner chooses applied or discard.
+Legacy protected asks without choices keep their existing behavior.

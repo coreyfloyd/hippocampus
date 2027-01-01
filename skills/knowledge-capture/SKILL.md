@@ -32,7 +32,14 @@ Run steps 1 to 5 as above, but do not wait for approval of these rows:
   A current-state correction is never an auto-applied wiki row: auto-apply does not authorize it.
 - **Source or output**: retain it under `raw/` or `output/` in the knowledge root.
 
-Every other row keeps today's approval: discards, destinations outside the knowledge root,
+In an act sweep every item ends applied, discarded with a reason, or escalated
+with an item-specific question and exact proposal. Return `recommend: "discard"`
+and `reason` for a discard, or `recommend: "ask"`, `question`, `evidence`,
+`choices: ["apply", "discard"]`, `recommendation` and `proposal` when approval
+is needed. Never return `carried`. The sweep records the outcome and ask; an
+open ask takes no apply slot and its answer authorizes only the recorded proposal.
+
+Outside that sweep, every other row keeps today's approval: discards, destinations outside the knowledge root,
 Actions for other people, document updates and custom proposal classes. A **fact about the
 user** (a preference, habit or circumstance) is never written without the user: it becomes an
 ordinary ask. Add any new knowledge item to `session_items` in `<remaining-items>`, then write one

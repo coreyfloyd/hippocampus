@@ -133,7 +133,7 @@ The `## Lesson routing` section of the knowledge profile: where lessons go (it r
 _Avoid_: routing file
 
 **Protected target**:
-A path the lesson routing's `lesson-protected-targets` list matches: absolute path globs whose `*`, `?` and `[...]` match within one path segment. A lesson whose target, or the source it traces to, matches one is never written or committed by auto-apply; its exact proposed change goes to one ask (outcome `asked`), and it stays carried until its owner applies the change through that repository's own authorization and a later assessment drops it. The outcome records the target's content hash; a sweep assesses the lesson again only after the target changes. Use it for a repository whose commits need a separate authorization the package cannot give.
+A path the lesson routing's `lesson-protected-targets` list matches: absolute path globs whose `*`, `?` and `[...]` match within one path segment. A lesson whose target, or the source it traces to, matches one is never written or committed by auto-apply; its exact proposed change goes to one ask (outcome `asked`), and it stays carried until its owner applies the change through that repository's own authorization and a later assessment drops it. New sweep asks offer `applied` and `discard` and take no apply slot until answered. Legacy asks without choices record the target's content hash; a sweep assesses those lessons again only after the target changes. Use it for a repository whose commits need a separate authorization the package cannot give.
 
 **Automatic regeneration**:
 An optional declaration on a produced surface in the lesson routing, naming the step that already regenerates it (a hook, a sync job). slim-harness and improve-harness name that step in the review instead of asking about the surface or running a regeneration command; the surface's limits are still checked.
@@ -510,3 +510,16 @@ A checkpoint an ordinary session starts in response to a context guard nudge. It
 five-minute monotonic budget includes preparation, writes, lint and filing. Expiry
 stops work and preserves saved progress; scheduled and pre-compaction checkpoints
 are separate.
+
+### Sweep item endings
+
+Every lesson or knowledge item taken up in an act sweep is applied with a receipt,
+discarded with a reason, or escalated with one identity-bound ask. A first failure
+is retried; a second consecutive failure escalates with the error. Missing and
+uncertain results do not count as failures. Copies share one outcome and ask.
+An open escalation takes no apply slot; the oldest remaining items fill the slots.
+Without an ask binding the escalation is undelivered and the item is kept.
+The next act sweep reads the ask status: apply authorizes exactly the stored
+proposal, discard settles it, and an unreadable answer leaves it open. Protected
+files are never written by the sweep; their owner chooses applied or discard.
+Legacy protected asks without choices keep their existing behavior.

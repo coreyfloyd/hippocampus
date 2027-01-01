@@ -94,7 +94,10 @@ def verdict(text, expected=None):
             location = f'rows[{index}]'
             if not isinstance(row, dict):
                 raise ValueError(f'{location} must be an object')
-            _fields(row, fields, location)
+            row_fields = (*fields, 'answer') if kind == 'waiting_status' and 'answer' in row else fields
+            _fields(row, row_fields, location)
+            if 'answer' in row and (not isinstance(row['answer'], str) or not row['answer'].strip()):
+                raise ValueError(f'{location}.answer must be non-empty text')
             for field in fields:
                 if not isinstance(row[field], str):
                     raise ValueError(f'{location}.{field} must be a string')

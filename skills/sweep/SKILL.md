@@ -491,9 +491,10 @@ the proposal to hand to the skill creator; a row marked `skill_creator_waiting` 
 reported waiting for the skill. Once the skill is written, give its next row `skip`
 naming the written skill. A lesson for a protected target (the lesson routing's
 `lesson-protected-targets`) gets the ordinary apply row; `complete` writes nothing for
-it, raises one ask with the exact change and keeps it carried. Later runs plan no apply
-row for it while the target file is unchanged; once the target changes it gets an apply
-row again, and if the change is in the file, give that row `skip`.
+it, raises one ask with the exact change and keeps it carried. New asks offer `applied` and `discard` and take no apply slot while open.
+For legacy asks delivered without choices, later runs plan no apply row while
+the target file is unchanged; after a target change, assess it again and return
+`skip` if the proposal is already in the file.
 
 For `apply_knowledge`, follow knowledge-capture's Auto-apply section for the item
 before calling `complete`, and return its row without `index`. Do not run
@@ -504,7 +505,26 @@ run started. Pass the knowledge profile:
 [{"write_id":"<from-work>","status":"assessed","knowledge":{"capture":"wiki","created":["wiki/topic.md"],"updated":["wiki/index.md"]}}]
 ```
 
-A row that keeps its approval under that section returns `carried`. A
+An approval-needing row returns an assessment with `recommend: "ask"`, an
+item-specific `question`, `evidence` describing what was checked, `choices`
+containing `apply` and `discard`, a `recommendation` naming one choice, and a
+`proposal` object holding the exact native assessment. Do not write before approval.
+Use `recommend: "discard"` with a nonempty `reason` to discard knowledge.
+Never ask because time ran out or the item was not examined. Different items
+must have different questions. `carried`, `nothing`, `declined` and `not configured`
+are refused per apply row and recorded as failures; other rows proceed.
+
+A `read_ask` work row with `escalation` takes no apply slot and authorizes no native write. If its ask is undelivered,
+return the recorded assessment to retry delivery. Otherwise use the configured
+`record_read` waiting_status read for its exact receipt. Return the native
+assessment with `waiting_status` (the validated response), `answer` (the exact
+owner choice, also present on the matching waiting_status response row), and `reason`. An unreadable or pending answer keeps the ask open.
+Apply uses only the stored proposal; discard records the reason. Protected
+proposals offer `applied` and `discard`; the sweep never writes their files.
+The report counts applied, discarded, escalated and failed items, with reasons.
+A first failure is retried; a second consecutive failure escalates with its error.
+Missing and uncertain results settle nothing and neither count nor reset failure.
+With no ask binding an escalation is reported undelivered and kept. A
 `user_fact` row returns the same fields it has at a wrap; `complete` adds its
 ask. `written` and `already_written` are rejected for both operations: the sweep
 records the receipt itself.

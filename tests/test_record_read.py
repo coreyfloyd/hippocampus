@@ -185,3 +185,10 @@ def test_markdown_user_profile_supports_the_same_binding(tmp_path):
                             text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)['record_read'] == dict(command='/read-work')
+
+
+@pytest.mark.parametrize('answer,valid', [('apply', True), ('', False), ([], False)])
+def test_waiting_status_answer_is_nonempty_text(answer, valid):
+    response = dict(kind='waiting_status', rows=[dict(reference='ask:17', title='Proposal',
+        state='answered', link='https://example.test/ask/17', answer=answer)])
+    assert (validate(response).returncode == 0) == valid
