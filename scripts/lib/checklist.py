@@ -273,6 +273,12 @@ OWED_RULES = ("R2", "R5")
 OWED_CHOICES = ("done", "drop")
 
 
+def _ticket_reference(value: str) -> str:
+    """Use a GitHub issue's short reference, preserving other destinations."""
+    match = re.fullmatch(r'https?://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/issues/([1-9]\d*)/?(?:[?#].*)?', value, re.I)
+    return match[1] + '#' + match[2] if match else value
+
+
 def owed_ticket(rule: str, kind: str, item: Mapping[str, Any], destination: str,
                 target: str | None = None) -> str | None:
     """The ticket an owed item's ask links: an R2 comment's commented ticket, an R5's new one.
@@ -283,7 +289,7 @@ def owed_ticket(rule: str, kind: str, item: Mapping[str, Any], destination: str,
     ticket = record_write.ticket_anchor(item)
     if kind == "tickets":
         ticket = (target or ticket if rule == "R2" else None) or destination
-    return ticket
+    return _ticket_reference(ticket) if ticket else ticket
 
 
 def owed_ask_payload(item: Mapping[str, Any], subject: Mapping[str, Any],
@@ -377,10 +383,8 @@ def owed_ask_required(item: Mapping[str, Any], *, enabled: bool | None = None) -
 
 def owed_ticket_destination(item: Mapping[str, Any], destination: str) -> bool:
     """A ticket URL, comment URL and short reference name the same ticket."""
-    def ticket(value):
-        match = re.fullmatch(r'https?://github\.com/([^/]+/[^/]+)/issues/(\d+)/?(?:[?#].*)?', value, re.I)
-        return (match[1] + '#' + match[2] if match else value).lower()
-    return ticket(destination) in {ticket(value) for value in owed_ask_tickets(item)}
+    return _ticket_reference(destination).lower() in {
+        _ticket_reference(value).lower() for value in owed_ask_tickets(item)}
 
 
 def confirmed_owed_ticket_destination(item: Mapping[str, Any], destination: str) -> bool:
@@ -388,8 +392,7 @@ def confirmed_owed_ticket_destination(item: Mapping[str, Any], destination: str)
     def ticket(value):
         if not isinstance(value, str):
             return None
-        match = re.fullmatch(r'https?://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/issues/([1-9]\d*)/?(?:[?#].*)?', value, re.I)
-        short = match[1] + '#' + match[2] if match else value
+        short = _ticket_reference(value)
         return short.lower() if re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9]\d*', short) else None
     wanted = ticket(destination)
     if not wanted:
