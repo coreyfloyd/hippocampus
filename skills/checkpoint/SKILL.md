@@ -21,7 +21,15 @@ their controller decides when to checkpoint or restart.
 Before preparation, run `python3 <handoff.py> checkpoint-pass --begin --session-id <session>`.
 This starts a persisted monotonic five-minute deadline for the entire pass,
 including preparation, record filing, checkpoint writing and lint. It cannot be
-renewed. Scheduled checkpoints and pre-compaction are unchanged.
+renewed. Admission first checks state access and a trusted operating system boot
+identity. If `--begin` refuses, no pass is consumed: report the actual denied
+operation and path and the required permission. State access needs permission to
+create, lock, read and atomically write files in the state directory; use
+`HANDOFF_TIMER_DIR` for a permitted writable directory. Boot identity needs
+permission to read the reported operating system boot identity source. Do not
+bypass the sandbox or run pass operations after refusal. Preserve saved progress
+and report the pass as incomplete. This refusal behavior is shared by Claude Code
+and Codex. Scheduled checkpoints and pre-compaction are unchanged.
 
 Prepare the continuation and an ordered JSON array of operations, each with a
 `label` and string-array `argv`. Pipe that array once to
@@ -280,9 +288,13 @@ error; failures retain local reports and filing receipts. Reporting is attempted
 even after filing failures. Enrollment is separate and explicit: a backend refusal
 fails publication and never enrolls the session.
 
-Publication can recover an owed ask before pickup. Only supported per-item
+Publication can recover a direct R3 ask or an owed ask before pickup. A direct ask with no saved
+original request has nothing to look up and needs only the required destination. Only supported per-item
 `settlements` matching the original identity and exact required destination settle
-it; the original local writer proof and saved ask receipt must agree. The ledger,
+it; for an ask, the original local writer proof and saved ask receipt must agree. Direct asks
+use the item’s own identity; owed asks use the prefixed identity. A delivered lesson
+or knowledge ask stays carried as `delivered_ask` until its capture receipt exists.
+The ledger,
 handoff and every covered local filing row are reconciled before returning. Accepted
 drops succeed; only each covered row's actual diagnostic is cleared, once. Original
 R1 judgments and final row state distinguish emitted failures from silent evidence,

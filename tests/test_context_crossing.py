@@ -188,3 +188,59 @@ def test_operation_errors_save_terminal_reason(guard, monkeypatch, steps, expect
     assert receipt['incomplete'] and receipt['completed'] == []
     with pytest.raises(ValueError):
         h.checkpoint_pass('one', [])
+
+
+@pytest.mark.parametrize('provider', ['claude', 'codex'])
+def test_boot_permission_refuses_before_admission(guard, monkeypatch, capsys, provider):
+    monkeypatch.setenv('HIPPOCAMPUS_HARNESS', provider)
+    h.context_guard(guard)
+    monkeypatch.undo()
+    monkeypatch.setenv('HANDOFF_TIMER_DIR', str(Path(guard['transcript_path']).parent / 'state'))
+    monkeypatch.setattr(h.sys, 'platform', 'darwin')
+    def denied(*args, **kwargs):
+        raise subprocess.CalledProcessError(1, args[0], stderr='Operation not permitted')
+    monkeypatch.setattr(h.subprocess, 'check_output', denied)
+    with pytest.raises(ValueError, match='admission refused'):
+        h.checkpoint_pass('one', None, begin=True)
+    diagnostic = capsys.readouterr().err
+    assert '/usr/sbin/sysctl -n kern.bootsessionuuid' in diagnostic
+    assert 'Operation not permitted' in diagnostic and 'permission' in diagnostic
+    assert not h.read_json(str(h.timer_file('one', '.context-guard.json'))).get('pass_started')
+    assert not h.timer_file('one', '.checkpoint-pass.json').exists()
+
+
+@pytest.mark.parametrize('suffix', ['.schedule.lock', '.checkpoint-pass.json', '.context-guard.json'])
+def test_state_permission_refuses_before_consumption(guard, monkeypatch, suffix):
+    h.context_guard(guard)
+    target = h.timer_file('one', suffix)
+    if suffix == '.schedule.lock':
+        original = Path.open
+        def denied(path, *args, **kwargs):
+            if path == target:
+                raise PermissionError(1, 'open: Operation not permitted', str(path))
+            return original(path, *args, **kwargs)
+        monkeypatch.setattr(Path, 'open', denied)
+    else:
+        original = h.atomic_write
+        def denied(path, *args, **kwargs):
+            if path == str(target):
+                raise PermissionError(1, 'atomic write: Operation not permitted', path)
+            return original(path, *args, **kwargs)
+        monkeypatch.setattr(h, 'atomic_write', denied)
+    with pytest.raises(ValueError, match='HANDOFF_TIMER_DIR') as error:
+        h.checkpoint_pass('one', None, begin=True)
+    assert str(target) in str(error.value)
+    assert not h.read_json(str(h.timer_file('one', '.context-guard.json'))).get('pass_started')
+    assert not h.timer_file('one', '.checkpoint-pass.json').exists()
+
+
+def test_missing_boot_identity_does_not_consume_pass(guard, monkeypatch):
+    h.context_guard(guard)
+    monkeypatch.setattr(h, 'checkpoint_boot_id', lambda: None)
+    with pytest.raises(ValueError, match='admission refused'):
+        h.checkpoint_pass('one', None, begin=True)
+    assert not h.timer_file('one', '.checkpoint-pass.json').exists()
+    assert not h.read_json(str(h.timer_file('one', '.context-guard.json'))).get('pass_started')
+    monkeypatch.setattr(h, 'checkpoint_boot_id', lambda: 'controlled-boot')
+    assert h.checkpoint_pass('one', None, begin=True) == 0
+    assert h.checkpoint_pass('one', []) == 0
