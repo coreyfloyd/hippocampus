@@ -98,7 +98,8 @@ log, plus an artifact follow-up destination. The profile also declares a
 session cache file (`hot_file`) and an independent wiki follow-up destination;
 only a released wiki-disabled profile has neither. At the start
 of a wiki operation, read the session cache and recent operation history.
-After an approved non-exploratory compile, rewrite the session cache by the
+After an approved non-exploratory compile or a
+[current-state edit](#current-state-edits), rewrite the session cache by the
 session cache rule below and append an operation entry. Record an approved taxonomy or policy decision in the
 decision log. Route an actionable wiki-maintenance follow-up according to the
 configured wiki follow-up destination; a roadmap is one possible task system,
@@ -167,6 +168,68 @@ section, attributed to the reader and dated; the other side stays with its
 sources. It uses
 root-relative `sources:` paths, maintains affected topic indexes and the master
 index, and records the final source disposition only after the result is known.
+
+## Current-state edits
+
+A current-state edit corrects a fact about how things are now, such as a
+setting, path, version or scheduled job, on the wiki page that owns it, without
+compile. It applies the same way in Claude Code and Codex, including to
+configuration changes.
+
+Classify each claim, not the page or its folder, since one page can hold both
+kinds:
+
+- **Current-state correction:** edit the owning page directly, only when the
+  change is authorized and local policy permits a direct edit to that page. This
+  route grants no write authority of its own.
+- **Source-derived synthesis,** such as a conclusion drawn from research,
+  documentation or a transcript: curated `wiki-compile`, including approved
+  `absorb` handoffs.
+- **No permitted owner:** leave the pages unchanged and report the routing gap:
+  the fact, and which page would own it or that none does.
+
+A [memory-layer](#layers-outside-the-wiki) `fact` entry stays on the compile
+route, even when it states current state.
+
+### Evidence
+
+Cite evidence beside the fact, with a date a reader can trace on the page or in
+the referenced record. A change log entry, ticket, retained session or commit
+qualifies only when a reader can open it and find support for that exact claim.
+A plan, an intent-only ticket or a code diff alone does not establish deployed
+state. The page holds current state; dated configuration history stays in the
+existing change log. Where local rules require a change log entry, the current
+fact and that entry link to each other.
+
+Reuse sufficient evidence. Only when substantive evidence would otherwise
+disappear, such as the output of a command, save that original observation under
+provenance frontmatter as a new raw source and reference it from the page.
+Create it only where no file exists, and leave existing raw sources unchanged.
+Never write evidence from the assertion itself. When support cannot be
+established or retained, report what is missing and withhold the claim.
+
+### Changed destination
+
+Read the owning page before proposing the edit and again immediately before
+writing. If it changed since it was reviewed, or the proposed raw path is now
+occupied, stop before overwriting, name the path and reassess against the current
+contents. Compile and absorb keep their own approval boundaries.
+
+### Finishing the edit
+
+Read the configured session cache and recent operation history before editing.
+After the edit, finish as a compile does:
+
+1. Update each affected topic `_index.md`, including entries the change made
+   stale.
+2. Rewrite the session cache by the [session cache rule](#session-cache),
+   replacing the obsolete fact and keeping active threads.
+3. Append an operation entry to the operation log.
+4. Run `python3 ../scripts/knowledge_index.py all` (resolved relative to this
+   contract) to regenerate the master index block and the output catalog.
+
+A current-state edit produces no report in `output/`. If a step fails, report the
+edit as incomplete with the failed step and the affected paths, never as done.
 
 ## Audit
 

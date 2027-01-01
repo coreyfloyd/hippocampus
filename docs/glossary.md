@@ -4,6 +4,10 @@ Defines the shared knowledge and session-memory vocabulary.
 
 ## Language
 
+**Current-state edit**:
+A direct correction of a fact about how things are now on the wiki page that owns it, without compile, where the change is authorized and local policy permits. It cites evidence for that exact claim and ends with the same index, session cache and operation log upkeep as a compile. A conclusion drawn from sources is never a current-state edit. The Karpathy-wiki contract holds the rule.
+_Avoid_: hand edit, manual compile
+
 **Interactive session**:
 A session a person starts and can keep prompting after it begins, or one that another interactive session starts on that person's behalf. Interactive sessions write and read handoffs. A session started by an automated scheduler, and a subagent, are not interactive sessions and never write or read one.
 _Avoid_: chat, one-shot session

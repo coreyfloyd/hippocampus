@@ -380,6 +380,15 @@ memory directory or workspace is customized, set-up describes it, flags an
 `rules` section, described in the [Karpathy-wiki contract][2]. A profile
 without that section stays valid and uses the `standard` preset.
 
+## Current-state edits
+
+Not every wiki change is compiled. When a setting, path, version or scheduled
+job changes, the agent can correct the fact on the page that owns it, where your
+local policy permits. The page cites evidence for that exact claim, and the
+topic index, session cache and operation log are updated as after a compile. A
+claim with no support is withheld and reported. Conclusions drawn from sources
+still go through `wiki-compile`. The [Karpathy-wiki contract][2] has the rule.
+
 ## Architecture
 
 [`docs/architecture/runtime.html`](architecture/runtime.html) maps research

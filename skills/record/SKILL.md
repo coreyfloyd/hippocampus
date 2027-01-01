@@ -229,6 +229,9 @@ user's; other record kinds still require their own explicit approval.
 A change log entry has `record_kind: "logs"`, `author`, and `change_log` with
 `scope`, `subject` and `text` (optional `date`, `links`, `subject_link`). It files
 under R7 through the `logs` record write without approval.
+The entry holds the dated history. When a wiki page owns the current fact, correct
+it by the contract's [current-state edit](../../contracts/karpathy-wiki.md#current-state-edits);
+filing the entry does not authorize that edit.
 
 This contract is identical in Claude Code and Codex.
 
