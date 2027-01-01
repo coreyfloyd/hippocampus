@@ -203,6 +203,9 @@ names the batch size, the items offered and the items judged in earlier runs.
 An item copied into several handoffs (each resumed session carries its predecessor's
 items) takes one place: one copy is offered, its other copies name it in `copy_of`,
 and the decision for one copy applies to every copy that has none of its own.
+Copies that plan the same step share one intent, which uses the first copy's
+destination and choices. Copies bound for different record kinds keep separate
+intents.
 The agent judges only offered items. An item neither offered nor decided has the
 outcome `not offered`, and its handoff is kept for a later run.
 
@@ -419,8 +422,8 @@ python3 scripts/lib/sweep.py complete --run-id <run-id> --results /example/resul
 
 The plan includes stable write ids, operations, identities, sources and
 operation fields. An item carried by several handoffs is one intent per
-operation: the other copies' report rows name it in `shares_ask` and take its
-result, so each handoff is archived or kept as if its copy had received that
+operation (copies bound for different record kinds keep separate intents): the
+other copies' report rows name it in `shares_ask` and take its result, so each handoff is archived or kept as if its copy had received that
 result, and an open session's copy stays protected. The agent performs record reads and the open-ticket search
 before choosing R5: one match becomes R2, several become an R3 ask. Successful
 `read_status` is agent evidence; the engine does not repeat the read or search.

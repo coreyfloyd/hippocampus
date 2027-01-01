@@ -185,8 +185,8 @@ wrap summary.
 Run this package's knowledge-capture. Present carried knowledge items first,
 intact with their provenance, then new session knowledge. Follow its knowledge
 profile and approval requirements. With `auto_apply` in the plan, follow knowledge-capture's
-Auto-apply section in attended and unattended runs alike: wiki captures and retained sources and
-outputs under the knowledge root apply without approval, and a fact about the user becomes an
+Auto-apply section in attended and unattended runs alike: wiki synthesis and retained sources and
+outputs under the knowledge root apply without approval (a current-state correction does not), and a fact about the user becomes an
 ordinary ask. With nothing to capture, report `nothing`.
 With no configured knowledge root, report `not configured`, name
 `hippocampus-set-up`, and keep carried knowledge. An invalid configuration or

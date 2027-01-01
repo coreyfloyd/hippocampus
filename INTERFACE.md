@@ -1540,7 +1540,8 @@ position. A successor keeps the original identity.
 The run plans one intent per operation and item identity, however many handoffs carry the item
 (an owed record write or ask never stands in for one that owes nothing, and copies bound for
 different record kinds each keep their own write). A shared ask is the one from the copy carrying an
-`original_request` proof, when one does. Only the first copy is in
+`original_request` proof, when one does. The shared intent uses the first
+copy's destination and choices. Only the first copy is in
 `work`; every other copy's row carries `shares_ask`, the shared intent's write id, whatever the
 operation, and takes its result from that intent: the agent performs nothing for it and supplies no
 result. Completion gives each copy the shared outcome, receipt, destination and error, a `written`
