@@ -725,3 +725,53 @@ def test_quota_requires_confirmed_ticket_destination(sandbox, tool, destination,
     exempt = status in ('written', 'already_written') and destination in (
         TICKET, 'https://github.com/example/project/issues/7')
     assert len(tickets) == limit + int(exempt)
+
+
+@PROVIDERS
+@pytest.mark.parametrize('enabled,destination,settles', [
+    (True, TICKET, False), (True, 'asks:9', True), (False, TICKET, True)])
+def test_carried_owed_request_guards_a_second_machine(tmp_path, tool, enabled, destination, settles):
+    first, second = tmp_path / 'first', tmp_path / 'second'
+    first.mkdir()
+    second.mkdir()
+    user_profile(first, ask='failed')
+    item = owed_item('Finish on another machine', session='A', anchor={'ticket': TICKET})
+    result = filing(first, [item], [comment(owed=True)], tool=tool)
+    assert result.returncode == 1
+    carried = json.loads(result.stdout)['resume']['open_loops'][0]
+    assert 'original_request' in carried
+    assert checkpoint(first, 'A', loops=[carried], tool=tool).returncode == 0
+    # Only the handoff moves: neither machine's writer or debt ledgers are shared.
+    (second / 'A.json').write_text((first / 'A.json').read_text())
+    user_profile(second, owed=enabled, record_read={'command': '/read-work'})
+    configure(second, {'pickup': {'filing': True}})
+    marked = tmp_path / 'marked-machine'
+    marked.mkdir()
+    user_profile(marked, owed=enabled)
+    assert checkpoint(marked, 'B', [dict(carried, recorded=True)], tool=tool).returncode == 0
+    assert bool(handoff(marked, 'B')['resume']['open_loops']) is enabled
+    done = finish(second, 'C', pickup(second, 'C', 'A', tool), {
+        'kind': 'commitments', 'rows': [],
+        'settlements': [settlement(item, 'filed', destination)]}, tool)
+    assert bool(done['resume']['open_loops']) is not settles
+    assert [row['destination'] for row in receipts(second)] == ([destination] if settles else [])
+    assert not writes(second, 'asks') and not saved(second, 'asks')
+    # A carried writer command is still refused, even though its debt is recognized.
+    user_profile(second, owed=True, record_read={'command': '/read-work'})
+    retry = filing(second, [carried], [comment(owed=True)], tool=tool)
+    assert 'original writer not recorded locally' in retry.stdout + retry.stderr
+    assert not writes(second, 'asks') and not saved(second, 'asks')
+
+
+def test_sweep_cannot_drop_carried_debt_without_a_local_entry(sandbox):
+    first = sandbox[0] / 'first-machine'
+    first.mkdir()
+    user_profile(first, ask='failed')
+    item = owed_item('Finish elsewhere', session='source', anchor={'ticket': TICKET})
+    result = filing(first, [item], [comment(owed=True)])
+    assert result.returncode == 1
+    carried = json.loads(result.stdout)['resume']['open_loops'][0]
+    path = source(sandbox, loops=[carried])
+    refused = sweep_run(sandbox, rule='R1', reason='Already on the ticket', owed=True)
+    assert 'R2 or R5' in filed_row(sandbox, refused)['error']
+    assert path.exists()
