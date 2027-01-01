@@ -779,7 +779,10 @@ for the item (the item's own ticket, the filing row's destination or the write's
 receipt destination, including equivalent short references, ticket URLs and comment URLs). The item stays carried, the row is reported,
 and the next filing attempt files the ask. When the setting is off, valid ticket-only
 settlements work. Recorded marks cannot bypass an unconfirmed owed ask while enabled;
-legacy text-only copies and identity-bearing copies use the same guard. Text
+legacy text-only copies and identity-bearing copies use the same guard. On another
+machine with no local owed-ask entry, a carried unconfirmed owed `original_request`
+also keeps the item carried and supplies its ticket reference for this guard.
+The carried request alone never authorizes a writer command. Text
 matches carry outstanding debt and ticket references, but a saved-ask confirmation
 counts only for its original producer identity; text-only debt remains unresolved. A `filed` row with any other destination,
 taken as naming an ask, or a `done` row, settles it.

@@ -337,17 +337,35 @@ def _add_owed_asks_line(item: Mapping[str, Any], **facts: Any) -> None:
         handle.write(json.dumps(line, separators=(",", ":")) + "\n")
 
 
+def carried_owed_request(item: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Carried evidence keeps debt visible; it grants no permission to run its writer."""
+    if not item.get('original_request'):
+        return None
+    try:
+        proof = record_write.validate_original_request(
+            item['original_request'], owed_ask_identity(record_write.identity(item)))
+    except ValueError:
+        return None
+    return proof['request']['item'] if proof['request']['item'].get('owed') is True else None
+
+
 def owed_ask_due(item: Mapping[str, Any]) -> bool:
     """A record write made, or may have made, this item owe an ask that has no receipt yet."""
     _, name, lines = _owed_asks_lines(item)
     # Text can carry debt, but only the original producer can confirm its ask.
-    return bool(lines) and not ("identity" in name and any(
-        line.get("identity") == name["identity"] and line.get("asked") for line in lines))
+    if lines:
+        return not ("identity" in name and any(
+            line.get("identity") == name["identity"] and line.get("asked") for line in lines))
+    return carried_owed_request(item) is not None
 
 
 def owed_ask_tickets(item: Mapping[str, Any]) -> set[str]:
-    """Every ticket reference known for a listed item. Naming one of these names no ask."""
-    return {ticket for line in _owed_asks_lines(item)[2] for ticket in line.get("tickets", [])}
+    """Ticket references from local debt or its carried request name no saved ask."""
+    tickets = {ticket for line in _owed_asks_lines(item)[2] for ticket in line.get("tickets", [])}
+    carried = carried_owed_request(item)
+    if carried and carried.get('ticket'):
+        tickets.add(carried['ticket'])
+    return tickets
 
 
 def owed_ask_required(item: Mapping[str, Any], *, enabled: bool | None = None) -> bool:
