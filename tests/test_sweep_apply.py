@@ -1,5 +1,6 @@
 """A sweep with the auto-apply setting on, driven through its command line with stub bindings."""
 import importlib.util
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -1231,6 +1232,37 @@ def test_a_protected_proposal_whose_target_changed_is_assessed_again(sandbox, to
     planned, rows, applying = planned_rows(sandbox, start(sandbox))
     assert applying == [OLDER]
     assert rows[NEWER]['apply_limited'] and planned['batch']['items_over_limit'] == 1
+
+
+@pytest.mark.parametrize('target_name', ['rules.md', 'other.md'])
+@pytest.mark.parametrize('same_content', [False, True])
+def test_reassessment_records_the_current_protected_proposal(sandbox, tool, target_name, same_content):
+    checkout = protected_then_newer(sandbox)
+    original = checkout / 'rules.md'
+    target = checkout / target_name
+    if same_content:
+        target.write_bytes(original.read_bytes())
+    original.write_text('# Rules\n\nOwner changed the rules.\n')
+    write_policy(True, f'lesson-protected-targets:\n  - {checkout}/*.md\n')
+    edits = 'Check the result before reporting ready.\n'
+    finish(sandbox, start(sandbox), agent(assessment(target, new=edits)))
+
+    recorded = [json.loads(line)['outcome']
+                for path in (sandbox[0] / 'handoff-ledger').glob('*.jsonl')
+                for line in path.read_text().splitlines()
+                if json.loads(line).get('kind') == 'lesson_outcome']
+    current = [outcome for outcome in recorded
+               if outcome.get('edits') == [{'new': edits}]]
+    assert current
+    assert all(outcome['target'] == str(target.resolve())
+               and outcome['target_sha256'] == hashlib.sha256(target.read_bytes()).hexdigest()
+               for outcome in current)
+    for _ in range(3):
+        payload = start(sandbox)
+        _, rows, applying = planned_rows(sandbox, payload)
+        assert OLDER not in applying
+        assert rows[OLDER]['reason'].startswith(PROTECTED_WAITING)
+        finish(sandbox, payload, agent({'recommend': 'skip', 'reason': 'Already covered'}))
 
 
 def test_an_undelivered_protected_proposal_raises_its_recorded_ask_without_an_assessment(sandbox, tool):
