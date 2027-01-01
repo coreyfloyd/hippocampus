@@ -576,3 +576,32 @@ def test_loader_only_second_wake_is_empty(runtime, monkeypatch, shape, pass_text
         current = h.activity_key('test')
         assert current not in (None, real)
         real = current
+
+
+@pytest.mark.parametrize('prompt', ['Implement the parser', 'Keep-warm wake: run it', 'Timed checkpoint: save'])
+def test_supplied_prompt_is_classified_without_reading_the_transcript(runtime, session, monkeypatch, prompt):
+    def unread(*args, **kwargs):
+        raise AssertionError('the transcript was read')
+    monkeypatch.setattr(h, 'transcript_for_session', unread)
+    maintenance = prompt != 'Implement the parser'
+    payload = {'prompt': prompt}
+    assert h.maintenance_only('test', payload) is maintenance
+    result = h.timer_file('test', '.wake-result.json')
+    for recorded, allowed in (({'checkpoint': True, 'prompt': prompt}, True),
+                              ({'checkpoint': True, 'prompt': 'another wake'}, False),
+                              ({'checkpoint': False, 'prompt': prompt}, False)):
+        h.atomic_write(str(result), recorded)
+        assert h.maintenance_only('test', payload) is (maintenance and not allowed)
+
+
+@pytest.mark.parametrize('payload', [None, {}, {'prompt': ''}, {'prompt': None}, {'prompt': ['text']}])
+def test_without_a_supplied_prompt_the_latest_transcript_message_decides(runtime, session, payload):
+    _, incoming = session
+    assert not h.maintenance_only('test', payload)
+    for prompt in ('Keep-warm wake: run it', 'Timed checkpoint: save'):
+        incoming(prompt)
+        assert h.maintenance_only('test', payload)
+        h.atomic_write(str(h.timer_file('test', '.wake-result.json')), {'checkpoint': True, 'prompt': prompt})
+        assert not h.maintenance_only('test', payload)
+    incoming('Apply the fix')
+    assert not h.maintenance_only('test', payload)
