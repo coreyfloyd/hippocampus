@@ -8,7 +8,8 @@ import pytest
 
 from test_auto_apply_lessons import (assert_checkout_untouched, clone_pair, git, move_remote, pull_request_command,
                                      refuse_main, write_policy)
-from test_sweep import ENGINE, assert_readable_report, command, decisions, read_run, sandbox, source, unfiled, write_receipt  # noqa: F401
+from test_sweep import (ENGINE, assert_readable_report, bound_profile, command, decisions, new_work, read_run,  # noqa: F401
+                        sandbox, source, unfiled, write_receipt)
 
 PRODUCER = 'abandoned-session'
 
@@ -343,7 +344,7 @@ def test_two_handoffs_carrying_one_lesson_apply_it_once(sandbox, tool):
     configure(sandbox)
     count = commits(checkout)
     payload = start(sandbox)
-    assert len(payload['work']) == 2
+    assert len(payload['work']) == 1
     first = agent(assessment(checkout / 'rules.md'))
     run, _ = finish(sandbox, payload, first)
     assert commits(checkout) == count + 1
@@ -831,9 +832,9 @@ def test_two_handoffs_carrying_one_fact_raise_one_ask_and_both_archive_on_its_de
     source(sandbox, 'successor', loops=[knowledge()])
     configure(sandbox)
     payload = start(sandbox, 'knowledge')
-    assert len(payload['work']) == 2
+    assert len(payload['work']) == 1
     run, rounds = finish(sandbox, payload, agent(knowledge_row=FACT), *extra)
-    assert [[row['operation'] for row in group] for group in rounds] == [['apply_knowledge', 'apply_knowledge'], ['ask']]
+    assert [[row['operation'] for row in group] for group in rounds] == [['apply_knowledge'], ['ask']]
     asks = [row for row in section(sandbox, run)['asks_raised']]
     assert len(asks) == 2 and all(row['outcome'] == 'written' for row in asks)
     assert archived(sandbox, PRODUCER) and archived(sandbox, 'successor')
@@ -847,7 +848,7 @@ def test_two_handoffs_carrying_one_always_loaded_lesson_raise_one_ask(sandbox, t
     count = commits(checkout)
     run, rounds = finish(sandbox, start(sandbox), agent(assessment(checkout / 'rules.md', always_loaded=True)))
     assert [[row['operation'] for row in group] for group in rounds] == [
-        ['apply_lesson', 'apply_lesson'], ['persist'], ['ask']]
+        ['apply_lesson'], ['persist'], ['ask']]
     assert commits(checkout) == count + 1
     assert archived(sandbox, PRODUCER) and archived(sandbox, 'successor')
 
@@ -1251,3 +1252,208 @@ def test_completion_fact_ask_excludes_carry_bookkeeping(sandbox, tool):
     assert ask['item'] == {k: v for k, v in item.items() if k not in ('keep_record', 'delivered_ask', 'writer_ask')}
     assert all(secret not in json.dumps(ask['ask']) for secret in
                ('keep_record', 'delivered_ask', 'writer_ask', 'private reason'))
+
+
+# One intent per operation and item identity: every other copy shares its result (hippocampus#786).
+
+HANDOFFS = (PRODUCER, 'successor', 'third')
+
+
+def copies(sandbox, item, names=HANDOFFS):
+    """One item carried by several handoffs, each from its own directory."""
+    paths = []
+    for name in names:
+        (sandbox[0] / name).mkdir(exist_ok=True)
+        paths.append(source(sandbox, name, directory=sandbox[0] / name, loops=[item]))
+    return paths
+
+
+def filed_rows(run):
+    return [row for section in run['directories'].values() for row in section['filing_outcomes']]
+
+
+def plan(sandbox, entry, per_handoff=None):
+    """An act plan over every copy, with record-write bindings; ``per_handoff`` changes one copy's decision."""
+    configure(sandbox)
+    bindings = bound_profile(sandbox)
+    args = decisions(sandbox, [entry])
+    if per_handoff:
+        judged = Path(args[1])
+        judged.write_text(json.dumps([{**row, **per_handoff.get(Path(row['handoff']).stem, {})}
+                                      for row in json.loads(judged.read_text())]))
+    result = command(sandbox, 'run', '--scope', 'all', *args, '--user-profile', str(bindings))
+    return json.loads(result.stdout)
+
+
+def answer_with(status):
+    def answer(work):
+        if status is None:
+            return None
+        return {'write_id': work['write_id'], 'status': status, 'error': 'stub',
+                'receipt': write_receipt(work, 'record:created'), 'destination': 'record:created'}
+    return answer
+
+
+def unbound_item(**changes):
+    return {'session_id': PRODUCER, 'produced_at': '2026-11-01T12:00:00Z', 'context': 'Carried work.',
+            'disposition': 'consider', **changes}
+
+
+def rule(operation):
+    if operation == 'create_ticket':
+        return new_work()
+    if operation == 'comment':
+        return dict(rule='R2', destination='owner/repo#1', read_status='ok')
+    if operation == 'edit_document':
+        return dict(rule='R7', destination='docs/notes.md', reason='Stated decision')
+    return dict(rule='R3', destination='ask', choices=['keep', 'drop'], reason='Needs a choice')
+
+
+@pytest.mark.parametrize('status', ['written', 'already_written', 'failed', 'uncertain', None])
+@pytest.mark.parametrize('operation', ['ask', 'comment', 'create_ticket', 'edit_document'])
+def test_copies_of_one_item_are_one_intent_whose_result_reaches_each(sandbox, tool, operation, status):
+    paths = copies(sandbox, unbound_item())
+    payload = plan(sandbox, rule(operation))
+    work, = payload['work']
+    assert work['operation'] == operation
+    journal = Path(payload['journal'])
+    assert 'pending work: 1' in command(sandbox, 'verify-complete', '--journal', str(journal), code=1).stdout
+    run, _ = finish(sandbox, payload, answer_with(status))
+    done = status in ('written', 'already_written')
+    assert [path.exists() for path in paths] == [not done] * 3
+    assert len(filed_rows(run)) == 3
+    command(sandbox, 'verify-complete', '--journal', str(journal))
+    listed = [row for section in run['directories'].values()
+              for key in ('new_tickets', 'comments_added', 'documents_changed') for row in section[key]]
+    assert len(listed) == (1 if status == 'written' and operation != 'ask' else 0)
+    assert sum(entry['kind'] == 'record' for entry in run['undo_items']) == (
+        1 if status == 'written' and operation != 'ask' else 0)
+
+
+def test_copies_with_their_own_directory_and_ask_payload_share_one_ask(sandbox, tool):
+    paths = copies(sandbox, unbound_item())
+    payload = plan(sandbox, rule('ask'), {'successor': {'choices': ['later', 'never']}})
+    work, = payload['work']
+    assert work['ask']['choices'] == ['keep', 'drop'] and work['directory'] == str(sandbox[0] / PRODUCER)
+    finish(sandbox, payload, answer_with('written'))
+    assert not any(path.exists() for path in paths)
+
+
+def test_items_with_different_identities_never_share_an_intent(sandbox, tool):
+    copies(sandbox, unbound_item(), ['a'])
+    copies(sandbox, unbound_item(produced_at='2026-11-02T12:00:00Z'), ['b'])
+    copies(sandbox, unbound_item(context='Other work.'), ['c'])
+    assert len(plan(sandbox, rule('comment'))['work']) == 3
+
+
+def test_copies_spend_one_place_under_the_new_ticket_limit(sandbox, tool):
+    paths = copies(sandbox, unbound_item())
+    config = json.loads(sandbox[2].read_text())
+    config['sweep']['new_ticket_limit'] = 1
+    sandbox[2].write_text(json.dumps(config))
+    payload = plan(sandbox, new_work())
+    work, = payload['work']
+    assert work['operation'] == 'create_ticket'
+    finish(sandbox, payload, answer_with('written'))
+    assert not any(path.exists() for path in paths)
+
+
+@pytest.mark.parametrize('item,destination,operation', [
+    (lesson(), 'lessons', 'apply_lesson'), (knowledge(), 'knowledge', 'apply_knowledge')])
+@pytest.mark.parametrize('status', ['assessed', 'failed', 'uncertain', 'carried', None])
+def test_copies_of_one_applied_item_are_one_intent(sandbox, tool, item, destination, operation, status):
+    checkout, _, _ = clone_pair(sandbox[0])
+    root, extra = knowledge_root(sandbox)
+    paths = copies(sandbox, item)
+    configure(sandbox)
+    payload = start(sandbox, destination)
+    work, = payload['work']
+    assert work['operation'] == operation
+    write_capture(root)
+    applied = agent(assessment(checkout / 'rules.md'), {'capture': 'wiki', 'created': ['wiki/pickup.md']})
+
+    def answer(work):
+        if work['operation'] == operation and status != 'assessed':
+            return None if status is None else {'write_id': work['write_id'], 'status': status, 'error': 'stub'}
+        return applied(work)
+
+    run, _ = finish(sandbox, payload, answer, *extra)
+    assert [path.exists() for path in paths] == [status != 'assessed'] * 3
+    if status == 'assessed':
+        assert len(section_rows(run, 'already_settled')) == 2
+
+
+def write_capture(root):
+    """The capture's file, written during the run as the driving agent does."""
+    (root / 'wiki/pickup.md').write_text('# Pickup\n')
+
+
+def section_rows(run, key):
+    return [row for section in run['directories'].values() for row in section.get(key, [])]
+
+
+@pytest.mark.parametrize('opened', HANDOFFS[:2])
+def test_an_open_copy_stays_protected_and_the_others_apply(sandbox, tool, opened):
+    checkout, _, _ = clone_pair(sandbox[0])
+    paths = copies(sandbox, lesson(session_id='origin-session'))
+    configure(sandbox)
+    payload = start(sandbox)
+    assert len(payload['work']) == 1
+    evidence = sandbox[0] / 'evidence.json'
+    evidence.write_text(json.dumps({'session_ids': [opened], 'method': 'stub inspection'}))
+    run, _ = finish(sandbox, payload, agent(assessment(checkout / 'rules.md')), '--open-sessions', str(evidence))
+    assert (checkout / 'rules.md').read_text().count('Run the suite first.') == 1
+    assert [path.exists() for path in paths] == [path.stem == opened for path in paths]
+    row, = [row for row in filed_rows(run) if row['outcome'] == 'carried']
+    assert row['source_handoff'] == str(sandbox[1] / (opened + '.json')) and 'open' in row['reason']
+
+
+def test_a_run_planned_with_one_intent_per_copy_still_completes(sandbox, tool, monkeypatch):
+    checkout, _, _ = clone_pair(sandbox[0])
+    paths = copies(sandbox, lesson())
+    configure(sandbox)
+    args = decisions(sandbox, [dict(rule='R4', destination='lessons')])
+    module = in_process(sandbox, monkeypatch)
+    monkeypatch.setattr(module, 'shared_intent', lambda *a: None)
+    assert module.main(['run', '--scope', 'all', *args, '--user-profile', str(profile(sandbox))]) == 0
+    monkeypatch.undo()
+    path, = (sandbox[0] / 'reports').glob('*.journal.json')
+    journal = json.loads(path.read_text())
+    assert len(journal['payload']['work']) == 3
+    finish(sandbox, {'report': journal['report']}, agent(assessment(checkout / 'rules.md')))
+    assert not any(path.exists() for path in paths)
+
+
+@pytest.mark.parametrize('item,destination', [(lesson(), 'lessons'), (knowledge(), 'knowledge')])
+def test_an_interrupted_completion_reaches_every_copy_on_retry(sandbox, tool, monkeypatch, item, destination):
+    checkout, _, _ = clone_pair(sandbox[0])
+    root, extra = knowledge_root(sandbox)
+    paths = copies(sandbox, item)
+    configure(sandbox)
+    count = commits(checkout)
+    payload = start(sandbox, destination)
+    work, = payload['work']
+    write_capture(root)
+    rows = [agent(assessment(checkout / 'rules.md'), {'capture': 'wiki', 'created': ['wiki/pickup.md']})(work)]
+    module = in_process(sandbox, monkeypatch)
+    real, saves = module.save_act, []
+
+    def interrupted(path, report):
+        saves.append(report)
+        if len(saves) == 2:
+            raise module.DurableSaveError('interrupted')
+        real(path, report)
+
+    monkeypatch.setattr(module, 'save_act', interrupted)
+    results = sandbox[0] / 'interrupted.json'
+    results.write_text(json.dumps(rows))
+    arguments = ['complete', '--run-id', payload['run_id'], '--results', str(results), *extra]
+    assert module.main(arguments) == 1
+    monkeypatch.undo()
+    command(sandbox, *arguments)
+    run = read_run(Path(payload['report']))
+    if run['phase'] == 'planned':  # A lesson's persist round.
+        run, _ = finish(sandbox, payload, agent(), *extra)
+    assert not any(path.exists() for path in paths)
+    assert commits(checkout) == count + (destination == 'lessons')
+    assert len(section_rows(run, 'already_settled')) == 2

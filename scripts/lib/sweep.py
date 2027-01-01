@@ -1194,7 +1194,19 @@ def save_act(path, report):
     save_operation(path, report)
 
 
+def shared_intent(report, row, operation):
+    """The intent another copy of this item already planned for the same step, or None."""
+    def key(other, step):
+        item = other.get('item')
+        # An owed write or ask never stands in for one that owes nothing, or for another write's.
+        return (step, identity_key(other['identity']), item.get('type') if isinstance(item, dict) else None,
+                other.get('settles'), other.get('owed_for'), bool(other.get('files_ask')))
+    wanted = key(row, operation)
+    return next((first for first in report['work'] if key(first, first['operation']) == wanted), None)
+
+
 def add_intent(report, row, directory, operation):
+    """Plan one intent per operation and item identity; every other copy shares its result."""
     for key in ('item', 'ask'):
         if isinstance(row.get(key), dict):
             carried = row[key]
@@ -1203,13 +1215,25 @@ def add_intent(report, row, directory, operation):
                 row[key]['original_request'] = carried['original_request']
     if operation == 'ask' and 'ask_binding' not in report:
         raise ValueError('act report missing ask_binding; replan delivery with the user profile; pending work retained')
+    first = shared_intent(report, row, operation)
     row.update(directory=directory, operation=operation, outcome='intent',
                run_id=report['run_id'], session_id=row['identity']['session_id'],
                text=row['identity']['text'])
+    if operation == 'ask':
+        row.update(destination='ask', binding='ask')
+    elif operation == 'native_step':
+        row.update(native_step=row['binding'], unattended=True,
+                   command=checklist.NATIVE[row['binding']]['command'])
+    elif operation in APPLY_OPERATIONS.values():
+        row.update(native_step=row['binding'], command=checklist.NATIVE[row['binding']]['command'])
+    if first is not None:
+        row.update(shares_ask=first['write_id'],
+                   reason='One intent per item: shares the one planned for ' + first['source_handoff'])
+        share_result(row, first)
+        return
     row['write_id'] = hashlib.sha256((report['run_id'] + ':' + str(len(report['work'])) + ':' +
                                      identity_key(row['identity'])).encode()).hexdigest()
     if operation == 'ask':
-        row.update(destination='ask', binding='ask')
         row['ask'] = checklist.owned_ask(row['ask'], report.get('ask_binding'))
         if 'original_request' in row['ask']:
             try:
@@ -1218,11 +1242,6 @@ def add_intent(report, row, directory, operation):
             except ValueError as error:
                 row.update(outcome='failed', error='ask: ' + str(error))
         row.update({key: row['ask'].get(key) for key in ('choices', 'ticket')})
-    elif operation == 'native_step':
-        row.update(native_step=row['binding'], unattended=True,
-                   command=checklist.NATIVE[row['binding']]['command'])
-    elif operation in APPLY_OPERATIONS.values():
-        row.update(native_step=row['binding'], command=checklist.NATIVE[row['binding']]['command'])
     report['work'].append(row)
 
 
@@ -1512,7 +1531,7 @@ def plan_act(report, discovery, ask, config, path, persist=None):
             elif row.get('binding') != 'ask':
                 operation = {'R2': 'comment', 'R5': 'create_ticket', 'R7': 'edit_document',
                              'R4': 'native_step'}[row['rule']]
-                if operation == 'create_ticket' and not (
+                if operation == 'create_ticket' and not shared_intent(report, row, operation) and not (
                         checklist.owed_ask_due(row['item']) and
                         checklist.confirmed_owed_ticket_destination(row['item'], row['destination'])):
                     if created >= config['new_ticket_limit']:
@@ -1714,28 +1733,23 @@ def apply_knowledge(report, row, assessment, profile):
 
 
 def share_result(row, first):
-    """Copy the one journaled ask's standing onto a row that shares it."""
-    row['outcome'] = 'dry run' if first['outcome'] == 'intent' else first['outcome']
+    """Copy the one journaled intent's standing onto a row that shares it."""
+    outcome = 'dry run' if first['outcome'] == 'intent' else first['outcome']
+    if outcome == 'written' and first['operation'] != 'ask':
+        outcome = 'already_written'  # One write: reports and undo name it once.
+    row['outcome'] = outcome
     for key in ('receipt', 'destination', 'error'):
         if key in first:
             row[key] = first[key]
 
 
 def journal_ask(report, followup):
-    """One ask per item in a run: a second handoff carrying the item shares the first ask's result."""
-    if not report['ask_bound']:
-        return
-    key = handoff.session_item_identity(ledger_item(followup))
-    first = next((row for row in report['work'] if row['operation'] == 'ask' and row.get('settles') == followup['settles']
-                  and handoff.session_item_identity(ledger_item(row)) == key), None)
-    if first is None:
+    if report['ask_bound']:
         add_intent(report, followup, followup['directory'], 'ask')
-        return
-    followup.update(shares_ask=first['write_id'], reason='One ask per item: shares the ask raised for ' + first['source_handoff'])
-    share_result(followup, first)
 
 
 def settle_shared_asks(report, first):
+    """Give every row sharing an intent its result; `shares_ask` names the intent, of any operation."""
     for section in report['directories'].values():
         for rows in section.values():
             for row in (rows if isinstance(rows, list) else []):
@@ -1749,7 +1763,7 @@ def raise_item_ask(report, row, item, settles, reason):
     section = report['directories'][row['directory']]
     ask = checklist.ask_payload(item, {'session_id': row['ledger_session'], 'working_directory': row['directory']}, report['ask_binding'])
     followup = {key: value for key, value in row.items()
-                if key not in ('write_id', 'native_step', 'command', 'operation', 'applying')}
+                if key not in ('write_id', 'shares_ask', 'native_step', 'command', 'operation', 'applying')}
     followup.update(binding='ask', destination='ask', outcome='dry run' if report['ask_bound'] else 'unbound',
                     settles=settles, reason=reason,
                     ask=dict(ask, identity=row['identity']))
@@ -1809,8 +1823,10 @@ def settle_owed_ask(report, followup):
         else:
             checklist.note_owed_ask_filed(row['item'])
             row.update(outcome=row['record_outcome'], ask_status='filed', ask_receipt=followup['receipt'])
+            settle_shared_asks(report, row)
             return
     row.update(outcome=followup['outcome'], error='ask: ' + (followup.get('error') or followup['outcome']))
+    settle_shared_asks(report, row)
 
 
 def landed(row, error):
@@ -2061,13 +2077,17 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
             continue
         result = results.get(row['write_id'], dict(status='uncertain', error='missing result'))
         target = row.get('destination')
-        applies = result['status'] == 'assessed' and not protected(row)
+        # Copies of an applied item are applied from its one assessment, each under its own protection.
+        copies = [copy for section in report['directories'].values() for copy in section['filing_outcomes']
+                  if copy.get('shares_ask') == row['write_id']] if row['operation'] in APPLY_OPERATIONS.values() else []
+        lead = next((each for each in (row, *copies) if not protected(each)), None)
+        applies = result['status'] == 'assessed' and lead is not None
         confirmed = result['status'] in ('written', 'already_written')
         owes_ask = bool(row.get('files_ask')) and row['operation'] != 'ask' and (
             confirmed or result['status'] == 'uncertain')
         effect = applies or owes_ask or confirmed and bool(row.get('settles') or row.get('owed_for'))
         if applies:
-            mark_applying(row)
+            mark_applying(lead)
         if effect:
             save()  # Before the row changes: a retry must still find its intent.
         row.update(outcome=result['status'])
@@ -2086,7 +2106,15 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
                 row.update(outcome='carried', reason=OPEN_SESSION + '; the sweep applies nothing from it')
             else:
                 apply_assessed(report, row, result, knowledge_profile)
-        row.pop('applying', None)
+        for copy in copies:
+            if result['status'] == 'assessed' and protected(copy):
+                copy.update(outcome='carried', reason=OPEN_SESSION + '; the sweep applies nothing from it')
+            elif result['status'] == 'assessed' and row['outcome'] != 'failed':
+                apply_assessed(report, copy, result, knowledge_profile)
+            else:
+                share_result(copy, row)
+        for each in (row, *copies):
+            each.pop('applying', None)
         if owes_ask:
             # The item as carried, which is what a later R1 or R6 judgment is checked with.
             checklist.note_owed_ask_due(row['item'], target, row.get('destination'))
@@ -2096,7 +2124,7 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
                 raise_owed_ask(report, row, target)
         if row.get('owed_for'):
             settle_owed_ask(report, row)
-        if row['operation'] == 'ask':
+        if row['operation'] not in APPLY_OPERATIONS.values():
             settle_shared_asks(report, row)
         if row.get('settles') and row['outcome'] in ('written', 'already_written'):
             record_delivered_ask(row)

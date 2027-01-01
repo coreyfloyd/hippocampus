@@ -1530,7 +1530,18 @@ contains a stable `write_id`, `operation`, unchanged `identity`, producing
 Each work entry carries the item as filing judged it; the agent sends that item unchanged.
 Record-write work also carries the selected `command`, retained with its receipt
 for undo through the same record write. Identity consists of the producing session, production time and text, never
-position. A successor keeps the original identity. Per-operation fields are:
+position. A successor keeps the original identity.
+
+The run plans one intent per operation and item identity, however many handoffs carry the item
+(an owed record write or ask never stands in for one that owes nothing). Only the first copy is in
+`work`; every other copy's row carries `shares_ask`, the shared intent's write id, whatever the
+operation, and takes its result from that intent: the agent performs nothing for it and supplies no
+result. Completion gives each copy the shared outcome, receipt, destination and error, a `written`
+record write as `already_written`, so reports and undo name the write once; `apply_lesson` and
+`apply_knowledge` copies are each applied from the shared assessment, under their own open-session
+protection, and one whose session is open stays `carried`. Each source handoff is then archived or
+kept by its own rows: a failed, uncertain or carried result keeps them all. A run planned with one
+intent per copy completes unchanged. Per-operation fields are:
 
 | Operation | Agent uses | Additional fields |
 |---|---|---|
@@ -1669,9 +1680,9 @@ or a capture's files; a lesson row also keeps `target`, `change`, `commit`, `bra
 as `deliver-lessons` does, only when that result is `written` or `already_written`; any other
 result leaves the commits `not pushed` with the reason, including `uncertain` with a null `error`. With persist unbound it delivers at once. Asks for facts about the user, for new-skill lessons (`asked`, never written, with the item's choices; one already `asked` but not delivered is raised again from its recorded outcome, with no new assessment; one delivered or answered in any ledger is never raised again; a delivered one keeps its ask row `written`, while the lesson's row stays `carried` and its handoff kept, and is assessed again in every later act run without a new ask: the row's `answer` is read as at `apply-lessons`, and `create the skill` hands the lesson off once, in one run at most, its row `carried` with `skill_creator`, the proposal for the running tool's skill creator, and its handoff kept; an outcome with `creator_handed_off` is not handed off again: every later act run keeps the handoff and marks the row `carried` with `skill_creator_waiting: true`, its reason naming the handoff that keeps the proposal, until an assessment `skip` reports the skill written, whatever answer later runs read; another hand-off takes a new lesson with its own ask) and for always-loaded lessons follow in the
 same way, the latter only once its commit is delivered, with `choices: []`; a commit `not pushed` raises no ask yet; a delivered ask settles its item, apart from a new-skill lesson's, and its ledger records that, so no later run raises it again.
-One ask per item identity per run: when two handoffs carry the same item, the second's ask row
-carries `shares_ask` (the first ask's write id) and takes that ask's outcome, receipt and error
-instead of journaling a second intent.
+An ask raised during completion is shared the same way: when two handoffs carry the same item, the
+second's ask row carries `shares_ask` (the first ask's write id) and takes that ask's outcome,
+receipt and error instead of journaling a second intent.
 
 If an older slot leaves work pending without writing, return `failed` with `pending:
 true` and an error. Completion journals an ask for that item. If worktree

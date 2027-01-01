@@ -294,6 +294,19 @@ def test_sweep_settles_an_owed_item_only_with_both_receipts(sandbox):
     assert row['outcome'] == 'already_written' and row['ask_status'] == 'filed'
 
 
+@pytest.mark.parametrize('ask_status', ['written', 'failed'])
+def test_sweep_copies_of_an_owed_item_share_its_write_and_its_ask(sandbox, ask_status):
+    paths = [source(sandbox, name, loops=[owed_item('Finish the report', session='origin')])
+             for name in ('source', 'successor')]
+    run_ = sweep_run(sandbox, owed=True)
+    assert [work['operation'] for work in run_['work']] == ['comment']
+    planned = complete(sandbox, run_)
+    assert [work['operation'] for work in planned['work']] == ['comment', 'ask']
+    done = complete(sandbox, planned, [None, ask_status])
+    assert done['phase'] == 'completed'
+    assert [path.exists() for path in paths] == [ask_status == 'failed'] * 2
+
+
 def test_sweep_missing_ask_binding_keeps_the_item(sandbox):
     path = source(sandbox, loops=[owed_item('Finish the report', session='source')])
     done = complete(sandbox, sweep_run(sandbox, ask=False, owed=True))
