@@ -38,3 +38,8 @@ Artifact publication copies Markdown files from one configured source directory 
 ## Repository project instructions
 
 `scripts/compose_project_instructions.py DIR [--check]` composes a repository's `AGENTS.md` project section from its `CLAUDE.md`, removing the self-import and preserving the complete committed rules block and following text. An incomplete block or output at the project instruction byte limit leaves the target unchanged. `--check` reports drift without writing. The command accepts any explicit repository directory and reads no knowledge root or runtime configuration.
+
+The installed shared `scripts/lib/handoff.py activity` command exposes read-only
+session activity in Claude Code and Codex without new settings or registration.
+See the [activity interface](../INTERFACE.md#read-only-session-activity) for flags,
+results and unknown-evidence diagnostics. Existing due queries remain available.

@@ -961,3 +961,8 @@ settle as filed or done. Ask links use read-only waiting status: answered/resolv
 links leave successor handoffs, while uncertain reads preserve them. Missing ask
 filing prerequisites stop pickup before ticket comments. A later ask failure names
 its own outcome and retains the successful ticket receipt for safe retry.
+
+The installed shared `scripts/lib/handoff.py activity` command exposes read-only
+session activity in Claude Code and Codex without new settings or registration.
+See the [activity interface](../INTERFACE.md#read-only-session-activity) for flags,
+results and unknown-evidence diagnostics. Existing due queries remain available.
