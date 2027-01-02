@@ -503,9 +503,13 @@ def test_restore_precompact_and_context_half_window(sandbox):
     assert cli(ADAPTER,'context-guard',data=p).stdout==''
 
 
+@pytest.mark.parametrize('setting', [None, 'false', 'invalid'])
 @pytest.mark.parametrize('ownership', [{}, {'controller_owned': 'invalid'}])
-def test_context_warning_without_ownership_is_once_per_crossing(sandbox, monkeypatch, ownership):
+def test_context_warning_without_ownership_is_once_per_crossing(sandbox, monkeypatch, ownership, setting):
     monkeypatch.delenv('HIPPOCAMPUS_CONTROLLER_OWNED', raising=False)
+    monkeypatch.delenv('HIPPOCAMPUS_SAVE_REMINDER', raising=False)
+    if setting is not None:
+        monkeypatch.setenv('HIPPOCAMPUS_SAVE_REMINDER', setting)
     p = payload('UserPromptSubmit', sandbox, **ownership)
     transcript = Path(p['transcript_path'])
     base = transcript.read_text()
@@ -518,11 +522,14 @@ def test_context_warning_without_ownership_is_once_per_crossing(sandbox, monkeyp
         return cli(ADAPTER, 'context-guard', data=p)
 
     first = fire(window // 2)
+    if setting == 'false':
+        assert first.stdout == ''
+        return
+    assert ('HIPPOCAMPUS_SAVE_REMINDER' in first.stderr) == (setting == 'invalid')
     warned = json.loads(first.stdout)['hookSpecificOutput']['additionalContext']
-    assert 'CONTEXT USAGE: 50%' in warned and 'controller_owned' in first.stderr
-    assert 'Session ownership is not set' in warned
-    assert 'HIPPOCAMPUS_CONTROLLER_OWNED=false' in warned
-    for banned in ('/clear', 'fresh session', 'handoff_checkpoint', 'checkpoint-pass', 'save durable progress'):
+    assert 'CONTEXT USAGE: 50%' in warned and 'controller_owned' not in first.stderr
+    assert 'save durable progress' in warned and 'handoff_checkpoint' in warned
+    for banned in ('/clear', 'fresh session', 'restart'):
         assert banned not in warned
     assert fire(window // 2).stdout == ''
     assert fire(window // 2 - 1).stdout == ''

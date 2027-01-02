@@ -14,9 +14,11 @@ or monitor doctrine.
 
 ## Self-started pass after a context nudge
 
-This applies only to an ordinary user-owned session responding to a context
-guard nudge, in both providers. Controller-owned sessions continue incoming work;
-their controller decides when to checkpoint or restart.
+In both providers, this applies after a shown save reminder at 50% context,
+once per crossing, rearming below 50%. The reminder gives the percentage and
+steps to save durable progress and a handoff. `HIPPOCAMPUS_SAVE_REMINDER=false`
+disables the reminder and self-started pass admission without consuming a pass.
+Unset or `true` enables it; any other value enables it with one stderr diagnostic.
 
 Before preparation, run `python3 <handoff.py> checkpoint-pass --begin --session-id <session>`.
 This starts a persisted monotonic five-minute deadline for the entire pass,
