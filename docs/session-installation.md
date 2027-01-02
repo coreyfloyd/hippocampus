@@ -476,3 +476,8 @@ To try setup without touching your real profile, set `XDG_CONFIG_HOME` to an
 empty folder, unset `CHECKLIST_USER_PROFILE`, and start Claude Code with
 `--setting-sources project --plugin-dir <checkout>`. Keep your own `HOME`: a
 fresh one on macOS cannot store the Claude Code login.
+
+Sweep recovery uses the same installed `scripts/lib/sweep.py` and sweep skill
+for both tools. Supervisor proof is optional evidence on the existing
+`--open-sessions` interface, documented in [Sweep](sweep.md); it requires no
+new setting, registration or scheduled job.

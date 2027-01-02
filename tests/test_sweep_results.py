@@ -915,3 +915,74 @@ def test_unreadable_reserved_journal_is_reported_not_recovered(sandbox):
     journal.write_text('{}')
     held = inspect(sandbox)['reservation']
     assert held['state'] == 'unknown' and held['recovery'] is None and 'journal' in held['reason']
+
+
+@pytest.mark.parametrize('case,state', [
+    ('valid', 'leftover'), ('wrong run', 'unknown'), ('wrong driver', 'unknown'),
+    ('descendants alive', 'unknown'), ('missing end', 'unknown'), ('future', 'unknown'),
+    ('stale', 'unknown'), ('journal newer', 'live'), ('transcript newer', 'live'),
+    ('open', 'live'), ('failed check', 'unknown'), ('no transcript', 'unknown'),
+    ('conflicting', 'unknown')])
+def test_supervisor_ended_driver_evidence(sandbox, case, state):
+    from datetime import datetime, timezone, timedelta
+    source(sandbox)
+    run, journal, log = planned_run(sandbox, transcript=case != 'no transcript')
+    ended = datetime.now(timezone.utc)
+    proof = dict(run_id=run['run_id'], driver_session_id='driver',
+                 ended_at=ended.isoformat(), descendants_ended=True)
+    if case == 'wrong run':
+        proof['run_id'] = 'another-run'
+    if case == 'wrong driver':
+        proof['driver_session_id'] = 'another-driver'
+    if case == 'descendants alive':
+        proof['descendants_ended'] = False
+    if case == 'missing end':
+        del proof['ended_at']
+    if case in ('future', 'stale'):
+        proof['ended_at'] = (ended + timedelta(days=1 if case == 'future' else -1)).isoformat()
+    if case in ('journal newer', 'transcript newer'):
+        path = journal if case == 'journal newer' else log
+        later = ended.timestamp() + 1
+        os.utime(path, (later, later))
+    if case == 'failed check':
+        cfg = json.loads(sandbox[2].read_text())
+        cfg['sweep']['open_session_checks'] = ['false']
+        sandbox[2].write_text(json.dumps(cfg))
+    evidence = sandbox[0] / 'ended.json'
+    evidence.write_text(json.dumps(dict(session_ids=['driver'] if case == 'open' else [],
+                                        method='supervisor inspected process tree',
+                                        ended_drivers=[proof, proof] if case == 'conflicting' else [proof])))
+    before = journal.read_bytes()
+    held = json.loads(command(sandbox, 'inspect', '--scope', 'all',
+                              '--open-sessions', str(evidence)).stdout)['reservation']
+    assert held['state'] == state and held['reason']
+    assert bool(held['recovery']) == (state == 'leftover')
+    assert journal.read_bytes() == before
+    if case == 'valid':
+        results = sandbox[0] / 'results.json'
+        results.write_text(json.dumps([dict(write_id=run['work'][0]['write_id'],
+                                             status='failed', error='lookup found no write')]))
+        finished = command(sandbox, 'complete', '--run-id', run['run_id'],
+                           '--results', str(results), '--open-sessions', str(evidence))
+        assert json.loads(finished.stdout)['phase'] == 'completed'
+        assert 'reservation' not in inspect(sandbox)
+        assert act(sandbox)['run_id'] != run['run_id']
+
+
+def test_ended_proof_is_rechecked_at_completion(sandbox):
+    from datetime import datetime, timezone
+    source(sandbox)
+    run, journal, log = planned_run(sandbox)
+    evidence = sandbox[0] / 'ended.json'
+    evidence.write_text(json.dumps(dict(session_ids=[], method='process tree inspection',
+        ended_drivers=[dict(run_id=run['run_id'], driver_session_id='driver',
+                           ended_at=datetime.now(timezone.utc).isoformat(), descendants_ended=True)])))
+    results = sandbox[0] / 'results.json'
+    results.write_text(json.dumps([{'write_id': run['work'][0]['write_id'], 'status': 'failed', 'error': 'no write occurred'}]))
+    later = os.stat(log).st_mtime + 2
+    os.utime(log, (later, later))
+    before = journal.read_bytes()
+    rejected = command(sandbox, 'complete', '--run-id', run['run_id'], '--results', str(results),
+                       '--open-sessions', str(evidence), code=1)
+    assert 'after the stated end' in rejected.stderr
+    assert journal.read_bytes() == before

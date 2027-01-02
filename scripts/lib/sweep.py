@@ -1144,9 +1144,29 @@ def driver_state(report, journal, checks, now):
                                        os.path.expanduser(os.environ.get('CODEX_HOME', '~/.codex'))).get(driver)
         if not transcripts:
             return 'unknown', f'no transcript found for driver session {driver}'
-        quiet = int(now - max(path.stat().st_mtime for path in [journal, *transcripts]))
+        last_write = max(path.stat().st_mtime for path in [journal, *transcripts])
+        quiet = int(now - last_write)
     except (OSError, ValueError, pickup.SourceError) as exc:
         return 'unknown', f'driver activity cannot be read: {exc}'
+    if 'ended_drivers' in checks:
+        proofs = checks['ended_drivers']
+        if not isinstance(proofs, list) or len(proofs) != 1:
+            return 'unknown', 'ended-driver evidence must name exactly one reserved run'
+        proof = proofs[0]
+        if (not isinstance(proof, dict) or proof.get('run_id') != report['run_id']
+                or proof.get('driver_session_id') != driver
+                or proof.get('descendants_ended') is not True):
+            return 'unknown', 'ended-driver evidence is incomplete or names another run or driver'
+        try:
+            ended = timestamp(proof.get('ended_at'))
+            started = timestamp(report['started_at'])
+            if not started <= ended <= now:
+                return 'unknown', 'driver end time is outside the reserved run'
+        except (TypeError, ValueError, OverflowError):
+            return 'unknown', 'driver end time is invalid'
+        if last_write > ended:
+            return 'live', 'driver transcript or journal was written after the stated end'
+        return 'leftover', f'driver session {driver} and all its descendants ended at {proof["ended_at"]}'
     reason = f'driver session {driver} and its journal were last written {quiet} seconds ago'
     return ('leftover' if quiet > DRIVER_QUIET_SECONDS else 'live'), reason
 
@@ -2198,6 +2218,12 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
     # named open now is never applied to, committed or pushed for.
     checks = open_session_checks(config, discovery.get('open_session_evidence',
                                                        read_open_sessions(None)))
+    if ('ended_drivers' in checks
+            and handoff.ambient_session_id() != report.get('driver_session_id')):
+        state, reason = driver_state(report, journal_path(path), checks,
+                                     datetime.now(timezone.utc).timestamp())
+        if state != 'leftover':
+            raise ValueError('ended-driver recovery refused: ' + reason)
     report['open_session_checks'] = [checks]
     current = discover('all', config, datetime.now(timezone.utc))
     discovery_failed = any(error.get('blocks_sweep') for error in current['errors'])
