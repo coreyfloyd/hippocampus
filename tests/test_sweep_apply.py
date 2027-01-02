@@ -1754,3 +1754,39 @@ def test_failed_approved_capture_keeps_proposal_and_ask(sandbox, tool, failure):
                for work in run['work'])
     assert len(set(receipts)) == 1
     assert not (root / 'wiki/other.md').exists()
+
+
+@pytest.mark.parametrize('confirmation', ['deliver-waiting', 'next-sweep'])
+def test_readonly_knowledge_waits_for_outside_push(sandbox, tool, confirmation):
+    checkout, remote, _ = clone_pair(sandbox[0])
+    source(sandbox, PRODUCER, loops=[lesson()])
+    configure(sandbox)
+    config = json.loads(sandbox[2].read_text())
+    config['knowledge_root'] = str(checkout)
+    sandbox[2].write_text(json.dumps(config))
+    target = checkout / 'rules.md'
+    target.write_text(target.read_text() + 'Concurrent user edit.\n')
+    objects = checkout / '.git/objects'
+    objects.chmod(0o555)
+    try:
+        payload = start(sandbox)
+        run, rounds = finish(sandbox, payload, agent(assessment(target)))
+        assert not archived(sandbox, PRODUCER)
+        assert 'Run the suite first.' in target.read_text()
+        assert 'Concurrent user edit.' in target.read_text()
+        second = start(sandbox)
+        assert not any(row['operation'] == 'apply_lesson' for row in second['work'])
+        finish(sandbox, second, agent(assessment(target)))
+    finally:
+        objects.chmod(0o755)
+    git(checkout, 'add', '.')
+    git(checkout, 'commit', '-qm', 'outside commit')
+    git(checkout, 'push', '-q')
+    if confirmation == 'deliver-waiting':
+        command(sandbox, 'deliver-waiting', '--report', payload['report'])
+        before = Path(payload['report']).read_bytes()
+        command(sandbox, 'deliver-waiting', '--report', payload['report'])
+        assert Path(payload['report']).read_bytes() == before
+    else:
+        finish(sandbox, start(sandbox), agent(assessment(target)))
+    assert archived(sandbox, PRODUCER)

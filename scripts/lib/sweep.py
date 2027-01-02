@@ -64,7 +64,7 @@ OPEN_SESSION = 'session is open or active again'
 DRIVER_QUIET_SECONDS = 6 * 3600
 NOT_INSPECTED = 'idle threshold alone; no checks configured'
 LESSON_FIELDS = ('target', 'change', 'added', 'evidence', 'commit', 'checkout', 'branch', 'delivery', 'attempts',
-                 'default_branch', 'note', 'lesson_branch', 'local_commit', 'pull_request', 'surfaces')
+                 'default_branch', 'note', 'lesson_branch', 'local_commit', 'pull_request', 'surfaces', 'reason', 'error')
 
 
 def settings():
@@ -1353,6 +1353,8 @@ def ledger_index(kind, errors):
     """
     found, damaged = {}, set()
     for session in handoff.ledger_sessions():
+        if kind == 'lesson':
+            checklist.lessons.confirm_waiting(handoff, session)
         for outcome in ledger_outcomes(kind, session, errors, damaged):
             found.setdefault(tuple(outcome['identity']), []).append((session, outcome))
     return {'found': found, 'damaged': damaged}
@@ -1556,7 +1558,9 @@ def plan_apply(section, row, session, index, directory, ask):
     if prior:
         settle_prior(row, prior)
         if row['outcome'] == 'applied':
-            row['reason'] = 'Committed, not pushed; act mode delivers it'
+            row['reason'] = (prior['delivery'] if prior.get('delivery') in
+                             (checklist.lessons.WRITTEN_WAITING, checklist.lessons.DELIVERY_WAITING)
+                             else 'Committed, not pushed; act mode delivers it')
         section['already_settled'].append(row)
     else:
         row.update(outcome='would apply', reason='Auto-apply setting on; act mode applies this item')
@@ -2095,6 +2099,11 @@ def advance_lessons(report, protected, save):
     session is open again is held: not pushed now, delivered by a later sweep.
     """
     rows = lesson_rows(report, 'applied')
+    waiting = [row for row in rows if row.get('delivery') in
+               (checklist.lessons.WRITTEN_WAITING, checklist.lessons.DELIVERY_WAITING)]
+    for row in waiting:
+        row.update(outcome='not pushed', error=row.get('reason') or row['delivery'])
+    rows = [row for row in rows if row not in waiting]
     held = [row for row in rows if protected(row)]
     not_pushed(held, OPEN_SESSION + '; delivery waits for a later sweep')
     rows = [row for row in rows if row not in held]
@@ -2498,6 +2507,13 @@ def finish_act(report, discovery, ask, path, save, send_ask):
     if any(row['outcome'] == 'intent' for row in report['work']):
         save()
         return
+    archive_settled_handoffs(report, discovery, save)
+
+
+def archive_settled_handoffs(report, discovery, save):
+    archived_sources = {row['path'] for section in report['directories'].values()
+                        for row in section['handoffs_archived'] if row['outcome'] == 'archived'}
+    removed_paths = set(report.get('removed_paths', []))
     for directory, section in report['directories'].items():
         for candidate in discovery['candidates']:
             if (candidate['directory'] != directory or not candidate['abandoned']
@@ -3058,9 +3074,68 @@ def prune_reports(config, now, days, apply):
     return result
 
 
+def deliver_waiting_report(path):
+    report = read_journal(journal_path(path))['payload']
+    if report['mode'] != 'act':
+        raise ValueError('deliver-waiting requires an act report')
+    rehydrate(report)
+    report['ask_binding'] = checklist.load_ask_binding()
+    report['ask_bound'] = report['ask_binding'] is not None
+    rows = lesson_rows(report, 'not pushed', 'applied')
+    pending_asks = any(row.get('settles') == 'lesson' and row.get('outcome') not in ('written', 'already_written')
+                       for section in report['directories'].values() for row in section['asks_raised'])
+    owed = any(row.get('ask_required') for row in lesson_rows(report, 'written', 'already_written'))
+    if not rows and not pending_asks and not owed:
+        return report
+    for session in sorted({row['ledger_session'] for row in rows}):
+        checklist.lessons.deliver_waiting(handoff, session, checklist.lessons.routing_rules())
+        for row in rows:
+            if row['ledger_session'] == session:
+                outcome = outcome_for(ledger_item(row), checklist.lessons.outcomes(handoff, session))
+                if outcome:
+                    settle_lesson(row, outcome)
+                    if row['outcome'] == 'applied':
+                        row.update(outcome='not pushed', error=outcome.get('error') or outcome.get('delivery'))
+    def save():
+        save_act(path, report)
+    for row in lesson_rows(report, 'written', 'already_written'):
+        if row.get('ask_required'):
+            raise_lesson_ask(report, row)
+            row['ask_required'] = False
+    def send_ask(row):
+        if row.get('outcome') in ('written', 'already_written'):
+            return
+        binding = report['ask_binding']
+        if not binding:
+            row.update(outcome='unbound', error='missing ask binding')
+            return
+        result = checklist.record_write.execute(binding, 'asks', row['ask'], row['ask'],
+                                               key=row['identity'])
+        if result['status'] == 'filed':
+            row.update(outcome='written', receipt=result['receipt'])
+            if row.get('settles'):
+                record_delivered_ask(row)
+        else:
+            row.update(outcome='failed', error=result.get('error'))
+        save()
+    for section in report['directories'].values():
+        for row in section['asks_raised']:
+            if row.get('settles') == 'lesson':
+                send_ask(row)
+    for section in report['directories'].values():
+        section['lessons_applied'] = [row for row in section['filing_outcomes']
+                                      if row.get('applied_kind') == 'lesson' and row['outcome'] == 'written']
+        section['lessons_not_pushed'] = [row for row in section['filing_outcomes']
+                                         if row.get('applied_kind') == 'lesson' and row['outcome'] == 'not pushed']
+    archive_settled_handoffs(report, report['discovery'], save)
+    save()
+    return report
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=('inspect', 'resolve-destination', 'run', 'complete', 'verify-complete', 'undo', 'complete-undo', 'retention', 'prune-reports'))
+    parser.add_argument('command', choices=('deliver-waiting', 'inspect', 'resolve-destination', 'run', 'complete', 'verify-complete', 'undo', 'complete-undo', 'retention', 'prune-reports'))
+    parser.add_argument('--report', type=Path)
     parser.add_argument('--scope', help='all or a directory')
     parser.add_argument('--decisions', type=Path)
     parser.add_argument('--user-profile', type=Path)
@@ -3076,6 +3151,13 @@ def main(argv=None):
     parser.add_argument('--apply', action='store_true', help='prune-reports: delete; without it, a dry run')
     args = parser.parse_args(argv)
     try:
+        if args.command == 'deliver-waiting':
+            if args.report is None:
+                raise ValueError('deliver-waiting requires --report')
+            with store_lock():
+                report = deliver_waiting_report(args.report)
+            print(json.dumps({'report': str(args.report), 'phase': report['phase']}))
+            return 0
         if args.command == 'verify-complete':
             if args.journal is None:
                 raise ValueError('verify-complete requires --journal')

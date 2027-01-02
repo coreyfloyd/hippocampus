@@ -594,3 +594,19 @@ in its owed-ask record uses
 zero new-ticket quota. New destinations obey `sweep.new_ticket_limit`, including
 zero and non-default limits. Proposed targets and uncertain results reserve capacity,
 even if the target looks like a ticket reference. Keep the existing lookup and ask-proof protocol.
+
+### Waiting lesson delivery
+
+When Git metadata is read-only, an accepted lesson in the knowledge root is
+**written, waiting for its commit**: the working file keeps existing edits and
+normal knowledge-root delivery commits it. Other repositories stay **waiting for
+delivery**, with their checkout untouched. Neither waiting state consumes another
+apply slot or raises a failure ask. A missing written edit is offered again with
+its reason. Only remote confirmation or an open pull request settles the lesson.
+
+After the sandboxed agent ends, run `python3 scripts/lib/sweep.py deliver-waiting --report PATH` (one command line). It confirms knowledge-root commits, delivers
+other listed repositories through the lesson pull-request command in an isolated
+clone and temporary worktree, retains failed deliveries with their reason, and
+refreshes the report and archive eligibility. Repeating it preserves receipts.
+The next sweep also confirms knowledge-root lessons. No new setting is needed;
+Claude Code and Codex share these states and command.

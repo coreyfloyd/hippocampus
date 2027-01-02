@@ -27,6 +27,8 @@ STATUSES = ("applied", "dropped", "failed", "asked")
 NOT_PUSHED = "committed, not pushed"
 CARRIED = "carried, not pushed"
 PULL_REQUEST = "pull request"
+WRITTEN_WAITING = "written, waiting for its commit"
+DELIVERY_WAITING = "waiting for delivery"
 LESSON_BRANCHES = "lesson/"
 IN_PROGRESS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")
 GENERATED_MARK = b"<!-- hippocampus-rules: generated"
@@ -434,6 +436,42 @@ def _message(change: str) -> str:
     return f"lesson: {' '.join(change.split())}"
 
 
+def _git_writable(checkout: Path) -> bool:
+    """Probe both object and ref storage, including linked worktrees, before building."""
+    for name in ("objects", "refs"):
+        path = Path(_must(checkout, "rev-parse", "--git-path", name))
+        if not path.is_absolute():
+            path = checkout / path
+        try:
+            with tempfile.TemporaryFile(dir=path):
+                pass
+        except OSError:
+            return False
+    return True
+
+
+def _knowledge_checkout(checkout: Path) -> bool:
+    config = json.loads(config_file().read_text())
+    root = config.get("knowledge_root")
+    return bool(root) and _checkout(Path(root).expanduser() / "placeholder") == checkout
+
+
+def _atomic_edit(path: Path, before: bytes | None, after: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.write(after)
+            stream.flush()
+            if path.exists():
+                os.chmod(temporary, path.stat().st_mode)
+            if (path.read_bytes() if path.exists() else None) != before:
+                raise LessonError("working file changed while writing the lesson; retry")
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
 def _apply_one(row: Mapping[str, Any]) -> dict[str, Any]:
     target = Path(row["target"]).expanduser()
     if not target.is_absolute():
@@ -446,7 +484,7 @@ def _apply_one(row: Mapping[str, Any]) -> dict[str, Any]:
                                or source.name in INSTRUCTION_FILES or any(
                                    Path(surface["path"]).name in INSTRUCTION_FILES for surface in surfaces)}
     delivery = "not in a git repository"
-    if checkout is not None:
+    if checkout is not None and _git_writable(checkout):
         # A tracked file has a committed copy to build the lesson's commit from, and a new file
         # the repository would track gets its own first commit. An existing untracked file or
         # an ignored path is written in place, like a file outside git.
@@ -463,6 +501,17 @@ def _apply_one(row: Mapping[str, Any]) -> dict[str, Any]:
     branch = _git(checkout, "symbolic-ref", "--short", "HEAD")
     if branch.returncode:
         raise LessonError("the checkout has no branch checked out (detached HEAD)")
+    if not _git_writable(checkout):
+        after = _edited(before or b"", row["edits"], "working file")
+        written = _knowledge_checkout(checkout)
+        if not written:
+            _edited(_blob(checkout, "HEAD", source.relative_to(checkout).as_posix())[1],
+                    row["edits"], "committed file")
+        if written:
+            _atomic_edit(source, before, after)
+        return {**outcome, "checkout": str(checkout), "branch": _text(branch),
+                "delivery": WRITTEN_WAITING if written else DELIVERY_WAITING,
+                "reason": "Git folder is read-only"}
     # Committed at delivery, once the push shows which branch may hold the commit.
     _check(checkout, _text(branch), source, before, row)
     return {**outcome, "checkout": str(checkout), "branch": _text(branch), "delivery": None}
@@ -725,6 +774,8 @@ def apply(handoff: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], module:
                                                      "choices": _offered(row, item, record)})
                 continue  # A delivered ask still open: unchanged until the user answers.
             # A skip drops it below, with its reason.
+        elif prior and prior.get("delivery") in (WRITTEN_WAITING, DELIVERY_WAITING):
+            continue
         elif prior and prior["status"] not in ("failed", "asked"):
             if prior.get("ask"):
                 annotated[row["index"]] = _with_ask(item, prior)
@@ -771,6 +822,8 @@ def apply(handoff: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], module:
                 _record(module, session_id, outcome)
                 if outcome.get("checkout"):
                     module.touched_checkouts(session_id, [outcome["checkout"]])
+                if outcome.get("delivery") in (WRITTEN_WAITING, DELIVERY_WAITING):
+                    continue
                 if outcome["ask"]:
                     annotated[row["index"]] = _with_ask(item, outcome)
                 else:
@@ -995,6 +1048,9 @@ def _reapply(checkout: Path, worktree: str, row: Mapping[str, Any]) -> str:
     """
     relative = _inside(checkout, row["target"])
     path = Path(worktree) / relative
+    _inside(Path(worktree), str(path))
+    if ".git" in relative.parts:
+        raise LessonError("Git metadata is not a lesson target")
     before = path.read_bytes() if path.exists() else b""
     try:
         _write(path, before, _edited(before, row["edits"], "remote's file"))
@@ -1012,6 +1068,70 @@ def _undelivered(row: Mapping[str, Any]) -> str:
     return NOT_PUSHED if row.get("commit") else CARRIED
 
 
+def confirm_waiting(module: Any, session_id: str) -> None:
+    for row in outcomes(module, session_id):
+        if row.get("delivery") != WRITTEN_WAITING:
+            continue
+        try:
+            checkout = Path(row["checkout"])
+            relative = _inside(checkout, row["target"]).as_posix()
+            remote = _remote(checkout, row["branch"])
+            url = _must(checkout, "remote", "get-url", remote) if remote else ""
+            with tempfile.TemporaryDirectory() as directory:
+                clean = _clean_clone(url, Path(directory))
+                commit = _must(clean, "rev-parse", f"refs/remotes/origin/{row['branch']}")
+                content = _blob(clean, commit, relative)[1]
+            if all(edit["new"].encode() in content for edit in row["edits"]):
+                _record(module, session_id, {**row, "delivery": "pushed", "commit": commit, "error": None})
+            elif not all(edit["new"].encode() in (Path(row["target"]).read_bytes() if Path(row["target"]).exists() else b"")
+                         for edit in row["edits"]):
+                _record(module, session_id, {**row, "status": "failed", "delivery": None,
+                                            "error": "Written lesson lost from working file and remote branch; offer again"})
+        except (LessonError, OSError, ValueError, subprocess.SubprocessError) as error:
+            _record(module, session_id, {**row, "error": str(error)})
+
+
+def _clean_clone(url: str, directory: Path) -> Path:
+    # Never inherit executable Git settings or hooks from the agent's checkout.
+    if not url or url.startswith("-") or (":" in url and not re.match(r"^(https://|ssh://|file://|[^/:]+@[^:]+:)", url)):
+        raise LessonError("unsupported remote URL")
+    clean = directory / "repository"
+    _must(directory, "-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never",
+          "clone", "--no-local", "--no-checkout", "--", url, str(clean),
+          env={"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull})
+    _must(clean, "config", "core.hooksPath", os.devnull)
+    _must(clean, "config", "user.name", "Lesson delivery")
+    _must(clean, "config", "user.email", "lessons@example.invalid")
+    return clean
+
+
+def deliver_waiting(module: Any, session_id: str, rules: Mapping[str, Any]) -> None:
+    confirm_waiting(module, session_id)
+    for row in outcomes(module, session_id):
+        if row.get("delivery") != DELIVERY_WAITING:
+            continue
+        try:
+            checkout = Path(row["checkout"])
+            if ".." in Path(row["target"]).parts:
+                raise LessonError("target contains parent traversal")
+            relative = _inside(checkout, row["target"])
+            if _protected(row):
+                raise LessonError("protected target")
+            remote = _remote(checkout, row["branch"])
+            if not remote or not _requires_pull_request(checkout, remote, rules):
+                raise LessonError("repository is not listed under lesson-pull-requests")
+            with tempfile.TemporaryDirectory() as directory:
+                clean = _clean_clone(_must(checkout, "remote", "get-url", remote), Path(directory))
+                mapped = {**row, "target": str(clean / relative)}
+                updates = _pull_requests(clean, "origin", session_id, [mapped], rules["command"])
+            update = updates[0]
+            if update.get("delivery") != PULL_REQUEST:
+                update["delivery"] = DELIVERY_WAITING
+            _record(module, session_id, {**row, **update})
+        except (LessonError, OSError, ValueError, subprocess.SubprocessError) as error:
+            _record(module, session_id, {**row, "error": str(error)})
+
+
 def deliver(module: Any, session_id: str, persist_bound: bool, rules: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Run after the persist binding: commit and deliver every undelivered lesson.
 
@@ -1020,6 +1140,7 @@ def deliver(module: Any, session_id: str, persist_bound: bool, rules: Mapping[st
     can push). A repository the lesson routing lists, or one that refuses the direct push, gets
     the lesson on a lesson branch with a pull request, and its checkout is untouched.
     """
+    confirm_waiting(module, session_id)
     rows = [row for row in outcomes(module, session_id) if row["status"] == "applied" and row.get("checkout")
             and row.get("delivery") in (None, NOT_PUSHED, CARRIED)]
     groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
