@@ -215,6 +215,33 @@ Scheduled visibility, dispatch on the `durable-due` answer and continued session
 operation before live enablement. Fixtures do not establish these live proofs.
 Keep the previous filing path until the real durable checkpoint proof passes.
 
+#### Read-only session activity
+
+From the install directory, both providers expose the same I1 evidence operation:
+
+```bash
+python3 scripts/lib/handoff.py activity --session-id ID --harness claude --last-pass TIME
+python3 scripts/lib/handoff.py activity --session-id ID --harness codex
+```
+
+`--last-pass` is optional and must include a timezone. The JSON fields are
+`activity` (`new`, `unchanged`, or `unknown`), `changed` (boolean, or null for
+unknown), `last_activity_at` (latest substantive timestamp, or null), and `error`
+(diagnostic, or null). Exit 0 means known evidence; unknown exits 1 and malformed
+arguments exit 2. No work is `unchanged` with a null timestamp. Work exactly at
+the last pass is unchanged; only strictly later work is new. Without a last pass,
+all work counts, including before enrolment. Re-enrolment never changes the
+comparison boundary. Missing or unreadable transcripts are unknown, never proof
+of no work. Timestamps retain their precision.
+
+The command reuses the due reader's maintenance and loader filtering described
+below, reads the same provider transcript paths, and writes no state. It applies
+no unattended exclusions, clock, timing policy, or dispatch. The caller chooses
+when to save, file durably or wrap; unknown evidence permits no action. Ordinary,
+durable and explicit wrap saves retain their handoff, validation, pending items
+and optional publication receipt. The existing `durable-due` command remains
+available during the additive cutover; scheduled saves remain off.
+
 #### When a scheduled pass is due
 
 The scheduler checks each enrolled session on its own tick (every five minutes keeps an
@@ -479,6 +506,7 @@ returned, so a broken hook never blocks a session.
 | `keep-warm-job --session-id ID --activation A --wake N --job-id J` | Register a native one-shot job only for the current activation and wake; stale registration returns CronDelete instructions. |
 | `keep-warm-job-deleted --session-id ID (--job-id J or --record HASH)` | Acknowledge successful native deletion; forget only the matching job id or exact malformed-record snapshot. |
 | `keep-warm-wait PATH` | Internal Codex worker; schedule and worker locks serialize cancellation, replacement and delivery. |
+| `activity --session-id ID --harness claude\|codex [--last-pass TIME]` | Read-only substantive activity evidence ([contract](#read-only-session-activity)). |
 | `durable-due --session-id ID --harness claude\|codex --enrolled TIME [--last-pass TIME] [--idle-minutes M] [--active-hours H]` | Whether a scheduled durable pass is due now ([when a scheduled pass is due](#when-a-scheduled-pass-is-due)). |
 | `post-compact`, `pre-compact`, `context-guard`, `ledger-record`, `guard-decide` | Hook decisions, section 5. |
 

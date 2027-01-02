@@ -476,3 +476,8 @@ To try setup without touching your real profile, set `XDG_CONFIG_HOME` to an
 empty folder, unset `CHECKLIST_USER_PROFILE`, and start Claude Code with
 `--setting-sources project --plugin-dir <checkout>`. Keep your own `HOME`: a
 fresh one on macOS cannot store the Claude Code login.
+
+The installed shared `scripts/lib/handoff.py activity` command exposes read-only
+session activity in Claude Code and Codex without new settings or registration.
+See the [activity interface](../INTERFACE.md#read-only-session-activity) for flags,
+results and unknown-evidence diagnostics. Existing due queries remain available.
