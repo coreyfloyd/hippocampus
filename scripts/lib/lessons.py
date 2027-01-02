@@ -8,6 +8,9 @@ here runs unless the auto-apply setting is on.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 import copy
 import hashlib
 import importlib.util
@@ -19,6 +22,8 @@ import re
 import subprocess
 import tempfile
 from typing import Any, Mapping, Sequence
+
+_GIT_ENV = ContextVar("lesson_git_env", default={})
 
 SETTING = "auto_apply"
 RETIRED_SETTING = "auto_apply_lessons"
@@ -242,7 +247,7 @@ def ask_text(outcome: Mapping[str, Any]) -> str:
 def _git(cwd: Path | str, *args: str, env: Mapping[str, str] | None = None,
          stdin: bytes | None = None) -> subprocess.CompletedProcess:
     return subprocess.run(["git", *args], cwd=str(cwd), input=stdin, capture_output=True, timeout=120,
-                          env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})})
+                          env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **_GIT_ENV.get(), **(env or {})})
 
 
 def _text(result: subprocess.CompletedProcess) -> str:
@@ -484,7 +489,7 @@ def _apply_one(row: Mapping[str, Any]) -> dict[str, Any]:
                                or source.name in INSTRUCTION_FILES or any(
                                    Path(surface["path"]).name in INSTRUCTION_FILES for surface in surfaces)}
     delivery = "not in a git repository"
-    if checkout is not None and _git_writable(checkout):
+    if checkout is not None:
         # A tracked file has a committed copy to build the lesson's commit from, and a new file
         # the repository would track gets its own first commit. An existing untracked file or
         # an ignored path is written in place, like a file outside git.
@@ -1087,8 +1092,7 @@ def confirm_waiting(module: Any, session_id: str) -> None:
             relative = _inside(checkout, row["target"]).as_posix()
             remote = _remote(checkout, row["branch"])
             url = _must(checkout, "remote", "get-url", remote) if remote else ""
-            with tempfile.TemporaryDirectory() as directory:
-                clean = _clean_clone(url, Path(directory))
+            with tempfile.TemporaryDirectory() as directory, _clean_clone(url, Path(directory)) as clean:
                 commit = _must(clean, "rev-parse", f"refs/remotes/origin/{row['branch']}")
                 content = _blob(clean, commit, relative)[1]
             if _edits_present(content, row["edits"]):
@@ -1101,18 +1105,35 @@ def confirm_waiting(module: Any, session_id: str) -> None:
             _record(module, session_id, {**row, "error": str(error)})
 
 
-def _clean_clone(url: str, directory: Path) -> Path:
+@contextmanager
+def _clean_clone(url: str, directory: Path):
     # Never inherit executable Git settings or hooks from the agent's checkout.
     if not url or url.startswith("-") or (":" in url and not re.match(r"^(https://|ssh://|file://|[^/:]+@[^:]+:)", url)):
         raise LessonError("unsupported remote URL")
+    helpers = []
+    for scope in ("--system", "--global"):
+        configured = _git(directory, "config", scope, "--includes", "--null", "--get-regexp",
+                          r"^credential(\..*)?\.helper$")
+        if configured.returncode not in (0, 1):
+            raise LessonError(f"cannot read {scope} credential helpers: {_error(configured)}")
+        for entry in configured.stdout.decode().split("\0"):
+            if entry:
+                helpers.append(tuple(entry.split("\n", 1)))
     clean = directory / "repository"
-    _must(directory, "-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never",
+    credentials = [argument for key, value in helpers for argument in ("-c", f"{key}={value}")]
+    _must(directory, *credentials, "-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never",
           "clone", "--no-local", "--no-checkout", "--", url, str(clean),
           env={"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull})
+    for key, value in helpers:
+        _must(clean, "config", "--add", key, value)
     _must(clean, "config", "core.hooksPath", os.devnull)
     _must(clean, "config", "user.name", "Lesson delivery")
     _must(clean, "config", "user.email", "lessons@example.invalid")
-    return clean
+    token = _GIT_ENV.set({"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull})
+    try:
+        yield clean
+    finally:
+        _GIT_ENV.reset(token)
 
 
 def deliver_waiting(module: Any, session_id: str, rules: Mapping[str, Any]) -> None:
@@ -1130,8 +1151,8 @@ def deliver_waiting(module: Any, session_id: str, rules: Mapping[str, Any]) -> N
             remote = _remote(checkout, row["branch"])
             if not remote or not _requires_pull_request(checkout, remote, rules):
                 raise LessonError("repository is not listed under lesson-pull-requests")
-            with tempfile.TemporaryDirectory() as directory:
-                clean = _clean_clone(_must(checkout, "remote", "get-url", remote), Path(directory))
+            with tempfile.TemporaryDirectory() as directory, _clean_clone(
+                    _must(checkout, "remote", "get-url", remote), Path(directory)) as clean:
                 mapped = {**row, "target": str(clean / relative)}
                 updates = _pull_requests(clean, "origin", session_id, [mapped], rules["command"])
             update = updates[0]

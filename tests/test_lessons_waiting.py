@@ -156,3 +156,63 @@ def test_replacement_confirmation_requires_remote_edit(tmp_path):
     store = Store(outcome)
     lessons.confirm_waiting(store, 'session')
     assert lessons.outcomes(store, 'session')[0]['status'] == 'failed'
+
+
+@pytest.mark.parametrize('knowledge', [True, False])
+@pytest.mark.parametrize('ignored', [True, False])
+def test_readonly_untracked_targets_still_delivered_in_place(tmp_path, monkeypatch, knowledge, ignored):
+    lessons = load_lessons_module()
+    checkout, _, _ = clone_pair(tmp_path)
+    monkeypatch.setattr(lessons, '_source', lambda path: (path, []))
+    monkeypatch.setattr(lessons, '_knowledge_checkout', lambda path: knowledge)
+    target = checkout / 'local.md'
+    target.write_text('Existing local edit.\n')
+    if ignored:
+        (checkout / '.gitignore').write_text('local.md\n')
+    objects = checkout / '.git/objects'
+    objects.chmod(0o555)
+    try:
+        result = lessons._apply_one(row(0, target))
+    finally:
+        objects.chmod(0o755)
+    assert result['delivery'] == ('ignored by its repository' if ignored else 'not tracked by its repository')
+    assert target.read_text() == 'Existing local edit.\nRun the suite first.\n'
+    assert result['commit'] is None
+
+
+def test_clean_clone_preserves_only_trusted_credential_helpers(tmp_path, monkeypatch):
+    lessons = load_lessons_module()
+    checkout, remote, _ = clone_pair(tmp_path)
+    marker = tmp_path / 'checkout-helper-ran'
+    git(checkout, 'config', 'credential.helper', f'!touch "{marker}"')
+    system = tmp_path / 'system-config'
+    global_config = tmp_path / 'global-config'
+    system.write_text('')
+    global_config.write_text('')
+    monkeypatch.setenv('GIT_CONFIG_SYSTEM', str(system))
+    monkeypatch.setenv('GIT_CONFIG_GLOBAL', str(global_config))
+    git(tmp_path, 'config', '--system', 'credential.helper', '!f() { echo username=test; }; f')
+    git(tmp_path, 'config', '--global', 'credential.https://example.invalid.helper',
+        '!f() { echo password=secret; }; f')
+    git(tmp_path, 'config', '--global', 'core.sshCommand', 'untrusted-global-command')
+    destination = tmp_path / 'isolated'
+    destination.mkdir()
+    clone_arguments = []
+    original = lessons._must
+
+    def capture(cwd, *args, **kwargs):
+        if 'clone' in args:
+            clone_arguments.extend(args)
+        return original(cwd, *args, **kwargs)
+
+    monkeypatch.setattr(lessons, '_must', capture)
+    with lessons._clean_clone(str(remote), destination) as clean:
+        filled = lessons._git(clean, 'credential', 'fill', stdin=b'protocol=https\nhost=example.invalid\n\n')
+        assert filled.returncode == 0, filled.stderr
+        assert b'username=test' in filled.stdout
+        assert b'password=secret' in filled.stdout
+        assert lessons._git(clean, 'config', '--get', 'core.sshCommand').returncode == 1
+        assert not marker.exists()
+    assert 'credential.helper=!f() { echo username=test; }; f' in clone_arguments
+    assert 'credential.https://example.invalid.helper=!f() { echo password=secret; }; f' in clone_arguments
+    assert not any(str(marker) in argument for argument in clone_arguments)
