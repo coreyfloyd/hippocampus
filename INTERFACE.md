@@ -1798,10 +1798,15 @@ null unless `leftover`). An unreadable reservation or journal gives only
 `state: "unknown"`, `reason` and `recovery: null`. An act plan records the
 planning tool's session id as `driver_session_id` in the journal payload. A
 planned act run is `leftover` only when an open-session inspection (configured
-checks or `--open-sessions` evidence) does not report that session and its
-transcript and journal have both been quiet for more than 6 hours; `live` when it
-is open or either is newer; `unknown` without a recorded session, transcript or
-inspection, or when an open-session check failed. A planned undo is `unknown`:
+checks or `--open-sessions` evidence) does not report that session and either
+its transcript and journal have both been quiet for more than 6 hours, or valid
+`ended_drivers` evidence confirms the reserved run's original driver and every
+descendant ended, with no later driver transcript or unrelated journal writes.
+The successor's exact saved recovery revision may have a newer journal time;
+other writes invalidate that exception. See [early recovery evidence](docs/sweep.md).
+The run is `live` when the driver is open or the relevant write-time check fails;
+it is `unknown` without a recorded session, transcript or inspection, when an
+open-session check failed, or when supplied proof is invalid or incomplete. A planned undo is `unknown`:
 only the user finishes it. A completed run still reserved is `leftover`. `inspect` changes
 nothing and runs no record write or ask binding.
 

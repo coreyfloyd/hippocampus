@@ -176,7 +176,10 @@ For early recovery, a supervisor may include `ended_drivers` in this same object
 This statement confirms the driver process and every descendant ended. It must
 name exactly one run, matching the reservation and its original driver. The end
 must be between the run start and now; both the journal and every driver
-transcript must exist and have no write after it. Current open-session evidence
+transcript must exist and have no write after it at takeover. On subsequent
+completion rounds, only the successor's exact saved recovery revision may have
+a newer journal time; a changed journal or later driver transcript invalidates
+that exception. Current open-session evidence
 must omit the driver and every configured check must succeed. Invalid,
 conflicting or incomplete proof grants no recovery. Supply fresh evidence at
 inspection and completion; do not reuse a saved statement as a fresh inspection.
