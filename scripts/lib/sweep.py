@@ -844,6 +844,40 @@ def git_read(directory, *args):
     return done.returncode, done.stdout.strip(), done.stderr.strip()
 
 
+def protection_evidence(discovery, checks, retained=None):
+    """Export observations only; unknown facts never authorize cleanup."""
+    rows = []
+    inspected = bool(checks.get('method')) and not checks.get('failed') and checks['method'] != NOT_INSPECTED
+    for candidate in discovery['candidates']:
+        directory = candidate['directory']
+        check = archive_worktree_check(candidate)
+        rows.append(dict(
+            directory=directory, source_handoff=candidate['path'],
+            session_id=candidate['session_id'],
+            open_session=('yes' if candidate['session_id'] in checks['session_ids']
+                          else 'no' if inspected else 'unknown'),
+            retained=('yes' if candidate.get('kept_open') or
+                      (retained is not None and candidate['path'] in retained)
+                      else 'no' if retained is not None else 'unknown'),
+            activity_at=candidate['activity_at'], idle_seconds=candidate['idle_seconds'],
+            active='no' if candidate['abandoned'] else 'yes',
+            substantive_activity='unknown',
+            uncommitted_files=candidate['handoff'].get('uncommitted_files', []),
+            archive_worktree_check=check,
+            uncommitted_work=('yes' if candidate['handoff'].get('uncommitted_files') else
+                              'no' if check and check['clean'] else
+                              'yes' if check and check['reason'] == 'uncommitted or untracked changes'
+                              else 'unknown'),
+            nested_subjects=[dict(directory=other['directory'], source_handoff=other['path'],
+                                  session_id=other['session_id'])
+                             for other in discovery['candidates']
+                             if Path(directory) in Path(other['directory']).parents],
+            retention_reason=candidate.get('worktree_retention_reason'),
+        ))
+    return dict(subjects=rows, errors=discovery['errors'],
+                open_session_checks=checks, authority='evidence only; no cleanup permission')
+
+
 def worktree_protection(discovery, report, checks, act=False):
     """Gather every source's veto before planning any shared-path removal."""
     retained = {row['path'] for section in report['directories'].values()
@@ -853,6 +887,8 @@ def worktree_protection(discovery, report, checks, act=False):
             for row in section['filing_outcomes'] + section['asks_raised'] + section.get('terminal_closed', []):
                 if row['outcome'] not in ('written', 'already_written', 'dropped', 'closed'):
                     retained.add(row['source_handoff'])
+    report['protection_evidence'] = protection_evidence(discovery, checks, retained)
+    report['protection_evidence']['errors'] = report['errors']
     protected = {}
     for candidate in discovery['candidates']:
         reasons = protected.setdefault(candidate['directory'], set())
@@ -864,6 +900,8 @@ def worktree_protection(discovery, report, checks, act=False):
             reasons.add('handoff is kept: ' + candidate['path'])
         if candidate.get('worktree_retention_reason'):
             reasons.add(candidate['worktree_retention_reason'])
+    for row in report['protection_evidence']['subjects']:
+        row['veto_reasons'] = sorted(protected.get(row['directory'], set()))
     return {directory: '; '.join(sorted(reasons)) for directory, reasons in protected.items() if reasons}
 
 
@@ -2261,6 +2299,8 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
         return (discovery_failed or checks['failed'] or row['identity']['session_id'] in live
                 or row.get('handoff_session') in live or row.get('ledger_session') in live)
 
+    report['protection_evidence'] = protection_evidence(discovery, checks)
+    report['protection_evidence']['errors'] = report['errors']
     results = load_results(results_path, report['work'],
                            ('written', 'already_written', 'failed', 'uncertain', 'carried', 'nothing', 'not configured', 'declined', 'assessed'),
                            report['ask_binding'])
@@ -2697,6 +2737,9 @@ def render_report(report, journal=None, revision=None):
         lines.append('Batch ' + key.replace('_', ' ') + ': ' + value)
     if report.get('auto_apply'):
         lines.extend(['', report_fields(report['auto_apply'], 'auto apply')])
+    if report.get('protection_evidence'):
+        lines.extend(['', '## Protection evidence',
+                      report_fields(report['protection_evidence'])])
     if report['nothing_to_do']:
         lines.extend(['', 'Nothing to do.'])
     for directory, section in sorted(report['directories'].items()):
@@ -3270,7 +3313,7 @@ def main(argv=None):
                     print(path)
                     return 0
                 output = dict(report=str(path), journal=str(journal_path(path)), run_id=report['run_id'], work=report.get('work', []),
-                              phase=report['phase'], archive_restorations=report.get('archive_restorations', []))
+                              phase=report['phase'], protection_evidence=report.get('protection_evidence'), archive_restorations=report.get('archive_restorations', []))
                 if report.get('applied_left_in_place'):
                     output['applied_left_in_place'] = report['applied_left_in_place']
                 print(json.dumps(output))
@@ -3298,7 +3341,8 @@ def main(argv=None):
                             pending_path().unlink()
                         if repair:
                             print(json.dumps(dict(report=str(path), journal=str(journal_path(path)),
-                                run_id=saved['run_id'], phase=saved['phase'], work=saved['work'])))
+                                run_id=saved['run_id'], phase=saved['phase'], work=saved['work'],
+                                protection_evidence=saved.get('protection_evidence'))))
                             return 0
                 require_idle()
             started = datetime.now(timezone.utc)
@@ -3318,6 +3362,7 @@ def main(argv=None):
             record = read_judged(config)
             offer(discovery, record, config['batch_size'])
             discovery['batch']['apply_limit'] = config['apply_limit']
+            discovery['protection_evidence'] = protection_evidence(discovery, checks)
             if args.command == 'inspect':
                 # First in the output, so a driver reads it before judging anything.
                 if pending_path().exists() or pending_path().is_symlink():
@@ -3353,7 +3398,7 @@ def main(argv=None):
                 save_judged(config, record_judged(report, discovery, record, rows))
                 plan_act(report, discovery, ask, config, path,
                          next(step for step in plan if step['id'] == 'persist').get('binding'))
-                print(json.dumps(dict(report=str(path), journal=str(journal_path(path)), run_id=report['run_id'], work=report['work'], phase=report['phase'])))
+                print(json.dumps(dict(report=str(path), journal=str(journal_path(path)), run_id=report['run_id'], work=report['work'], phase=report['phase'], protection_evidence=report['protection_evidence'])))
             else:
                 save_operation(path, report)
                 print(path)

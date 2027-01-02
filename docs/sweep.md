@@ -738,3 +738,23 @@ clone and temporary worktree, retains failed deliveries with their reason, and
 refreshes the report and archive eligibility. Repeating it preserves receipts.
 The next sweep also confirms knowledge-root lessons. No new setting is needed;
 Claude Code and Codex share these states and command.
+
+### Protection evidence
+
+Sweep inspection, act planning and completion expose `protection_evidence`.
+Watch-only reports include it in prose; act journals retain it beside intents,
+outcomes and receipts. Both providers use the shared engine. Each subject keeps
+its directory, source handoff and session identity, open-session and retention
+outcomes, activity time and idle duration, handoff uncommitted files, live
+`archive_worktree_check`, and nested subject identities. Resolve nested identities
+against the other subject rows for their protections. Discovery errors and
+open-session check results accompany the evidence.
+
+Outcomes are `yes`, `no` or `unknown`. Retention is unknown during inspection,
+before filing judgments. Substantive activity is unknown: timestamps cannot
+prove meaningful work. Failed or absent inspection, failed Git reads, unreadable
+sources and missing fields never establish cleanup eligibility. Evidence grants
+no deletion permission. Existing pre-archive vetoes, source rechecks, reservations,
+intent reconciliation, verify-complete, archive and undo remain authoritative.
+Completion can retain conservative pre-archive observations; verify filing
+independently using journal outcomes and receipts.
