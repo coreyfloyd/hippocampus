@@ -36,10 +36,10 @@ def test_results_with_no_external_effect_commit_once(sandbox, monkeypatch):
     engine = in_process(sandbox, monkeypatch)
     atomic, commits = engine.atomic_write, []
 
-    def counted(path, text):
+    def counted(path, text, mtime_ns=None):
         if path.name.endswith('.journal.json'):
             commits.append(path)
-        return atomic(path, text)
+        return atomic(path, text, mtime_ns)
 
     monkeypatch.setattr(engine, 'atomic_write', counted)
     results = sandbox[0] / 'results.json'
@@ -67,11 +67,11 @@ def interrupt(engine, monkeypatch, owner, name, moment, is_effect):
         done.append(args)
         return result
 
-    def write(path, text):
+    def write(path, text, mtime_ns=None):
         if moment == 'after' and armed and done and path.name.endswith('.journal.json'):
             armed.clear()
             raise OSError('lost save after the effect')
-        return atomic(path, text)
+        return atomic(path, text, mtime_ns)
 
     monkeypatch.setattr(owner, name, effect)
     monkeypatch.setattr(engine, 'atomic_write', write)

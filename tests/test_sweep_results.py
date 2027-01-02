@@ -986,3 +986,48 @@ def test_ended_proof_is_rechecked_at_completion(sandbox):
                        '--open-sessions', str(evidence), code=1)
     assert 'after the stated end' in rejected.stderr
     assert journal.read_bytes() == before
+
+
+@pytest.mark.parametrize('activity', [None, 'journal', 'transcript', 'open'])
+def test_ended_driver_recovery_can_complete_multiple_rounds(sandbox, activity):
+    from datetime import datetime, timezone
+    root, directory = archive_test_repository(sandbox, 'linked')
+    source(sandbox, directory=directory, loops=[])
+    (root / 'untracked').write_text('keep this worktree')
+    run, journal, log = planned_run(sandbox)
+    original_driver = run['driver_session_id']
+    proof = dict(run_id=run['run_id'], driver_session_id=original_driver,
+                 ended_at=datetime.now(timezone.utc).isoformat(), descendants_ended=True)
+    evidence = sandbox[0] / 'ended.json'
+    checks = dict(session_ids=[], method='process tree inspection', ended_drivers=[proof])
+    evidence.write_text(json.dumps(checks))
+    results = sandbox[0] / 'results.json'
+    results.write_text('[]')
+    args = ('complete', '--run-id', run['run_id'], '--results', str(results),
+            '--open-sessions', str(evidence))
+    first = json.loads(command(sandbox, *args).stdout)
+    assert first['phase'] == 'planned'
+    saved = read_run(first['report'])
+    assert saved['driver_session_id'] == original_driver
+    assert any(row['operation'] == 'ask' and row['outcome'] == 'intent' for row in saved['work'])
+    held = json.loads(command(sandbox, 'inspect', '--scope', 'all',
+                              '--open-sessions', str(evidence)).stdout)['reservation']
+    assert held['state'] == 'leftover'
+    results.write_text(json.dumps([dict(write_id=row['write_id'], status='failed', error='no receipt')
+                                  for row in saved['work'] if row['outcome'] == 'intent']))
+    if activity in ('journal', 'transcript'):
+        target = journal if activity == 'journal' else log
+        later = journal.stat().st_mtime_ns + 2_000_000_000
+        os.utime(target, ns=(later, later))
+    elif activity == 'open':
+        checks['session_ids'] = [original_driver]
+        evidence.write_text(json.dumps(checks))
+    before = journal.read_bytes()
+    result = command(sandbox, *args, code=1 if activity else 0)
+    if activity:
+        assert 'ended-driver recovery refused' in result.stderr
+        assert journal.read_bytes() == before
+    else:
+        assert json.loads(result.stdout)['phase'] == 'completed'
+        assert root.exists()
+        assert 'reservation' not in inspect(sandbox)

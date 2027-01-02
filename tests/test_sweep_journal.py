@@ -156,13 +156,13 @@ def test_old_reservation_and_completed_report_are_refused_without_writes(sandbox
 def fail_report_once(engine, monkeypatch, predicate):
     atomic = engine.atomic_write
     failed = []
-    def injected(path, text):
+    def injected(path, text, mtime_ns=None):
         if path.suffix == '.md' and not failed:
             state = json.loads(engine.journal_path(path).read_text())['payload']
             if predicate(state):
                 failed.append(path)
                 raise OSError('injected publication failure')
-        return atomic(path, text)
+        return atomic(path, text, mtime_ns)
     monkeypatch.setattr(engine, 'atomic_write', injected)
     return failed
 
@@ -260,10 +260,10 @@ def test_failure_before_journal_replace_keeps_last_committed_state(sandbox, monk
     journal = journal_path(path)
     before = journal.read_bytes()
     atomic = engine.atomic_write
-    def fail(path, text):
+    def fail(path, text, mtime_ns=None):
         if path == journal:
             raise OSError('before replacement')
-        atomic(path, text)
+        atomic(path, text, mtime_ns)
     monkeypatch.setattr(engine, 'atomic_write', fail)
     state['phase'] = 'completed'
     with pytest.raises(engine.DurableSaveError, match='Journal save failed'):
@@ -320,11 +320,11 @@ def test_archive_move_survives_lost_following_save_without_duplicate_undo(sandbo
     engine = in_process(sandbox, monkeypatch)
     atomic = engine.atomic_write
     failed = []
-    def fail_after_move(path, text):
+    def fail_after_move(path, text, mtime_ns=None):
         if path.suffix == '.json' and not source_path.exists() and not failed:
             failed.append(path)
             raise OSError('lost save after archive move')
-        return atomic(path, text)
+        return atomic(path, text, mtime_ns)
     monkeypatch.setattr(engine, 'atomic_write', fail_after_move)
     results = sandbox[0] / 'empty.json'
     results.write_text('[]')
