@@ -1794,3 +1794,44 @@ def test_readonly_knowledge_waits_for_outside_push(sandbox, tool, confirmation):
     else:
         finish(sandbox, start(sandbox), agent(assessment(target)))
     assert archived(sandbox, PRODUCER) == (confirmation != 'resumed')
+
+
+@pytest.mark.parametrize('protection', ['open', 'failed', 'active'])
+def test_waiting_external_delivery_holds_resumed_sessions(sandbox, tool, protection):
+    checkout, remote, _ = clone_pair(sandbox[0])
+    log, routing = pull_request_command(sandbox[0])
+    handoff_path = source(sandbox, PRODUCER, loops=[lesson()])
+    configure(sandbox)
+    write_policy(True, routing + f'lesson-pull-requests:\n  - {sandbox[0].name}/rules\n')
+    objects = checkout / '.git/objects'
+    objects.chmod(0o555)
+    try:
+        payload = start(sandbox)
+        finish(sandbox, payload, agent(assessment(checkout / 'rules.md')))
+    finally:
+        objects.chmod(0o755)
+    assert not log.exists()
+    branches = git(remote, 'for-each-ref')
+    config = json.loads(sandbox[2].read_text())
+    if protection == 'active':
+        original = handoff_path.stat()
+        os.utime(handoff_path, None)
+    else:
+        config['sweep']['open_session_checks'] = ['echo ' + PRODUCER if protection == 'open' else 'false']
+        sandbox[2].write_text(json.dumps(config))
+    command(sandbox, 'deliver-waiting', '--report', payload['report'])
+    assert not log.exists()
+    assert git(remote, 'for-each-ref') == branches
+    assert not archived(sandbox, PRODUCER)
+    assert_checkout_untouched(checkout)
+    if protection == 'active':
+        os.utime(handoff_path, ns=(original.st_atime_ns, original.st_mtime_ns))
+    else:
+        config['sweep']['open_session_checks'] = []
+        sandbox[2].write_text(json.dumps(config))
+    command(sandbox, 'deliver-waiting', '--report', payload['report'])
+    assert len(log.read_text().splitlines()) == 1
+    # A touched handoff keeps its existing source-change archival protection.
+    assert archived(sandbox, PRODUCER) == (protection != 'active')
+    command(sandbox, 'deliver-waiting', '--report', payload['report'])
+    assert len(log.read_text().splitlines()) == 1

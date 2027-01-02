@@ -3087,7 +3087,31 @@ def deliver_waiting_report(path):
     owed = any(row.get('ask_required') for row in lesson_rows(report, 'written', 'already_written'))
     if not rows and not pending_asks and not owed:
         return report
+    config = settings()
+    discovery = report['discovery']
+    checks = open_session_checks(config, discovery.get('open_session_evidence', read_open_sessions(None)))
+    report['open_session_checks'] = [checks]
+    current = discover('all', config, datetime.now(timezone.utc))
+    failed = checks['failed'] or any(error.get('blocks_sweep') for error in current['errors'])
+    current_candidates = {candidate['path']: candidate for candidate in current['candidates']}
+    for candidate in discovery['candidates']:
+        if candidate['path'] in current_candidates:
+            candidate['abandoned'] = current_candidates[candidate['path']]['abandoned']
+        if failed or candidate['session_id'] in checks['session_ids']:
+            candidate['abandoned'] = False
+    live = set(checks['session_ids']) | {candidate['session_id']
+                                       for candidate in current['candidates'] + discovery['candidates']
+                                       if not candidate['abandoned']}
+
+    def protected(row):
+        return (failed or row['identity']['session_id'] in live
+                or row.get('handoff_session') in live or row.get('ledger_session') in live)
+
+    if rows and all(protected(row) for row in rows) and not pending_asks and not owed:
+        return report
     for session in sorted({row['ledger_session'] for row in rows}):
+        if any(protected(row) for row in rows if row['ledger_session'] == session):
+            continue
         checklist.lessons.deliver_waiting(handoff, session, checklist.lessons.routing_rules())
         for row in rows:
             if row['ledger_session'] == session:
@@ -3099,7 +3123,7 @@ def deliver_waiting_report(path):
     def save():
         save_act(path, report)
     for row in lesson_rows(report, 'written', 'already_written'):
-        if row.get('ask_required'):
+        if row.get('ask_required') and not protected(row):
             raise_lesson_ask(report, row)
             row['ask_required'] = False
     def send_ask(row):
@@ -3120,23 +3144,13 @@ def deliver_waiting_report(path):
         save()
     for section in report['directories'].values():
         for row in section['asks_raised']:
-            if row.get('settles') == 'lesson':
+            if row.get('settles') == 'lesson' and not protected(row):
                 send_ask(row)
     for section in report['directories'].values():
         section['lessons_applied'] = [row for row in section['filing_outcomes']
                                       if row.get('applied_kind') == 'lesson' and row['outcome'] == 'written']
         section['lessons_not_pushed'] = [row for row in section['filing_outcomes']
                                          if row.get('applied_kind') == 'lesson' and row['outcome'] == 'not pushed']
-    config = settings()
-    discovery = report['discovery']
-    checks = open_session_checks(config, discovery.get('open_session_evidence', read_open_sessions(None)))
-    report['open_session_checks'] = [checks]
-    current = discover('all', config, datetime.now(timezone.utc))
-    failed = checks['failed'] or any(error.get('blocks_sweep') for error in current['errors'])
-    active = {candidate['path'] for candidate in current['candidates'] if not candidate['abandoned']}
-    for candidate in discovery['candidates']:
-        if failed or candidate['path'] in active or candidate['session_id'] in checks['session_ids']:
-            candidate['abandoned'] = False
     archive_settled_handoffs(report, discovery, save)
     save()
     return report
