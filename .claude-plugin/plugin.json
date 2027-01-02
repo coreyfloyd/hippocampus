@@ -1,7 +1,7 @@
 {
   "name": "hippocampus",
   "version": "0.23.2",
-  "description": "Session hippocampus: record through per-kind writes, checkpoint, wrap and pick up interactive sessions through a thin handoff; explicit bounded keep-warm while waiting for an incoming result.",
+  "description": "Session hippocampus: record through per-kind writes, checkpoint, wrap and pick up interactive sessions through a thin handoff; explicit bounded keep-warm while waiting for an incoming result; sweep recovery with ended-driver evidence.",
   "author": {
     "name": "hippocampus contributors"
   },

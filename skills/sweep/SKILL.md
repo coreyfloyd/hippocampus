@@ -61,8 +61,10 @@ driver session the journal recorded when the run was planned. With no configured
 `open_session_checks`, a driver that finds a reservation, unattended ones too,
 inspects the session surfaces read-only and repeats `inspect` with
 `--open-sessions <evidence-file>`. A planned act run is `leftover` only when the
-inspection does not report that session and both its transcript and the journal
-have been quiet for more than 6 hours. It is `live` when the session is open or
+inspection does not report that session and either both its transcript and the
+journal have been quiet for more than 6 hours, or valid `ended_drivers` evidence
+proves that driver and all its descendants ended (see [evidence](../../docs/sweep.md)).
+Reinspect open sessions and both write times before using that proof. It is `live` when the session is open or
 either was written since. It is `unknown` when open sessions were not inspected,
 a check failed, the journal names no session, no transcript is found, or the
 reservation or journal cannot be read. A completed run whose reservation was not

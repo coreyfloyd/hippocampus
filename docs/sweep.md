@@ -165,6 +165,26 @@ configured: it archives no handoff and removes no worktree.
 Unattended runs never request input. With no configured checks, interactive runs require `--interactive
 --open-sessions /example/open.json` on both commands. This evidence object has
 `session_ids` (an array) and `method` (a description of the read-only inspection).
+For early recovery, a supervisor may include `ended_drivers` in this same object:
+
+```json
+{"session_ids": [], "method": "supervisor inspected the entire process tree",
+ "ended_drivers": [{"run_id": "reserved-run", "driver_session_id": "original-driver",
+                    "ended_at": "2027-01-02T06:00:00-07:00", "descendants_ended": true}]}
+```
+
+This statement confirms the driver process and every descendant ended. It must
+name exactly one run, matching the reservation and its original driver. The end
+must be between the run start and now; both the journal and every driver
+transcript must exist and have no write after it. Current open-session evidence
+must omit the driver and every configured check must succeed. Invalid,
+conflicting or incomplete proof grants no recovery. Supply fresh evidence at
+inspection and completion; do not reuse a saved statement as a fresh inspection.
+Without a statement, the six-hour quiet rule is unchanged. Same-driver
+continuation, completed-reservation release and user-only undo are unchanged.
+Early recovery uses the same intent lookup and receipt reconciliation before
+any write, for Claude Code and Codex in either direction. No supervisor is required.
+
 With configured checks, `--interactive` uses their results and agent evidence
 is optional. An empty result is explicit. The journal keeps that evidence; the report lists open
 sessions with their idle time. The skill presents the choices `wrap it`,

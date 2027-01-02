@@ -915,3 +915,119 @@ def test_unreadable_reserved_journal_is_reported_not_recovered(sandbox):
     journal.write_text('{}')
     held = inspect(sandbox)['reservation']
     assert held['state'] == 'unknown' and held['recovery'] is None and 'journal' in held['reason']
+
+
+@pytest.mark.parametrize('case,state', [
+    ('valid', 'leftover'), ('wrong run', 'unknown'), ('wrong driver', 'unknown'),
+    ('descendants alive', 'unknown'), ('missing end', 'unknown'), ('future', 'unknown'),
+    ('stale', 'unknown'), ('journal newer', 'live'), ('transcript newer', 'live'),
+    ('open', 'live'), ('failed check', 'unknown'), ('no transcript', 'unknown'),
+    ('conflicting', 'unknown')])
+def test_supervisor_ended_driver_evidence(sandbox, case, state):
+    from datetime import datetime, timezone, timedelta
+    source(sandbox)
+    run, journal, log = planned_run(sandbox, transcript=case != 'no transcript')
+    ended = datetime.now(timezone.utc)
+    proof = dict(run_id=run['run_id'], driver_session_id='driver',
+                 ended_at=ended.isoformat(), descendants_ended=True)
+    if case == 'wrong run':
+        proof['run_id'] = 'another-run'
+    if case == 'wrong driver':
+        proof['driver_session_id'] = 'another-driver'
+    if case == 'descendants alive':
+        proof['descendants_ended'] = False
+    if case == 'missing end':
+        del proof['ended_at']
+    if case in ('future', 'stale'):
+        proof['ended_at'] = (ended + timedelta(days=1 if case == 'future' else -1)).isoformat()
+    if case in ('journal newer', 'transcript newer'):
+        path = journal if case == 'journal newer' else log
+        later = ended.timestamp() + 1
+        os.utime(path, (later, later))
+    if case == 'failed check':
+        cfg = json.loads(sandbox[2].read_text())
+        cfg['sweep']['open_session_checks'] = ['false']
+        sandbox[2].write_text(json.dumps(cfg))
+    evidence = sandbox[0] / 'ended.json'
+    evidence.write_text(json.dumps(dict(session_ids=['driver'] if case == 'open' else [],
+                                        method='supervisor inspected process tree',
+                                        ended_drivers=[proof, proof] if case == 'conflicting' else [proof])))
+    before = journal.read_bytes()
+    held = json.loads(command(sandbox, 'inspect', '--scope', 'all',
+                              '--open-sessions', str(evidence)).stdout)['reservation']
+    assert held['state'] == state and held['reason']
+    assert bool(held['recovery']) == (state == 'leftover')
+    assert journal.read_bytes() == before
+    if case == 'valid':
+        results = sandbox[0] / 'results.json'
+        results.write_text(json.dumps([dict(write_id=run['work'][0]['write_id'],
+                                             status='failed', error='lookup found no write')]))
+        finished = command(sandbox, 'complete', '--run-id', run['run_id'],
+                           '--results', str(results), '--open-sessions', str(evidence))
+        assert json.loads(finished.stdout)['phase'] == 'completed'
+        assert 'reservation' not in inspect(sandbox)
+        assert act(sandbox)['run_id'] != run['run_id']
+
+
+def test_ended_proof_is_rechecked_at_completion(sandbox):
+    from datetime import datetime, timezone
+    source(sandbox)
+    run, journal, log = planned_run(sandbox)
+    evidence = sandbox[0] / 'ended.json'
+    evidence.write_text(json.dumps(dict(session_ids=[], method='process tree inspection',
+        ended_drivers=[dict(run_id=run['run_id'], driver_session_id='driver',
+                           ended_at=datetime.now(timezone.utc).isoformat(), descendants_ended=True)])))
+    results = sandbox[0] / 'results.json'
+    results.write_text(json.dumps([{'write_id': run['work'][0]['write_id'], 'status': 'failed', 'error': 'no write occurred'}]))
+    later = os.stat(log).st_mtime + 2
+    os.utime(log, (later, later))
+    before = journal.read_bytes()
+    rejected = command(sandbox, 'complete', '--run-id', run['run_id'], '--results', str(results),
+                       '--open-sessions', str(evidence), code=1)
+    assert 'after the stated end' in rejected.stderr
+    assert journal.read_bytes() == before
+
+
+@pytest.mark.parametrize('activity', [None, 'journal', 'transcript', 'open'])
+def test_ended_driver_recovery_can_complete_multiple_rounds(sandbox, activity):
+    from datetime import datetime, timezone
+    root, directory = archive_test_repository(sandbox, 'linked')
+    source(sandbox, directory=directory, loops=[])
+    (root / 'untracked').write_text('keep this worktree')
+    run, journal, log = planned_run(sandbox)
+    original_driver = run['driver_session_id']
+    proof = dict(run_id=run['run_id'], driver_session_id=original_driver,
+                 ended_at=datetime.now(timezone.utc).isoformat(), descendants_ended=True)
+    evidence = sandbox[0] / 'ended.json'
+    checks = dict(session_ids=[], method='process tree inspection', ended_drivers=[proof])
+    evidence.write_text(json.dumps(checks))
+    results = sandbox[0] / 'results.json'
+    results.write_text('[]')
+    args = ('complete', '--run-id', run['run_id'], '--results', str(results),
+            '--open-sessions', str(evidence))
+    first = json.loads(command(sandbox, *args).stdout)
+    assert first['phase'] == 'planned'
+    saved = read_run(first['report'])
+    assert saved['driver_session_id'] == original_driver
+    assert any(row['operation'] == 'ask' and row['outcome'] == 'intent' for row in saved['work'])
+    held = json.loads(command(sandbox, 'inspect', '--scope', 'all',
+                              '--open-sessions', str(evidence)).stdout)['reservation']
+    assert held['state'] == 'leftover'
+    results.write_text(json.dumps([dict(write_id=row['write_id'], status='failed', error='no receipt')
+                                  for row in saved['work'] if row['outcome'] == 'intent']))
+    if activity in ('journal', 'transcript'):
+        target = journal if activity == 'journal' else log
+        later = journal.stat().st_mtime_ns + 2_000_000_000
+        os.utime(target, ns=(later, later))
+    elif activity == 'open':
+        checks['session_ids'] = [original_driver]
+        evidence.write_text(json.dumps(checks))
+    before = journal.read_bytes()
+    result = command(sandbox, *args, code=1 if activity else 0)
+    if activity:
+        assert 'ended-driver recovery refused' in result.stderr
+        assert journal.read_bytes() == before
+    else:
+        assert json.loads(result.stdout)['phase'] == 'completed'
+        assert root.exists()
+        assert 'reservation' not in inspect(sandbox)

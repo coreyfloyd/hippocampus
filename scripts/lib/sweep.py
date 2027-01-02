@@ -19,6 +19,7 @@ import socket
 import stat
 import subprocess
 import sys
+import time
 import uuid
 
 sys.dont_write_bytecode = True
@@ -1144,9 +1145,35 @@ def driver_state(report, journal, checks, now):
                                        os.path.expanduser(os.environ.get('CODEX_HOME', '~/.codex'))).get(driver)
         if not transcripts:
             return 'unknown', f'no transcript found for driver session {driver}'
-        quiet = int(now - max(path.stat().st_mtime for path in [journal, *transcripts]))
+        last_write = max(path.stat().st_mtime for path in [journal, *transcripts])
+        quiet = int(now - last_write)
     except (OSError, ValueError, pickup.SourceError) as exc:
         return 'unknown', f'driver activity cannot be read: {exc}'
+    if 'ended_drivers' in checks:
+        proofs = checks['ended_drivers']
+        if not isinstance(proofs, list) or len(proofs) != 1:
+            return 'unknown', 'ended-driver evidence must name exactly one reserved run'
+        proof = proofs[0]
+        if (not isinstance(proof, dict) or proof.get('run_id') != report['run_id']
+                or proof.get('driver_session_id') != driver
+                or proof.get('descendants_ended') is not True):
+            return 'unknown', 'ended-driver evidence is incomplete or names another run or driver'
+        try:
+            ended = timestamp(proof.get('ended_at'))
+            started = timestamp(report['started_at'])
+            if not started <= ended <= now:
+                return 'unknown', 'driver end time is outside the reserved run'
+        except (TypeError, ValueError, OverflowError):
+            return 'unknown', 'driver end time is invalid'
+        if journal.stat().st_mtime > ended:
+            envelope = read_journal(journal)
+            # Only the exact revision saved after validated takeover owns this newer write.
+            if (report.get('recovery_proof') == proof
+                    and envelope.get('recovery_mtime_ns') == journal.stat().st_mtime_ns):
+                last_write = max(path.stat().st_mtime for path in transcripts)
+        if last_write > ended:
+            return 'live', 'driver transcript or journal was written after the stated end'
+        return 'leftover', f'driver session {driver} and all its descendants ended at {proof["ended_at"]}'
     reason = f'driver session {driver} and its journal were last written {quiet} seconds ago'
     return ('leftover' if quiet > DRIVER_QUIET_SECONDS else 'live'), reason
 
@@ -2198,6 +2225,13 @@ def complete_act(config, run_id, results_path, evidence=None, knowledge_profile=
     # named open now is never applied to, committed or pushed for.
     checks = open_session_checks(config, discovery.get('open_session_evidence',
                                                        read_open_sessions(None)))
+    if ('ended_drivers' in checks
+            and handoff.ambient_session_id() != report.get('driver_session_id')):
+        state, reason = driver_state(report, journal_path(path), checks,
+                                     datetime.now(timezone.utc).timestamp())
+        if state != 'leftover':
+            raise ValueError('ended-driver recovery refused: ' + reason)
+        report['recovery_proof'] = checks['ended_drivers'][0]
     report['open_session_checks'] = [checks]
     current = discover('all', config, datetime.now(timezone.utc))
     discovery_failed = any(error.get('blocks_sweep') for error in current['errors'])
@@ -2710,7 +2744,7 @@ def file_signature(status):
     return status.st_ino, status.st_size, status.st_mtime_ns
 
 
-def atomic_write(path, text):
+def atomic_write(path, text, mtime_ns=None):
     """Replace ``path`` with ``text``; return the written file's signature."""
     if path.is_symlink():
         raise ValueError(str(path) + ' is a symbolic link')
@@ -2720,6 +2754,9 @@ def atomic_write(path, text):
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
+            if mtime_ns is not None:
+                os.utime(handle.fileno(), ns=(mtime_ns, mtime_ns))
+                os.fsync(handle.fileno())
             signature = file_signature(os.fstat(handle.fileno()))
         if path.is_symlink():
             raise ValueError(str(path) + ' is a symbolic link')
@@ -2830,9 +2867,14 @@ def save_operation(path, report):
             reservation = read_reservation()
             if reservation != dict(run_id=report['run_id'], mode=report['mode'], journal=str(journal)):
                 raise ValueError('journal does not own the store reservation')
-        signature = atomic_write(journal, json.dumps(dict(format=JOURNAL_FORMAT, report=str(path),
-                                                          revision=revision, payload=report),
-                                                     separators=(',', ':'), ensure_ascii=False) + '\n')
+        envelope = dict(format=JOURNAL_FORMAT, report=str(path), revision=revision, payload=report)
+        recovery_mtime = None
+        if (report.get('recovery_proof')
+                and handoff.ambient_session_id() != report.get('driver_session_id')):
+            recovery_mtime = time.time_ns()
+            envelope['recovery_mtime_ns'] = recovery_mtime
+        signature = atomic_write(journal, json.dumps(envelope, separators=(',', ':'),
+                                                     ensure_ascii=False) + '\n', recovery_mtime)
         committed = True
         known_journals[key] = revision, signature
         reserve(journal, report)
