@@ -1031,3 +1031,37 @@ def test_ended_driver_recovery_can_complete_multiple_rounds(sandbox, activity):
         assert json.loads(result.stdout)['phase'] == 'completed'
         assert root.exists()
         assert 'reservation' not in inspect(sandbox)
+
+
+@pytest.mark.parametrize('provider', ['claude', 'codex'])
+def test_public_protection_evidence_keeps_unknowns_and_nested_subjects(sandbox, provider):
+    sandbox[3]['HIPPOCAMPUS_HARNESS'] = provider
+    root = sandbox[0] / 'subject'
+    source(sandbox, 'outer', directory=root, loops=[])
+    source(sandbox, 'inner', directory=root / 'nested', loops=[])
+    inspected = inspect(sandbox, None)['protection_evidence']
+    rows = {row['session_id']: row for row in inspected['subjects']}
+    assert len(rows) == 2
+    assert all(row['open_session'] == 'unknown' and row['retained'] == 'unknown'
+               and row['substantive_activity'] == 'unknown' for row in rows.values())
+    outer = next(row for row in rows.values() if row['directory'] == str(root))
+    assert outer['nested_subjects'][0]['directory'] == str(root / 'nested')
+    run = act(sandbox)
+    assert run['protection_evidence']['subjects']
+    done = complete(sandbox, run)
+    assert done['protection_evidence']['subjects']
+    assert all(row['source_handoff'] and row['session_id']
+               for row in done['protection_evidence']['subjects'])
+
+
+def test_protection_exports_open_and_dirty_worktree_observations(sandbox):
+    root, directory = archive_test_repository(sandbox, 'linked')
+    path = source(sandbox, 'live', directory=directory, loops=[])
+    (root / 'untracked').write_text('preserve work')
+    evidence = inspect(sandbox, ['live'])['protection_evidence']
+    row, = evidence['subjects']
+    assert row['source_handoff'] == str(path)
+    assert row['open_session'] == 'yes' and row['active'] == 'yes'
+    assert row['uncommitted_work'] == 'yes'
+    assert row['archive_worktree_check']['clean'] is False
+    assert root.exists() and path.exists()

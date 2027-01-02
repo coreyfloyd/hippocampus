@@ -434,3 +434,7 @@ external permissions, deduplication and read-back.
 ## Installer composition API
 
 Installers may use the [configured installation publisher](docs/installation-composition.md) to compose explicit rule targets and publish source artifacts in one transaction. Source choices and destination paths remain in the caller's configuration.
+
+Both providers expose protection evidence through the shared sweep engine.
+Unknown or missing observations grant no cleanup permission. See
+[the sweep interface](https://github.com/coreyfloyd/hippocampus/blob/main/docs/sweep.md#protection-evidence).

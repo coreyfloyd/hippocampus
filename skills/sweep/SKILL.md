@@ -620,3 +620,7 @@ clone and temporary worktree, retains failed deliveries with their reason, and
 refreshes the report and archive eligibility. Repeating it preserves receipts.
 The next sweep also confirms knowledge-root lessons. No new setting is needed;
 Claude Code and Codex share these states and command.
+
+Both providers expose protection evidence through the shared sweep engine.
+Unknown or missing observations grant no cleanup permission. See
+[the sweep interface](https://github.com/coreyfloyd/hippocampus/blob/main/docs/sweep.md#protection-evidence).

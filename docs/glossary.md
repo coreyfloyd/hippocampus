@@ -553,3 +553,7 @@ clone and temporary worktree, retains failed deliveries with their reason, and
 refreshes the report and archive eligibility. Repeating it preserves receipts.
 The next sweep also confirms knowledge-root lessons. No new setting is needed;
 Claude Code and Codex share these states and command.
+
+### Protection evidence
+
+Public sweep observations of open and retained subjects, activity, uncommitted work and nested subjects, including unknown outcomes. Evidence grants no cleanup authority. See [sweep](sweep.md#protection-evidence).
