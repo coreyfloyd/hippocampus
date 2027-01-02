@@ -1796,6 +1796,48 @@ def test_readonly_knowledge_waits_for_outside_push(sandbox, tool, confirmation):
     assert archived(sandbox, PRODUCER) == (confirmation != 'resumed')
 
 
+@pytest.mark.parametrize('confirmation', ['deliver-waiting', 'next-sweep'])
+def test_sequential_replacements_settle_and_archive(sandbox, tool, confirmation):
+    checkout, remote, _ = clone_pair(sandbox[0])
+    target = checkout / 'rules.md'
+    target.write_text('First rule\n')
+    git(checkout, 'add', '.')
+    git(checkout, 'commit', '-qm', 'original rule')
+    git(checkout, 'push', '-q')
+    source(sandbox, PRODUCER, loops=[lesson()])
+    configure(sandbox)
+    config = json.loads(sandbox[2].read_text())
+    config['knowledge_root'] = str(checkout)
+    sandbox[2].write_text(json.dumps(config))
+    proposal = assessment(target, edits=[
+        {'old': 'First rule', 'new': 'Intermediate rule'},
+        {'old': 'Intermediate rule', 'new': 'Final rule'},
+    ])
+    objects = checkout / '.git/objects'
+    objects.chmod(0o555)
+    try:
+        payload = start(sandbox)
+        finish(sandbox, payload, agent(proposal))
+        assert target.read_text() == 'Final rule\n'
+        assert not archived(sandbox, PRODUCER)
+    finally:
+        objects.chmod(0o755)
+    git(checkout, 'commit', '-qam', 'save sequential replacements')
+    target.write_text(target.read_text() + 'Unrelated outside edit.\n')
+    git(checkout, 'add', '.')
+    git(checkout, 'commit', '-qm', 'outside commit')
+    git(checkout, 'push', '-q')
+    if confirmation == 'deliver-waiting':
+        command(sandbox, 'deliver-waiting', '--report', payload['report'])
+        run = read_run(Path(payload['report']))
+        assert section(sandbox, run)['lessons_applied'][0]['delivery'] == 'pushed'
+    else:
+        run, _ = finish(sandbox, start(sandbox), agent(proposal))
+        assert section(sandbox, run)['already_settled'][0]['delivery'] == 'pushed'
+    assert archived(sandbox, PRODUCER)
+    assert target.read_text() == 'Final rule\nUnrelated outside edit.\n'
+
+
 @pytest.mark.parametrize('protection', ['open', 'failed', 'active'])
 def test_waiting_external_delivery_holds_resumed_sessions(sandbox, tool, protection):
     checkout, remote, _ = clone_pair(sandbox[0])

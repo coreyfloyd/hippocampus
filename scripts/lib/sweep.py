@@ -1548,9 +1548,10 @@ def plan_apply(section, row, session, index, directory, ask):
         return
     found = index['found'].get(handoff.session_item_identity(ledger_item(row)), [])
     row['sweep_failures'] = max((outcome.get('sweep_failures', 0) for _, outcome in found), default=0)
-    pending = next((outcome for _, outcome in found if outcome.get('sweep_escalation')), None)
+    pending = next(((ledger, outcome) for ledger, outcome in found if outcome.get('sweep_escalation')), None)
     if not prior and pending:
-        row.update(outcome='waiting', escalation=pending, reason=pending['reason'])
+        ledger, escalation = pending
+        row.update(outcome='waiting', ledger_session=ledger, escalation=escalation, reason=escalation['reason'])
         return
     if not prior and row['item_kind'] == 'lesson' and (protected_proposal(section, row, found, directory, ask)
                                                        or recorded_ask(section, row, found, directory, ask)):
@@ -3116,7 +3117,9 @@ def deliver_waiting_report(path):
         for row in rows:
             if row['ledger_session'] == session:
                 outcome = outcome_for(ledger_item(row), checklist.lessons.outcomes(handoff, session))
-                if outcome:
+                if outcome and outcome.get('sweep_escalation'):
+                    escalate_item(report, row, outcome['assessment'])
+                elif outcome:
                     settle_lesson(row, outcome)
                     if row['outcome'] == 'applied':
                         row.update(outcome='not pushed', error=outcome.get('error') or outcome.get('delivery'))

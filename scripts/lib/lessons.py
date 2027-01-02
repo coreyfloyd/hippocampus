@@ -215,6 +215,11 @@ def outcomes(module: Any, session_id: str) -> list[dict[str, Any]]:
     return list(latest.values())
 
 
+def _public_outcomes(module: Any, session_id: str) -> list[dict[str, Any]]:
+    return [{key: value for key, value in row.items() if key != "written_content"}
+            for row in outcomes(module, session_id)]
+
+
 def _record(module: Any, session_id: str, outcome: Mapping[str, Any]) -> None:
     module.append_ledger(session_id, {"kind": OUTCOME, "outcome": dict(outcome)})
 
@@ -223,7 +228,7 @@ def report_section(rows: Sequence[Mapping[str, Any]]) -> dict[str, list[dict[str
     section: dict[str, list[dict[str, Any]]] = {status: [] for status in STATUSES}
     for row in rows:
         section[row["status"]].append({key: value for key, value in row.items()
-                                       if key not in ("identity", "status", "edits") and value is not None})
+                                       if key not in ("identity", "status", "edits", "written_content") and value is not None})
     return section
 
 
@@ -513,6 +518,8 @@ def _apply_one(row: Mapping[str, Any]) -> dict[str, Any]:
             _edited(_blob(checkout, "HEAD", source.relative_to(checkout).as_posix())[1],
                     row["edits"], "committed file")
         if written:
+            outcome["written_content"] = {"before": (before or b"").hex(),
+                                          "head": _must(checkout, "rev-parse", "HEAD")}
             _atomic_edit(source, before, after)
         return {**outcome, "checkout": str(checkout), "branch": _text(branch),
                 "delivery": WRITTEN_WAITING if written else DELIVERY_WAITING,
@@ -854,7 +861,7 @@ def apply(handoff: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], module:
         ("dropped", "the lessons step skipped it") if item in dropped
         else ("applied", "the lessons step applied it")))
     module.retain_session_items(list(annotated.values()), session_id)
-    result["lesson_outcomes"] = outcomes(module, session_id)
+    result["lesson_outcomes"] = _public_outcomes(module, session_id)
     # Only the lessons this call asked about: the caller builds their asks and removes the key.
     result["new_skill_asked"] = [annotated[index] for index in asked]
     # Protected-target lessons this call proposed in an ask: none was written or committed.
@@ -1073,18 +1080,102 @@ def _undelivered(row: Mapping[str, Any]) -> str:
     return NOT_PUSHED if row.get("commit") else CARRIED
 
 
-def _edits_present(content: bytes, edits: Sequence[Mapping[str, str]]) -> bool:
-    for edit in edits:
-        new = edit["new"].encode()
-        old = edit.get("old", "").encode()
-        # An unchanged replacement can already contain the new text.
-        if new not in content or (old and old not in new and old in content):
-            return False
-    return True
+def _written_present(directory: Path, content: bytes, batches: Sequence[bytes] = ()) -> bool | None:
+    """Would merging the lesson change this version? A conflict proves neither answer."""
+    (directory / "current").write_bytes(content)
+    result = subprocess.run(["git", "merge-file", "-p", "current", "before", "after"],
+                            cwd=directory, capture_output=True, timeout=120,
+                            env={"PATH": os.environ["PATH"], "GIT_CONFIG_GLOBAL": os.devnull,
+                                 "GIT_CONFIG_SYSTEM": os.devnull, "GIT_CEILING_DIRECTORIES": str(directory.parent)})
+    if result.returncode == 0:
+        return result.stdout == content
+    if not 1 <= result.returncode <= 127:
+        raise LessonError("Git could not compare the written lesson")
+    if not batches:
+        return None
+    # A combined edit proves presence only; it cannot prove any individual edit absent.
+    after = (directory / "after").read_bytes()
+    try:
+        for batch in batches:
+            (directory / "after").write_bytes(batch)
+            if _written_present(directory, content) is True:
+                return True
+    finally:
+        (directory / "after").write_bytes(after)
+    return None
+
+
+def _only_adds_lines(before: bytes, after: bytes) -> bool:
+    """Every original line survives in order, regardless of line endings."""
+    remaining = iter(after.splitlines())
+    return all(any(candidate == line for candidate in remaining) for line in before.splitlines())
+
+
+def _saved_revision(clean: Path, relative: str, commit: str, content: bytes,
+                    row: Mapping[str, Any], links: Sequence[Mapping[str, Any]]) -> tuple[str | None, str | None]:
+    """Return a remote receipt, or the reason presence is uncertain. Neither means clean absence."""
+    evidence = row.get("written_content")
+    if not isinstance(evidence, dict) or not isinstance(evidence.get("before"), str):
+        return None, "Written lesson has no saved content evidence"
+    before = bytes.fromhex(evidence["before"])
+    directory = clean.parent
+    (directory / "before").write_bytes(before)
+    after = _edited(before, row["edits"], "saved file")
+    (directory / "after").write_bytes(after)
+    edits: dict[bytes, list[bytes]] = {}
+    for link in links:
+        if (link.get("target"), link.get("checkout"), link.get("branch")) != (row["target"], row["checkout"], row["branch"]):
+            continue
+        evidence_link = link.get("written_content")
+        if not isinstance(evidence_link, dict) or not isinstance(evidence_link.get("before"), str):
+            continue
+        try:
+            previous = bytes.fromhex(evidence_link["before"])
+            following = _edited(previous, link["edits"], "saved file")
+        except (KeyError, TypeError, ValueError, LessonError):
+            continue
+        if _only_adds_lines(previous, following):
+            edits.setdefault(previous, []).append(following)
+    batches: list[bytes] = []
+    seen = {before, after}
+    pending = [after] if _only_adds_lines(before, after) else []
+    while pending:
+        for following in edits.get(pending.pop(), []):
+            if following not in seen:
+                seen.add(following)
+                batches.append(following)
+                pending.append(following)
+    present = _written_present(directory, content, batches)
+    uncertain = present is None
+    if present:
+        return commit, None
+    # The clone is unshallow. Limit comparisons to recent changes to this file since the write.
+    head = evidence.get("head")
+    if head != commit:
+        if (not isinstance(head, str) or not re.fullmatch(r"[0-9a-f]{40,64}", head)
+                or _git(clean, "merge-base", "--is-ancestor", head, commit).returncode):
+            return None, "Cannot trace the remote branch back to the written lesson's starting commit"
+        history = _must(clean, "--literal-pathspecs", "rev-list", "--full-history", "-65",
+                        f"{head}..{commit}", "--", relative).splitlines()
+        for revision in history[:64]:
+            if revision == commit:
+                continue
+            historical = _written_present(directory, _blob(clean, revision, relative)[1], batches)
+            if historical:
+                return revision, None
+            uncertain = uncertain or historical is None
+        if len(history) > 64:
+            return None, "More than 64 revisions of this file since the lesson was written"
+    return None, "The lesson conflicts with a remote revision" if uncertain else None
 
 
 def confirm_waiting(module: Any, session_id: str) -> None:
-    for row in outcomes(module, session_id):
+    rows = outcomes(module, session_id)
+    if not any(row.get("delivery") == WRITTEN_WAITING for row in rows):
+        return
+    # Keep confirmed lessons as links, including those saved by another session.
+    links = [row for session in module.ledger_sessions() for row in outcomes(module, session)]
+    for row in rows:
         if row.get("delivery") != WRITTEN_WAITING:
             continue
         try:
@@ -1092,15 +1183,28 @@ def confirm_waiting(module: Any, session_id: str) -> None:
             relative = _inside(checkout, row["target"]).as_posix()
             remote = _remote(checkout, row["branch"])
             url = _clone_url(checkout, remote) if remote else ""
-            with tempfile.TemporaryDirectory() as directory, _clean_clone(url, Path(directory)) as clean:
-                commit = _must(clean, "rev-parse", f"refs/remotes/origin/{row['branch']}")
-                content = _blob(clean, commit, relative)[1]
-            if _edits_present(content, row["edits"]):
-                _record(module, session_id, {**row, "delivery": "pushed", "commit": commit, "error": None})
-            elif not _edits_present(Path(row["target"]).read_bytes() if Path(row["target"]).exists() else b"",
-                                    row["edits"]):
-                _record(module, session_id, {**row, "status": "failed", "delivery": None,
-                                            "error": "Written lesson lost from working file and remote branch; offer again"})
+            with tempfile.TemporaryDirectory() as temp, _clean_clone(url, Path(temp)) as clean:
+                tip = _must(clean, "rev-parse", f"refs/remotes/origin/{row['branch']}")
+                content = _blob(clean, tip, relative)[1]
+                commit, uncertain = _saved_revision(clean, relative, tip, content, row, links)
+                if commit:
+                    _record(module, session_id, {**row, "delivery": "pushed", "commit": commit, "error": None})
+                    continue
+                target = Path(row["target"])
+                working = target.read_bytes() if target.exists() else b""
+                if not uncertain and _written_present(Path(temp), working) is False:
+                    _record(module, session_id, {**row, "status": "failed", "delivery": None,
+                                                "error": "Written lesson lost from working file and remote branch; offer again"})
+                elif uncertain and working == content:
+                    question = f"Reassess or discard the lesson for {relative}: {row['change']}?"
+                    _record(module, session_id, {
+                        "identity": row["identity"], "status": "asked", "sweep_escalation": True,
+                        "reason": question, "assessment": {
+                            "question": question, "choices": ["reassess", "discard"],
+                            "recommendation": "reassess", "proposal": {"target": row["target"]},
+                            "evidence": f"Working and remote files match. {uncertain}."}})
+                elif uncertain and row.get("error") != uncertain:
+                    _record(module, session_id, {**row, "error": uncertain})
         except (LessonError, OSError, ValueError, subprocess.SubprocessError) as error:
             _record(module, session_id, {**row, "error": str(error)})
 
@@ -1250,7 +1354,7 @@ def deliver(module: Any, session_id: str, persist_bound: bool, rules: Mapping[st
             updates = [{"delivery": _undelivered(row), "error": str(error)} for row in group]
         for row, update in zip(group, updates):
             _record(module, session_id, {**row, **update})
-    return outcomes(module, session_id)
+    return _public_outcomes(module, session_id)
 
 
 if __name__ == "__main__":

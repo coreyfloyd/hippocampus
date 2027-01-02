@@ -2043,6 +2043,8 @@ normal knowledge-root delivery commits it. Other repositories stay **waiting for
 delivery**, with their checkout untouched. Neither waiting state consumes another
 apply slot or raises a failure ask. A missing written edit is offered again with
 its reason. Only remote confirmation or an open pull request settles the lesson.
+If Git cannot tell whether a written lesson was saved, the sweep asks whether to
+reassess or discard it.
 
 After the sandboxed agent ends, run `python3 scripts/lib/sweep.py deliver-waiting --report PATH` (one command line). It confirms knowledge-root commits, delivers
 other listed repositories through the lesson pull-request command in an isolated
