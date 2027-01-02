@@ -64,8 +64,9 @@ inspects the session surfaces read-only and repeats `inspect` with
 inspection does not report that session and either both its transcript and the
 journal have been quiet for more than 6 hours, or valid `ended_drivers` evidence
 proves that driver and all its descendants ended (see [evidence](../../docs/sweep.md)).
-Reinspect open sessions and both write times before using that proof. It is `live` when the session is open or
-either was written since. It is `unknown` when open sessions were not inspected,
+Reinspect open sessions and both write times before using that proof. It is `live` when the session is open, either file was written within the
+six-hour quiet interval without valid proof, or a driver transcript or unrelated
+journal write is newer than the stated end. It is `unknown` when open sessions were not inspected,
 a check failed, the journal names no session, no transcript is found, or the
 reservation or journal cannot be read. A completed run whose reservation was not
 released is `leftover`.

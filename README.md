@@ -134,6 +134,28 @@ retains failed delivery reasons and rechecks open sessions before archival.
 Installation does not update an external scheduler. See the
 [sweep guide](docs/sweep.md#waiting-lesson-delivery).
 
+### Session activity and sweep evidence
+
+Both tools expose the same shared interfaces from the installed runtime:
+
+| Interface | What it returns | Boundary |
+|---|---|---|
+| `handoff.py activity` | New, unchanged or unknown substantive activity; latest work time and diagnostic | Read-only; the caller chooses when to save. |
+| Sweep `ended_drivers` input | Optional proof for recovery before six quiet hours | Must match the reserved run and original driver, confirm all descendants ended, and pass fresh open-session and write-time checks. |
+| Sweep `protection_evidence` output | Open and retained subjects, activity, uncommitted work, nested subjects and errors | Unknown observations grant no cleanup permission; evidence authorizes no deletion. |
+
+```bash
+python3 scripts/lib/handoff.py activity --session-id ID --harness codex
+python3 scripts/lib/handoff.py activity --session-id ID --harness claude --last-pass TIME
+```
+
+`TIME` includes a timezone. Only work strictly after it is new; first use counts
+work before enrolment. Missing or unreadable evidence is unknown. Existing due
+queries remain available, and these interfaces schedule nothing. See the
+[activity contract](INTERFACE.md#read-only-session-activity),
+[recovery proof](docs/sweep.md) and
+[protection evidence](docs/sweep.md#protection-evidence).
+
 ## What it remembers
 
 | Area | What it keeps | Where it lives | Skills |
