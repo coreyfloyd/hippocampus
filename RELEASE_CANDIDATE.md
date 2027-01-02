@@ -3,7 +3,7 @@
 ## Scope
 
 Prepare Claude Code and Codex metadata and documentation for the complete
-`v0.23.1..fix/821-sequential-edits` range. This patch release gives swept lessons
+range since `v0.23.1`. This patch release gives swept lessons
 and knowledge explicit endings, preserves accepted lessons when Git metadata is
 read-only, and replaces context restart instructions with an optional save
 reminder. It is separate from the Public launch milestone.
@@ -49,8 +49,7 @@ reminder. It is separate from the Public launch milestone.
 ## Compatibility and operation
 
 No required profile or saved-state migration from 0.23.1. `auto_apply` and
-`owed_asks` remain off by default. This release does not declare the optional
-owed-work route ready; its joint live test remains separate.
+`owed_asks` remain off by default.
 
 Whoever schedules the sweep must run the following after-sweep command **outside
 the sandbox**, after the sandboxed agent ends, using that run's report path:
@@ -114,5 +113,4 @@ it and self-started checkpoint admission. The old ownership setting
 `HIPPOCAMPUS_CONTROLLER_OWNED` and hook field `controller_owned` no longer have
 any effect. The five-minute self-started checkpoint bound remains.
 
-`owed_asks` stays off by default and still awaits its separate joint live test.
-This release does not announce the Public launch.
+`owed_asks` stays off by default. This release does not announce the Public launch.
