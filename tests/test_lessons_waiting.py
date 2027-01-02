@@ -542,6 +542,36 @@ def test_receipt_through_ours_merge(tmp_path, monkeypatch):
     assert result['commit'] == receipt
 
 
+@pytest.mark.parametrize('before,changed', [
+    (b'Base\r\n', b'Base\n'), (b'Base\n', b'Base\r\n'),
+], ids=['crlf-to-lf', 'lf-to-crlf'])
+def test_linked_line_ending_reversal_before_first_save_is_not_saved(tmp_path, monkeypatch,
+                                                                  before, changed):
+    import runpy
+    sweep = runpy.run_path(str(Path(__file__).parents[1] / 'scripts/lib/sweep.py'))
+    handoff = sweep['handoff']
+    monkeypatch.setenv('HANDOFF_LEDGER_DIR', str(tmp_path / 'ledger'))
+    lessons, checkout, target, first = written_lesson(
+        tmp_path, monkeypatch, before,
+        [{'old': before.decode(), 'new': changed.decode()}])
+    assert target.read_bytes() == changed
+    lessons._record(handoff, 'first', first)
+    second = dict(row(1, target), edits=[
+        {'old': changed.decode(), 'new': before.decode()}, {'new': 'Other'}])
+    lessons._record(handoff, 'second', dict(second, **lessons._apply_one(second),
+                                           identity=['second'], status='applied'))
+    expected = before + b'Other\n'
+    assert target.read_bytes() == expected
+    receipt = save(checkout)
+    assert lessons._blob(checkout, receipt, 'rules.md')[1] == expected
+    lessons.confirm_waiting(handoff, 'first')
+    result = lessons.outcomes(handoff, 'first')[0]
+    assert result.get('delivery') != 'pushed', result
+    assert result.get('commit') is None
+    assert result['status'] == 'asked', result
+    assert result['sweep_escalation']
+
+
 @pytest.mark.parametrize('before,first_edits,second_edits', [
     (b'Base\n', [{'new': 'Rule'}], [{'old': 'Rule', 'new': 'Revised'}]),
     (b'Base\n', [{'new': 'Rule'}], [{'old': 'Base\nRule', 'new': 'Base\nOther'}]),

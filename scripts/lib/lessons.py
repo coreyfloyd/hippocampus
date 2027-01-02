@@ -1106,9 +1106,11 @@ def _written_present(directory: Path, content: bytes, batches: Sequence[bytes] =
 
 
 def _only_adds_lines(before: bytes, after: bytes) -> bool:
-    """Every original line survives in order, regardless of line endings."""
-    remaining = iter(after.splitlines())
-    return all(any(candidate == line for candidate in remaining) for line in before.splitlines())
+    """Preserve original lines byte-for-byte, allowing an unterminated last line to gain an ending."""
+    remaining = iter(after.splitlines(keepends=True))
+    return all(any(candidate == line or (not line.endswith((b'\r', b'\n'))
+                                        and candidate.rstrip(b'\r\n') == line)
+                   for candidate in remaining) for line in before.splitlines(keepends=True))
 
 
 def _saved_revision(clean: Path, relative: str, commit: str, content: bytes,
