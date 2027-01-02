@@ -440,6 +440,20 @@ def last_activity(session_id: str, harness: str | None = None) -> datetime | Non
     return latest
 
 
+def session_activity(session_id: str, harness: str, last_pass: str | None = None) -> dict[str, Any]:
+    """Read activity evidence without choosing timing, exclusions or actions."""
+    boundary = _aware_time(last_pass, "--last-pass") if last_pass else None
+    try:
+        latest = last_activity(session_id, harness)
+    except (ValueError, OSError) as error:
+        return {"activity": "unknown", "changed": None, "last_activity_at": None,
+                "error": str(error)}
+    changed = latest is not None and (boundary is None or latest > boundary)
+    return {"activity": "new" if changed else "unchanged", "changed": changed,
+            "last_activity_at": latest.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+            if latest else None, "error": None}
+
+
 # Earlier Codex passes leave margin for scheduler ticks; cache hits still depend on retention and prefix matching.
 IDLE_MINUTES = {"claude": 50, "codex": 20}
 
@@ -3253,6 +3267,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             match.add_argument("--job-id", default="")
             match.add_argument("--record", default="")
     sub.add_parser("keep-warm-wait").add_argument("path")
+    activity = sub.add_parser("activity", help="Read substantive session activity without scheduling decisions")
+    activity.add_argument("--session-id", required=True)
+    activity.add_argument("--harness", choices=("claude", "codex"), required=True)
+    activity.add_argument("--last-pass", default="")
     due = sub.add_parser("durable-due", help="Print whether a scheduled durable pass is due for a session")
     due.add_argument("--session-id", required=True)
     due.add_argument("--harness", choices=("claude", "codex"), required=True)
@@ -3365,6 +3383,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             finally:
                 signal.setitimer(signal.ITIMER_REAL, 0)
                 signal.signal(signal.SIGALRM, previous)
+        elif args.command == "activity":
+            answer = session_activity(args.session_id, args.harness, args.last_pass)
+            print(json.dumps(answer))
+            return 1 if answer["activity"] == "unknown" else 0
         elif args.command == "durable-due":
             try:
                 print(json.dumps(durable_due(args.session_id, args.harness, args.enrolled, args.last_pass,

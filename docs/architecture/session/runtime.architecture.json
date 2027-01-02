@@ -357,6 +357,7 @@
       "dot": "emerald",
       "title": "Spine and shared storage",
       "items": [
+        "Read-only activity queries share provider transcript and maintenance filtering; callers compare strictly after last pass and choose timing. Unknown evidence permits no action; durable-due remains available.",
         "Spine: record, knowledge, lessons, persist, handoff. The first four are slots.",
         "The checklist engine checks and composes; it does not execute skills or write a handoff.",
         "Handoffs, ledger, compaction backups and checklist state live outside either tool's data area.",

@@ -92,7 +92,8 @@ The pre-compaction hook preserves real work from retained facts.
 Hooks also warn you when context passes 50%,
 restore the handoff after compaction, and suggest a wrap after a
 commit, push or passing test run. The [session guide](docs/session-guide.md)
-covers every skill, hook and file the package writes.
+covers every skill, hook and file the package writes. See its
+[scheduling rule](docs/session-guide.md#scheduling) for recurring work.
 At 50% context, both providers remind the session once to save durable progress
 and write a checkpoint, rearming below 50%. A self-started pass requires that
 reminder and has a nonrenewable five-minute budget, including preparation.

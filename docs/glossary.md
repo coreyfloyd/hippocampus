@@ -4,6 +4,13 @@ Defines the shared knowledge and session-memory vocabulary.
 
 ## Language
 
+**Session activity**:
+Read-only evidence of the latest substantive work in a provider transcript. The
+activity query distinguishes new work strictly after an optional last pass,
+unchanged evidence and unknown evidence. First use counts work before enrolment;
+maintenance turns and their skill loaders do not count. The caller owns timing.
+
+
 **Current-state edit**:
 A direct correction of a fact about how things are now on the wiki page that owns it, without compile, where the change is authorized and local policy permits. It cites evidence for that exact claim and ends with the same index, session cache and operation log upkeep as a compile. A conclusion drawn from sources is never a current-state edit. The Karpathy-wiki contract holds the rule.
 _Avoid_: hand edit, manual compile

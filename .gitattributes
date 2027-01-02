@@ -10,3 +10,6 @@
 docs/implementation/review-r*-* export-ignore
 docs/implementation/.review-r*-*.guard export-ignore
 docs/implementation/*-review-response-brief.md export-ignore
+
+# The maintainer ticket workflow is not part of the installed package.
+temporal/ export-ignore

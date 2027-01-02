@@ -481,3 +481,8 @@ Sweep recovery uses the same installed `scripts/lib/sweep.py` and sweep skill
 for both tools. Supervisor proof is optional evidence on the existing
 `--open-sessions` interface, documented in [Sweep](sweep.md); it requires no
 new setting, registration or scheduled job.
+
+The installed shared `scripts/lib/handoff.py activity` command exposes read-only
+session activity in Claude Code and Codex without new settings or registration.
+See the [activity interface](../INTERFACE.md#read-only-session-activity) for flags,
+results and unknown-evidence diagnostics. Existing due queries remain available.

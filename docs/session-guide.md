@@ -56,6 +56,27 @@ commands; in Codex, invoke the skill by its name, for example `Use checkpoint`.
 `handoff-prompt` produces a prompt to copy; it does not write the stored handoff.
 `wip` reports within-session state; `pickup` handles a cold start.
 
+## Scheduling
+
+Work worth running on a schedule is a Hippocampus skill. Your own scheduler
+chooses when to run it; saving progress, pickup, wrap and sweep need no agent
+manager. This applies equally to Claude Code and Codex.
+
+These skills suit a schedule; use the Claude Code command below or invoke the
+same skill by name in Codex:
+
+| Skill in Codex | Claude Code command |
+|---|---|
+| `sweep` | `/hippocampus:sweep` |
+| `improve-harness memory sweep` | `/hippocampus:improve-harness memory sweep` |
+| `slim-unattended` | `/hippocampus:slim-unattended` |
+| `wiki-audit` | `/hippocampus:wiki-audit` |
+
+For now, the scheduler must also run the after-sweep
+[`sweep.py deliver-waiting`](sweep.md#waiting-lesson-delivery) command and
+[`ledger-prune`](../INTERFACE.md#ledger-pruning). Moving these commands into
+the sweep is planned in [#375](https://github.com/coreyfloyd/hippocampus/issues/375).
+
 ## How the skills fit together
 
 ### Context is getting tight
@@ -940,3 +961,8 @@ settle as filed or done. Ask links use read-only waiting status: answered/resolv
 links leave successor handoffs, while uncertain reads preserve them. Missing ask
 filing prerequisites stop pickup before ticket comments. A later ask failure names
 its own outcome and retains the successful ticket receipt for safe retry.
+
+The installed shared `scripts/lib/handoff.py activity` command exposes read-only
+session activity in Claude Code and Codex without new settings or registration.
+See the [activity interface](../INTERFACE.md#read-only-session-activity) for flags,
+results and unknown-evidence diagnostics. Existing due queries remain available.
