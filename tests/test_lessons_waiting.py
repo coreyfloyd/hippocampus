@@ -61,9 +61,12 @@ class Store:
         self.rows.append(record)
 
 
-def test_delivery_retry_and_no_checkout_hook(tmp_path, monkeypatch):
+@pytest.mark.parametrize("relative_remote", [False, True])
+def test_delivery_retry_and_no_checkout_hook(tmp_path, monkeypatch, relative_remote):
     lessons = load_lessons_module()
     checkout, remote, _ = clone_pair(tmp_path)
+    if relative_remote:
+        git(checkout, 'remote', 'set-url', 'origin', '../' + remote.name)
     hook_marker = tmp_path / 'hook-ran'
     hook = checkout / '.git/hooks/pre-commit'
     hook.write_text(f'#!/bin/sh\ntouch "{hook_marker}"\n')
@@ -90,9 +93,12 @@ def test_delivery_retry_and_no_checkout_hook(tmp_path, monkeypatch):
     assert len(store.rows) == count
 
 
-def test_remote_confirmation_and_lost_edit(tmp_path):
+@pytest.mark.parametrize("relative_remote", [False, True])
+def test_remote_confirmation_and_lost_edit(tmp_path, relative_remote):
     lessons = load_lessons_module()
-    checkout, _, _ = clone_pair(tmp_path)
+    checkout, remote, _ = clone_pair(tmp_path)
+    if relative_remote:
+        git(checkout, 'remote', 'set-url', 'origin', '../' + remote.name)
     target = checkout / 'rules.md'
     outcome = dict(row(0, target), identity=['test'], status='applied', checkout=str(checkout),
                    branch='main', delivery=lessons.WRITTEN_WAITING)

@@ -1091,7 +1091,7 @@ def confirm_waiting(module: Any, session_id: str) -> None:
             checkout = Path(row["checkout"])
             relative = _inside(checkout, row["target"]).as_posix()
             remote = _remote(checkout, row["branch"])
-            url = _must(checkout, "remote", "get-url", remote) if remote else ""
+            url = _clone_url(checkout, remote) if remote else ""
             with tempfile.TemporaryDirectory() as directory, _clean_clone(url, Path(directory)) as clean:
                 commit = _must(clean, "rev-parse", f"refs/remotes/origin/{row['branch']}")
                 content = _blob(clean, commit, relative)[1]
@@ -1103,6 +1103,14 @@ def confirm_waiting(module: Any, session_id: str) -> None:
                                             "error": "Written lesson lost from working file and remote branch; offer again"})
         except (LessonError, OSError, ValueError, subprocess.SubprocessError) as error:
             _record(module, session_id, {**row, "error": str(error)})
+
+
+def _clone_url(checkout: Path, remote: str) -> str:
+    url = _must(checkout, "remote", "get-url", remote)
+    # Local paths are relative to the source checkout, not the temporary clone.
+    if ":" not in url and not Path(url).is_absolute():
+        return str((checkout / url).resolve())
+    return url
 
 
 @contextmanager
@@ -1152,7 +1160,7 @@ def deliver_waiting(module: Any, session_id: str, rules: Mapping[str, Any]) -> N
             if not remote or not _requires_pull_request(checkout, remote, rules):
                 raise LessonError("repository is not listed under lesson-pull-requests")
             with tempfile.TemporaryDirectory() as directory, _clean_clone(
-                    _must(checkout, "remote", "get-url", remote), Path(directory)) as clean:
+                    _clone_url(checkout, remote), Path(directory)) as clean:
                 mapped = {**row, "target": str(clean / relative)}
                 updates = _pull_requests(clean, "origin", session_id, [mapped], rules["command"])
             update = updates[0]
