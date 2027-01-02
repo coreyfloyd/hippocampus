@@ -22,6 +22,9 @@ Describe the optional memory layer too: a `memory/` folder for agent memories th
 
 Explain the main flow: research creates an inline answer or an artifact; an approved distribution step moves useful findings to the wiki, named targets or follow-up work. `wiki-compile` and `wiki-audit` compile and audit the wiki. Wikilinks are a portable Markdown convention; no particular editor is required, and Obsidian is one optional client for browsing the result.
 
+For recurring work, point the user to the session guide’s
+[scheduling rule](../../docs/session-guide.md#scheduling).
+
 ## Inspect before asking
 
 Run `python3 <package-root>/scripts/knowledge_setup.py plan`, where the package root is two directories above this skill's real directory; Claude Code and Codex run the same command. It reads the configured knowledge profile (`${XDG_CONFIG_HOME:-~/.config}/hippocampus/profile.md`) and the paths it names, writes nothing, and reports `status` (`complete` or `incomplete`), `needs` (values only the user can supply), `conflicts`, and the exact proposed changes. Distinguish among:
