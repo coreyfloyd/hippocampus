@@ -832,7 +832,7 @@ such a file with nothing written, so no hand edit is lost. Edits outside the blo
 `--approve-codex-hook-trust`); the plugin does not. Both uninstallers remove it. Shell
 commands that write a composed file are not refused.
 
-Checkpoint writes, fresh sessions, context guards, pre-compaction and restore
+Checkpoint writes, context guards, pre-compaction and restore
 never arm or renew timers. Explicit keep-warm allows at most two wakes, at about
 55 and 110 minutes from activation. The first empty wake switches off and writes
 no handoff; a productive wake permits a checkpoint and at most one more wake.
@@ -853,14 +853,12 @@ rearming below 50%. Its locked atomic record lives beside timer records as
 `<encoded-session>.context-guard.json`. Invalid or unavailable state fails closed
 through hook stderr without repeating checkpoint instructions.
 
-Launchers for either provider supply explicit `controller_owned` boolean in the
-hook payload or `HIPPOCAMPUS_CONTROLLER_OWNED=true|false` in the session environment.
-Payload identity takes precedence. Missing or invalid ownership gives a field
-diagnostic and one threshold warning per crossing with no checkpoint or restart
-guidance; it cannot start a self-started checkpoint pass. `true` leaves checkpoint and restart decisions
-to the controller; `false` retains provider-specific restart guidance under the
-checkpoint skill's five-minute bound. Both adapters use the shared guard and
-inherit the launcher environment. Repository names never establish ownership.
+At 50% context, both providers remind the session once to save durable progress
+and write a checkpoint, rearming below 50%. A self-started pass requires that
+reminder and has a nonrenewable five-minute budget, including preparation.
+`HIPPOCAMPUS_SAVE_REMINDER=false` disables the context message and refuses pass
+admission without consuming a pass. Unset or `true` enables the reminder; any
+other value enables it with one stderr diagnostic naming the setting.
 
 For self-started checkpoints only, `handoff.py checkpoint-pass --begin --session-id ID`
 starts the nonrenewable monotonic five-minute budget before preparation. It first
@@ -1968,22 +1966,17 @@ only as a fallback to locate a missing source, then verify it through the reader
 
 Sweep skips exact typed and untyped identities with settlement receipts, counting them in the handoff report, including spilled items. A written typed copy kept open after an earlier receipt is named and prevents archival. With auto-apply enabled, a settled lesson or knowledge ledger entry is not offered and its delivery is completed through its native apply step.
 
-### Context guard ownership and self-started checkpoint budget
+### Context save reminder and self-started checkpoint budget
 
-Both provider hook paths accept an explicit boolean `controller_owned` in the hook
-payload, or the launcher's `HIPPOCAMPUS_CONTROLLER_OWNED=true|false` environment
-value. The payload wins. Launchers must supply the ownership for the calling session;
-it must not be inferred from subject, directory or model. Missing or invalid ownership
-reports `controller_owned` on stderr, emits the threshold warning once per crossing with no
-checkpoint or restart directive, and names `HIPPOCAMPUS_CONTROLLER_OWNED=false`. Codex relays these
-diagnostics; Claude's shared command writes them directly.
+At 50% context, both providers remind the session once to save durable progress
+and write a checkpoint, rearming below 50%. A self-started pass requires that
+reminder and has a nonrenewable five-minute budget, including preparation.
+`HIPPOCAMPUS_SAVE_REMINDER=false` disables the context message and refuses pass
+admission without consuming a pass. Unset or `true` enables the reminder; any
+other value enables it with one stderr diagnostic naming the setting.
 
-The guard stores a locked, atomically replaced warning flag under the existing
-session state directory's `context-guard` subdirectory, keyed by the SHA-256 of the
-exact session ID. At or above 50% only the armed-to-warned transition emits; any
-reading below 50% rearms. Invalid identity or state fails closed with diagnostics.
-Controller-owned sessions receive a threshold notice only. Ordinary sessions follow
-the checkpoint skill's five-minute self-started pass before provider restart guidance.
+The guard stores a locked, atomically replaced warning flag beside timer records,
+keyed by the exact session ID. Invalid state fails closed with diagnostics.
 The shared `scripts/lib/context_checkpoint.py` begin/run/status command owns its
 monotonic deadline and bounded subprocess groups; it never retries failed steps or
 renews an existing pass. Saved progress is retained on failure or expiry.

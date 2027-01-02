@@ -24,7 +24,7 @@ def guard(tmp_path, monkeypatch):
     transcript = tmp_path / 'transcript'
     transcript.write_text(' ' * (512 * 1024))
     monkeypatch.setattr(h, 'transcript_usage', lambda *a: (80, 100))
-    return {'session_id': 'one', 'transcript_path': str(transcript), 'controller_owned': False}
+    return {'session_id': 'one', 'transcript_path': str(transcript)}
 
 
 @pytest.mark.parametrize('provider', ['claude', 'codex'])
@@ -63,16 +63,38 @@ h.context_guard(json.loads(sys.argv[2]))
         assert ''.join(pool.map(invoke, range(8))).count('CONTEXT USAGE') == 1
 
 
-def test_missing_ownership_fails_closed(guard, capsys, monkeypatch):
-    guard.pop('controller_owned')
-    monkeypatch.delenv('HIPPOCAMPUS_CONTROLLER_OWNED', raising=False)
+@pytest.mark.parametrize('provider', ['claude', 'codex'])
+@pytest.mark.parametrize('value', ['false', 'invalid', 'true'])
+def test_reminder_switch(guard, capsys, monkeypatch, provider, value):
+    monkeypatch.setenv('HIPPOCAMPUS_HARNESS', provider)
+    monkeypatch.setenv('HIPPOCAMPUS_SAVE_REMINDER', value)
     h.context_guard(guard)
+    first = capsys.readouterr()
+    h.context_guard(guard)
+    assert capsys.readouterr() == ('', '')
+    if value == 'false':
+        assert not first.out
+        with pytest.raises(ValueError, match='enabled save reminder'):
+            h.checkpoint_pass('one', None, begin=True)
+        assert not h.timer_file('one', '.checkpoint-pass.json').exists()
+        assert not h.read_json(str(h.timer_file('one', '.context-guard.json'))).get('pass_started')
+    else:
+        assert 'handoff_checkpoint' in first.out
+        assert bool(first.err) == (value == 'invalid')
+        if first.err:
+            assert 'HIPPOCAMPUS_SAVE_REMINDER' in first.err
+        assert h.checkpoint_pass('one', None, begin=True) == 0
+
+
+@pytest.mark.parametrize('value', [True, False, 'invalid'])
+def test_leftover_state_and_environment(guard, monkeypatch, capsys, value):
+    monkeypatch.setenv('HIPPOCAMPUS_CONTROLLER_OWNED', str(value).lower())
+    h.atomic_write(str(h.timer_file('one', '.context-guard.json')),
+                   {'warned': False, 'controller_owned': value})
+    h.context_guard(dict(guard, controller_owned=value))
     result = capsys.readouterr()
-    assert 'controller_owned' in result.err
-    assert 'CONTEXT USAGE' in result.out
-    assert '/clear' not in result.out and 'fresh session' not in result.out
-    with pytest.raises(ValueError, match='user-owned'):
-        h.checkpoint_pass('one', None, begin=True)
+    assert 'handoff_checkpoint' in result.out and not result.err
+    assert 'controller_owned' not in h.read_json(str(h.timer_file('one', '.context-guard.json')))
 
 
 def test_deadline_includes_preparation_and_prevents_retry(guard, monkeypatch):
@@ -244,3 +266,12 @@ def test_missing_boot_identity_does_not_consume_pass(guard, monkeypatch):
     monkeypatch.setattr(h, 'checkpoint_boot_id', lambda: 'controlled-boot')
     assert h.checkpoint_pass('one', None, begin=True) == 0
     assert h.checkpoint_pass('one', []) == 0
+
+
+def test_off_refuses_even_after_reminder_was_shown(guard, monkeypatch):
+    h.context_guard(guard)
+    monkeypatch.setenv('HIPPOCAMPUS_SAVE_REMINDER', 'false')
+    with pytest.raises(ValueError, match='enabled save reminder'):
+        h.checkpoint_pass('one', None, begin=True)
+    assert not h.timer_file('one', '.checkpoint-pass.json').exists()
+    assert not h.read_json(str(h.timer_file('one', '.context-guard.json'))).get('pass_started')

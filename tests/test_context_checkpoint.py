@@ -53,7 +53,7 @@ h.context_guard({'session_id': sys.argv[3], 'transcript_path': sys.argv[6],
     assert 'CONTEXT USAGE' in invoke()
     controlled = invoke('two', owned='true')
     assert 'CONTEXT USAGE' in controlled
-    assert 'checkpoint' not in controlled and '/clear' not in controlled
+    assert 'handoff_checkpoint' in controlled and '/clear' not in controlled
     assert 'fresh session' not in controlled
     for invalid in ('missing', 'invalid'):
         session = 'ownership-' + invalid
