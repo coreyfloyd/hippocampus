@@ -127,3 +127,32 @@ def test_untrusted_waiting_target_refused(tmp_path, monkeypatch, kind):
     result = lessons.outcomes(store, 'session')[0]
     assert result['delivery'] == lessons.DELIVERY_WAITING
     assert result['error']
+
+
+def test_replacement_confirmation_requires_remote_edit(tmp_path):
+    lessons = load_lessons_module()
+    checkout, _, _ = clone_pair(tmp_path)
+    target = checkout / 'rules.md'
+    target.write_text('Do not run tests\n')
+    git(checkout, 'add', '.')
+    git(checkout, 'commit', '-qm', 'original rule')
+    git(checkout, 'push', '-q')
+    outcome = dict(row(0, target), identity=['replacement'], status='applied', checkout=str(checkout),
+                   branch='main', delivery=lessons.WRITTEN_WAITING,
+                   edits=[{'old': 'Do not run tests', 'new': 'run tests'}])
+    target.write_text('run tests\n')
+    store = Store(outcome)
+    lessons.confirm_waiting(store, 'session')
+    assert lessons.outcomes(store, 'session')[0]['delivery'] == lessons.WRITTEN_WAITING
+    git(checkout, 'add', '.')
+    git(checkout, 'commit', '-qm', 'replacement')
+    git(checkout, 'push', '-q')
+    lessons.confirm_waiting(store, 'session')
+    assert lessons.outcomes(store, 'session')[0]['delivery'] == 'pushed'
+    target.write_text('Do not run tests\n')
+    git(checkout, 'add', '.')
+    git(checkout, 'commit', '-qm', 'restore rule')
+    git(checkout, 'push', '-q')
+    store = Store(outcome)
+    lessons.confirm_waiting(store, 'session')
+    assert lessons.outcomes(store, 'session')[0]['status'] == 'failed'

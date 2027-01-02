@@ -1068,6 +1068,16 @@ def _undelivered(row: Mapping[str, Any]) -> str:
     return NOT_PUSHED if row.get("commit") else CARRIED
 
 
+def _edits_present(content: bytes, edits: Sequence[Mapping[str, str]]) -> bool:
+    for edit in edits:
+        new = edit["new"].encode()
+        old = edit.get("old", "").encode()
+        # An unchanged replacement can already contain the new text.
+        if new not in content or (old and old not in new and old in content):
+            return False
+    return True
+
+
 def confirm_waiting(module: Any, session_id: str) -> None:
     for row in outcomes(module, session_id):
         if row.get("delivery") != WRITTEN_WAITING:
@@ -1081,10 +1091,10 @@ def confirm_waiting(module: Any, session_id: str) -> None:
                 clean = _clean_clone(url, Path(directory))
                 commit = _must(clean, "rev-parse", f"refs/remotes/origin/{row['branch']}")
                 content = _blob(clean, commit, relative)[1]
-            if all(edit["new"].encode() in content for edit in row["edits"]):
+            if _edits_present(content, row["edits"]):
                 _record(module, session_id, {**row, "delivery": "pushed", "commit": commit, "error": None})
-            elif not all(edit["new"].encode() in (Path(row["target"]).read_bytes() if Path(row["target"]).exists() else b"")
-                         for edit in row["edits"]):
+            elif not _edits_present(Path(row["target"]).read_bytes() if Path(row["target"]).exists() else b"",
+                                    row["edits"]):
                 _record(module, session_id, {**row, "status": "failed", "delivery": None,
                                             "error": "Written lesson lost from working file and remote branch; offer again"})
         except (LessonError, OSError, ValueError, subprocess.SubprocessError) as error:

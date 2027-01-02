@@ -1756,7 +1756,7 @@ def test_failed_approved_capture_keeps_proposal_and_ask(sandbox, tool, failure):
     assert not (root / 'wiki/other.md').exists()
 
 
-@pytest.mark.parametrize('confirmation', ['deliver-waiting', 'next-sweep'])
+@pytest.mark.parametrize('confirmation', ['deliver-waiting', 'next-sweep', 'resumed'])
 def test_readonly_knowledge_waits_for_outside_push(sandbox, tool, confirmation):
     checkout, remote, _ = clone_pair(sandbox[0])
     source(sandbox, PRODUCER, loops=[lesson()])
@@ -1782,11 +1782,15 @@ def test_readonly_knowledge_waits_for_outside_push(sandbox, tool, confirmation):
     git(checkout, 'add', '.')
     git(checkout, 'commit', '-qm', 'outside commit')
     git(checkout, 'push', '-q')
-    if confirmation == 'deliver-waiting':
+    if confirmation == 'resumed':
+        config = json.loads(sandbox[2].read_text())
+        config['sweep']['open_session_checks'] = ['echo ' + PRODUCER]
+        sandbox[2].write_text(json.dumps(config))
+    if confirmation in ('deliver-waiting', 'resumed'):
         command(sandbox, 'deliver-waiting', '--report', payload['report'])
         before = Path(payload['report']).read_bytes()
         command(sandbox, 'deliver-waiting', '--report', payload['report'])
         assert Path(payload['report']).read_bytes() == before
     else:
         finish(sandbox, start(sandbox), agent(assessment(target)))
-    assert archived(sandbox, PRODUCER)
+    assert archived(sandbox, PRODUCER) == (confirmation != 'resumed')

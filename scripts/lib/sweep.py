@@ -3127,7 +3127,17 @@ def deliver_waiting_report(path):
                                       if row.get('applied_kind') == 'lesson' and row['outcome'] == 'written']
         section['lessons_not_pushed'] = [row for row in section['filing_outcomes']
                                          if row.get('applied_kind') == 'lesson' and row['outcome'] == 'not pushed']
-    archive_settled_handoffs(report, report['discovery'], save)
+    config = settings()
+    discovery = report['discovery']
+    checks = open_session_checks(config, discovery.get('open_session_evidence', read_open_sessions(None)))
+    report['open_session_checks'] = [checks]
+    current = discover('all', config, datetime.now(timezone.utc))
+    failed = checks['failed'] or any(error.get('blocks_sweep') for error in current['errors'])
+    active = {candidate['path'] for candidate in current['candidates'] if not candidate['abandoned']}
+    for candidate in discovery['candidates']:
+        if failed or candidate['path'] in active or candidate['session_id'] in checks['session_ids']:
+            candidate['abandoned'] = False
+    archive_settled_handoffs(report, discovery, save)
     save()
     return report
 
