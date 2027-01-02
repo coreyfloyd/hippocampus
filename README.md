@@ -99,6 +99,39 @@ reminder and has a nonrenewable five-minute budget, including preparation.
 `HIPPOCAMPUS_SAVE_REMINDER=false` disables the context message and refuses pass
 admission without consuming a pass. Unset or `true` enables the reminder; any
 other value enables it with one stderr diagnostic naming the setting.
+The old `HIPPOCAMPUS_CONTROLLER_OWNED` setting and `controller_owned` hook field
+no longer affect the reminder.
+
+### Sweep outcomes and delivery
+
+With `auto_apply` enabled, an act sweep gives assessed lessons and knowledge
+these outcomes:
+
+| Outcome | What happens next |
+|---|---|
+| Applied | A receipt confirms the change. |
+| Discarded | A reason is recorded. |
+| Escalated | One item-specific ask waits for the owner's choice and takes no apply slot. |
+| Failed | The first failure is retried; a second consecutive failure escalates. Missing or uncertain results leave the item open without changing the failure count. |
+
+When Git metadata is read-only, knowledge-root lessons are **written, waiting
+for their commit**, preserving existing edits. Other repositories stay **waiting
+for delivery**, with their checkout untouched. Both wait without another apply
+slot. Protected files still require their owner's action.
+
+Whoever schedules the sweep must run the after-sweep command outside the
+sandbox after the sandboxed agent ends, from the installed runtime directory
+with the sweep's configuration and bindings:
+
+```bash
+python3 scripts/lib/sweep.py deliver-waiting --report PATH
+```
+
+`PATH` is that run's report. The command confirms knowledge-root commits,
+delivers other repositories through the configured lesson pull-request command,
+retains failed delivery reasons and rechecks open sessions before archival.
+Installation does not update an external scheduler. See the
+[sweep guide](docs/sweep.md#waiting-lesson-delivery).
 
 ## What it remembers
 
