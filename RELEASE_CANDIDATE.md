@@ -110,6 +110,4 @@ names recurring skills in both tools: the scheduler supplies their timing.
 After-sweep delivery and ledger pruning remain caller responsibilities until
 [issue 375](https://github.com/coreyfloyd/hippocampus/issues/375).
 
-No profile or saved-state migration is required from the frozen 0.23.2 candidate.
-This release follows that candidate without claiming it is published, and does
-not announce the Public launch. Agent-management retirement comes later.
+No profile or saved-state migration is required from 0.23.2.
