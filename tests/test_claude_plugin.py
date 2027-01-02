@@ -255,9 +255,9 @@ def test_a_session_with_no_ownership_is_warned_once_per_crossing(tmp_path, home,
                    permission_mode="default", prompt="carry on", **ownership)
     warned = "".join(fire("UserPromptSubmit", payload, env))
     assert warned.startswith("CONTEXT USAGE: 54% of context window")
-    assert 'Session ownership is not set' in warned
-    assert 'HIPPOCAMPUS_CONTROLLER_OWNED=false' in warned
-    for banned in ('/clear', 'fresh session', 'handoff_checkpoint', 'checkpoint-pass', 'save durable progress'):
+    assert 'handoff_checkpoint' in warned
+    assert 'checkpoint-pass' in warned
+    for banned in ('/clear', 'fresh session', 'restart'):
         assert banned not in warned
     assert fire("UserPromptSubmit", payload, env) == []
 

@@ -93,9 +93,12 @@ Hooks also warn you when context passes 50%,
 restore the handoff after compaction, and suggest a wrap after a
 commit, push or passing test run. The [session guide](docs/session-guide.md)
 covers every skill, hook and file the package writes.
-The 50% warning tells you to checkpoint only when
-`HIPPOCAMPUS_CONTROLLER_OWNED=false`. Set it in the environment you start Claude
-Code or Codex from, for sessions you run yourself.
+At 50% context, both providers remind the session once to save durable progress
+and write a checkpoint, rearming below 50%. A self-started pass requires that
+reminder and has a nonrenewable five-minute budget, including preparation.
+`HIPPOCAMPUS_SAVE_REMINDER=false` disables the context message and refuses pass
+admission without consuming a pass. Unset or `true` enables the reminder; any
+other value enables it with one stderr diagnostic naming the setting.
 
 ## What it remembers
 

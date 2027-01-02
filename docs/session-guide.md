@@ -61,13 +61,19 @@ commands; in Codex, invoke the skill by its name, for example `Use checkpoint`.
 ### Context is getting tight
 
 You are midway through a change when the prompt hook reports that context usage
-has reached 50%. With `HIPPOCAMPUS_CONTROLLER_OWNED=false` set for a session you
-run yourself, the warning says to reconcile durable progress into your record, then invoke
+has reached 50%. The reminder says to save durable progress into your record, then invoke
 `checkpoint`. It writes the next action and every unrecorded session item as an
 open loop, with uncommitted files drawn from the ledger. It does not commit,
 merge, or push. If the handoff fails lint, checkpoint still writes it and reports
 the failure. After compaction the start hook restores the handoff as context;
 you check its pointers against the record before continuing.
+
+At 50% context, both providers remind the session once to save durable progress
+and write a checkpoint, rearming below 50%. A self-started pass requires that
+reminder and has a nonrenewable five-minute budget, including preparation.
+`HIPPOCAMPUS_SAVE_REMINDER=false` disables the context message and refuses pass
+admission without consuming a pass. Unset or `true` enables the reminder; any
+other value enables it with one stderr diagnostic naming the setting.
 
 ### Turn on periodic durable checkpoints
 
@@ -297,7 +303,7 @@ headless sessions and subagents do not receive the hippocampus prompts.
 |---|---|---|
 | `scripts/post-compact-restore.sh` | Session start, including after compaction | At startup, a count of repository handoffs; after compaction, this session's handoff and a reminder to revalidate it. |
 | `scripts/pre-compact.sh` | Before compaction | A checkpoint written directly from retained ledger facts and git state, preserving continuation; the raw hook input is also backed up. |
-| `scripts/context-guard.sh` | Prompt submission | A context warning at 50% or above when usable usage data is available. With `HIPPOCAMPUS_CONTROLLER_OWNED=false` it includes instructions to reconcile the record and checkpoint; with `true`, or unset, it gives no checkpoint or restart guidance. |
+| `scripts/context-guard.sh` | Prompt submission | A context warning at 50% or above when usable usage data is available. Save progress and checkpoint within five minutes; `HIPPOCAMPUS_SAVE_REMINDER=false` disables the reminder and self-started pass admission. |
 | `hooks/handoff-ledger.sh` | After every tool call | Usually nothing: the ledger records every tool call's working-directory checkout, edit-tool (Write, Edit) file paths, and existing commit ownership for checkpoint and the stop check. A Read of a file elsewhere adds no checkout. Shell-driven file edits need explicit ledger registration. |
 | `hooks/handoff-staleness-guard.sh` | Session stop | If no handoff exists, a skeleton is written without blocking. An existing handoff made stale by this session's own work prompts an update and blocks that stop. |
 | `hooks/checklist-nudge.sh` | After a shell tool call signaling commit, push, or passing tests | A once-per-session checklist reminder when that wraps a unit of work; configured unattended work uses checkpoint until the whole slate finishes. |

@@ -14,9 +14,10 @@ or monitor doctrine.
 
 ## Self-started pass after a context nudge
 
-This applies only to an ordinary user-owned session responding to a context
-guard nudge, in both providers. Controller-owned sessions continue incoming work;
-their controller decides when to checkpoint or restart.
+This applies to either provider after a context save reminder was shown.
+`HIPPOCAMPUS_SAVE_REMINDER=false` disables the reminder and admission to this pass.
+Unset or `true` enables it; invalid values enable it with one stderr diagnostic.
+The reminder appears once per crossing of 50%, rearming below 50%.
 
 Before preparation, run `python3 <handoff.py> checkpoint-pass --begin --session-id <session>`.
 This starts a persisted monotonic five-minute deadline for the entire pass,
@@ -43,8 +44,7 @@ deadline, submit an empty array to report expiry and stop immediately.
 
 The runner kills the operation's process group at expiry and stops on failure.
 Keep its completed/incomplete labels and lint diagnostics. Never retry a failed
-or expired pass, repair lint after stopping, or start a replacement session after
-expiry. Preserve saved handoffs and records. Report completed and incomplete
+or expired pass or repair lint after stopping. Preserve saved handoffs and records. Report completed and incomplete
 steps, whether lint failed, and whether the five-minute limit stopped the pass.
 Only successful receipts prove filing. Answer the next message without another
 checkpoint attempt. If the calling tool was interrupted, read the saved runner

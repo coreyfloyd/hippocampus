@@ -519,10 +519,10 @@ def test_context_warning_without_ownership_is_once_per_crossing(sandbox, monkeyp
 
     first = fire(window // 2)
     warned = json.loads(first.stdout)['hookSpecificOutput']['additionalContext']
-    assert 'CONTEXT USAGE: 50%' in warned and 'controller_owned' in first.stderr
-    assert 'Session ownership is not set' in warned
-    assert 'HIPPOCAMPUS_CONTROLLER_OWNED=false' in warned
-    for banned in ('/clear', 'fresh session', 'handoff_checkpoint', 'checkpoint-pass', 'save durable progress'):
+    assert 'CONTEXT USAGE: 50%' in warned and not first.stderr
+    assert 'handoff_checkpoint' in warned
+    assert 'checkpoint-pass' in warned
+    for banned in ('/clear', 'fresh session', 'restart'):
         assert banned not in warned
     assert fire(window // 2).stdout == ''
     assert fire(window // 2 - 1).stdout == ''
