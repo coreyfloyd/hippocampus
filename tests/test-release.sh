@@ -100,18 +100,32 @@ if grep -Eq '(__pycache__|[.]py[co]$|docs/implementation/review-r)' "$ARCHIVE_LI
   exit 1
 fi
 
+if grep -q '^hippocampus/temporal/' "$ARCHIVE_LIST"; then
+  echo 'release archive contains the maintainer ticket workflow' >&2
+  exit 1
+fi
+
 # T3: the archive's file entries equal `git ls-files` (minus export-ignored
 # paths), each prefixed with hippocampus/, so untracked files structurally
 # cannot appear.
 EXPECTED_LIST="$TEST_DIR/expected-list.txt"
 (cd "$REPO" && python3 - <<'PYLIST'
 import subprocess
-files = subprocess.check_output(['git', 'ls-files', '-z'])
-attrs = subprocess.check_output(['git', 'check-attr', '-z', '--stdin', 'export-ignore'], input=files).split(b'\0')
-for offset in range(0, len(attrs) - 1, 3):
-    name, _, value = attrs[offset:offset + 3]
-    if value != b'set':
-        print('hippocampus/' + name.decode())
+from pathlib import Path, PurePosixPath
+files = subprocess.check_output(['git', 'ls-files', '-z']).decode().split('\0')
+paths = {part for name in files if name
+         for part in (PurePosixPath(name), *PurePosixPath(name).parents)
+         if str(part) != '.'}
+attrs = subprocess.check_output(
+    ['git', 'check-attr', '-z', '--stdin', 'export-ignore'],
+    input=''.join(str(path) + ('/' if path.is_dir() else '') + '\0'
+                  for path in sorted(map(Path, paths))).encode()).split(b'\0')
+ignored = {name.decode().rstrip('/') for name, _, value in zip(attrs[0::3], attrs[1::3], attrs[2::3])
+           if value == b'set'}
+for name in files:
+    if name and not any(str(part) in ignored for part in
+                        (PurePosixPath(name), *PurePosixPath(name).parents)):
+        print('hippocampus/' + name)
 PYLIST
 ) | sort > "$EXPECTED_LIST"
 ACTUAL_LIST="$TEST_DIR/actual-list.txt"
