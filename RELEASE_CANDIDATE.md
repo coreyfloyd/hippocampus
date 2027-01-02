@@ -1,162 +1,116 @@
-# Release candidate: 0.23.1
+# Release candidate: 0.23.2
 
 ## Scope
 
 Prepare Claude Code and Codex metadata and documentation for the complete
-`v0.23.0..main` range. This patch release fixes sweep planning for items carried
-by several handoffs, two owed-work ask defects, direct-ask recovery during a
-checkpoint, a protected-lesson record, a slow prompt hook and a self-started
-checkpoint that used up its pass without being able to run. It also adds a
-written rule for correcting current facts on wiki pages. It is separate from the
-Public launch milestone.
+range since `v0.23.1`. This patch release gives swept lessons
+and knowledge explicit endings, preserves accepted lessons when Git metadata is
+read-only, and replaces context restart instructions with an optional save
+reminder. It is separate from the Public launch milestone.
 
 ## Included
 
-- An act sweep plans one intent per operation and item, however many handoffs
-  carry the item. The other copies' report rows name the shared intent in
-  `shares_ask` and take its result. A failed, uncertain or carried result keeps
-  every copy's handoff, and an open session's copy stays protected
-  ([PR 795](https://github.com/coreyfloyd/hippocampus/pull/795)).
-- The prompt hook uses the message the tool hands it and no longer reads the
-  whole conversation file to classify that message ([PR 796](https://github.com/coreyfloyd/hippocampus/pull/796)).
-- An owed ask carries a GitHub issue or issue comment URL as `owner/repo#N`.
-  Before, an ask writer that requires the short form refused the URL, so the
-  item stayed carried and the checkpoint failed ([PR 802](https://github.com/coreyfloyd/hippocampus/pull/802)).
-- With `owed_asks` on, an owed item whose ask was never confirmed stays carried
-  on a second machine too. A recorded mark or a ticket-only settlement no longer
-  settles it there ([PR 803](https://github.com/coreyfloyd/hippocampus/pull/803)).
-- A lesson waiting on a protected file records the new file, edits and hash when
-  a later assessment names a different protected file. Before, it took an apply
-  slot on every later run ([PR 806](https://github.com/coreyfloyd/hippocampus/pull/806)).
-- A direct ask (R3) that failed to write and was then saved while the checkpoint
-  published its report now settles. Before, the item stayed carried and the
-  checkpoint reported a failure. No second ask is written. A lesson or knowledge
-  item still stays carried until its capture receipt exists ([PR 807](https://github.com/coreyfloyd/hippocampus/pull/807)).
-- One written route corrects a current fact, such as a setting, path, version or
-  scheduled job, on the wiki page that owns it, without compile. It needs an
-  authorized change, a page your local policy lets the agent edit directly and
-  evidence for that exact claim. `auto_apply` does not authorize it. This is a
-  change to written rules; it has not been run in a real session
-  ([PR 808](https://github.com/coreyfloyd/hippocampus/pull/808)).
-- A self-started checkpoint checks that it can write its state and read the
-  operating system's boot identity before it uses up its single pass. When it
-  cannot, it refuses, names what it could not access and leaves the pass unused
-  ([PR 813](https://github.com/coreyfloyd/hippocampus/pull/813)).
+- An act sweep with `auto_apply` enabled applies a lesson or knowledge item with
+  a receipt, discards it with a reason, or escalates it with an item-specific ask.
+  Results that simply leave an assessed item carried are refused. A first failure
+  is retried; a second consecutive failure escalates with its error. Missing or
+  uncertain results settle nothing and do not change the failure count.
+  Copies share an outcome and ask, and an open escalation takes no apply slot
+  ([issue 788](https://github.com/coreyfloyd/hippocampus/issues/788)).
+- An escalation answer authorizes exactly its stored proposal. Approved knowledge
+  runs through a separate native capture step before receipt validation. If no
+  executable proposal exists, the choices are reassess or discard. Protected
+  targets remain unwritten by the sweep; their owner chooses applied or discard.
+  An unavailable ask binding or unreadable answer leaves the item open.
+- With read-only Git metadata, a lesson in the knowledge root is **written,
+  waiting for its commit**, preserving existing working-file edits. Other
+  repositories stay **waiting for delivery**, with their checkout untouched.
+  These states consume no further apply slot and do not raise failure asks.
+  Confirmation checks the saved edit against remote content, including sequential
+  line additions and exact line bytes. When confirmation is uncertain and the
+  working and remote files match, the sweep asks for reassessment or discard;
+  otherwise the lesson waits with its error. Edits missing from both copies
+  are offered again with a reason
+  ([issue 819](https://github.com/coreyfloyd/hippocampus/issues/819),
+  [issue 821](https://github.com/coreyfloyd/hippocampus/issues/821)).
+- The after-sweep command confirms knowledge-root delivery and delivers other
+  repositories through the configured lesson pull-request command in an isolated
+  clone and temporary worktree. It preserves receipts on retry, retains failures
+  and their reasons, rechecks open sessions, and refreshes archive eligibility.
+  Relative local remotes work in the isolated clone; trusted remote credentials
+  stay inside Git's execution environment.
+- At 50% context, Claude Code and Codex remind the session to save durable progress
+  and checkpoint, without instructions to clear or restart the session. The
+  reminder rearms below 50%. A self-started checkpoint still has a nonrenewable
+  five-minute budget including preparation. `HIPPOCAMPUS_SAVE_REMINDER=false`
+  disables the reminder and self-started pass admission without consuming a pass
+  ([issue 820](https://github.com/coreyfloyd/hippocampus/issues/820)).
 
-## Migration
+## Compatibility and operation
 
-No required profile change or state migration from 0.23.0.
+No required profile or saved-state migration from 0.23.1. `auto_apply` and
+`owed_asks` remain off by default.
 
-`owed_asks` stays off by default. This release fixes two defects found by the
-setting's joint test ([issue 699](https://github.com/coreyfloyd/hippocampus/issues/699)). The test has not yet been repeated on an
-installed release, so this release does not call the setting ready.
+Whoever schedules the sweep must run the following after-sweep command **outside
+the sandbox**, after the sandboxed agent ends, using that run's report path:
 
-A sweep run that 0.23.0 already planned still completes with its one-intent-per-copy
-plan. It is not planned again.
+```bash
+python3 scripts/lib/sweep.py deliver-waiting --report PATH
+```
 
-Ask bindings receive `owner/repo#N` for an owed ask's GitHub ticket. Other
-references pass through unchanged.
+Run it from the installed runtime directory, with the sweep's configuration and
+bindings available. Merely installing this release does not add this step to an
+external scheduler. Without it, other repositories' lessons stay waiting for
+delivery; the next sweep can also confirm knowledge-root lessons. Delivery
+retains protection for sessions that have resumed. See the
+[sweep delivery contract](docs/sweep.md#waiting-lesson-delivery).
 
-A durable checkpoint adapter that returns a settlement for a direct R3 ask: when
-the item has a saved original request, the row now settles it only if that
-writer's saved proof and ask receipt confirm it. A direct item with no saved
-request still needs only the required destination. See the
-[interface](INTERFACE.md).
+The old ownership setting `HIPPOCAMPUS_CONTROLLER_OWNED` and hook field
+`controller_owned` no longer do anything. Unset or `true`
+`HIPPOCAMPUS_SAVE_REMINDER` enables the reminder; another value enables it with
+one stderr diagnostic. Existing launchers may remove their ownership setting.
 
-Code that reads an act sweep's plan should expect work only for the first copy of
-an item. Every other copy's row carries `shares_ask` and needs no write or
-result.
+Ask readers may return a nonempty `answer` on a `waiting_status` row. A sweep
+requires an answered or resolved row matching both the recorded receipt and the
+exact choice; status alone cannot authorize a write. See
+[the interface](INTERFACE.md#sweep-item-endings).
 
-Upgrades from before 0.23.0 should also read the
-[0.23.0 migration notes](https://github.com/coreyfloyd/hippocampus/blob/v0.23.0/RELEASE_CANDIDATE.md#migration).
-
-## Known limits
-
-- In Codex's `workspace-write` sandbox on macOS, a self-started checkpoint pass
-  still cannot run. It is now refused before the pass is used up
-  ([issue 810](https://github.com/coreyfloyd/hippocampus/issues/810)).
-- The end-of-turn and pre-compaction checks still read the conversation file.
-- When several handoffs carry one item, only the first row shows the shared
-  ask's delivery status ([issue 792](https://github.com/coreyfloyd/hippocampus/issues/792)). Copies that plan the same step use the
-  first copy's destination and choices ([issue 794](https://github.com/coreyfloyd/hippocampus/issues/794)). If two copies' saved
-  original requests conflict, one copy's proof can go unchecked or the ask can be
-  withheld for every copy ([issue 793](https://github.com/coreyfloyd/hippocampus/issues/793)).
-- A current-state correction taken from a research report row whose only source
-  is a URL stays pending ([issue 780](https://github.com/coreyfloyd/hippocampus/issues/780)). The route's finishing steps do not say to
-  commit the knowledge root ([issue 781](https://github.com/coreyfloyd/hippocampus/issues/781)).
-- Switching between linked worktrees still writes a repository snapshot on each
-  switch ([issue 674](https://github.com/coreyfloyd/hippocampus/issues/674)). Existing ledgers shrink only when `ledger-prune` is run.
-- Sweeps started with a custom `CLAUDE_CONFIG_DIR` are not recovered
-  automatically ([issue 695](https://github.com/coreyfloyd/hippocampus/issues/695)).
-- A Claude Code session with an inherited `CODEX_THREAD_ID` still reads as Codex
-  when its shell cannot list processes, or the listing takes more than two
-  seconds. Setting `HIPPOCAMPUS_HARNESS=claude` names the tool. Sandboxed Claude
-  Code sessions were not tested ([issue 774](https://github.com/coreyfloyd/hippocampus/issues/774)).
-
-## Compatibility and operational boundaries
-
-The changes apply to Claude Code and Codex alike. `VERSION` supplies the Codex
-installation receipt version and the generated Claude plugin version. This
-preparation changes metadata and documentation only.
-
-Unsigned package preparation is checked in isolation. The release owner freezes
-the clean merged commit only after full pull-request CI passes and repeats the
-release checks from [RELEASING.md](RELEASING.md). Signing, tagging, publication,
-installation and announcements were outside that preparation. Publication
-results are recorded below.
-
-## Publication verification
-
-[Hippocampus 0.23.1](https://github.com/coreyfloyd/hippocampus/releases/tag/v0.23.1)
-was published on January 1, 2027 (Mountain time), neither a draft nor a
-prerelease, after [main CI](https://github.com/coreyfloyd/hippocampus/actions/runs/53146435327)
-passed. The remote annotated tag `v0.23.1` resolves to
-`63389dba6b1ca97e52071f911b2d2d3b5c08336e`.
-
-All six assets were downloaded from the public release.
-
-- `hippocampus-0.23.1.tar.gz`
-- `hippocampus-0.23.1.tar.gz.sha256`
-- `hippocampus-0.23.1.tar.gz.asc`
-- `hippocampus-release.asc`
-- `install-release.sh`
-- `verify-release.sh`
-
-The public key and both scripts matched the tagged files byte for byte. The
-verifier accepted the checksum signature against the pinned fingerprint and
-verified the archive SHA-256
-`ee9dc15e1276198d2266d36ffb4ec0be3da6fc516504499c13f427c320ceef30`. The
-archive has 536 entries, all under `hippocampus/`.
-
-On January 1, 2027, the release was installed on four of five machines.
-`install.sh --verify` and `install.sh --verify-runtime` exit 0 on each. The
-fifth machine was offline.
+Claude Code and Codex share these runtime paths and contracts. `VERSION`
+supplies the Codex receipt version and generated Claude plugin version.
+Preparation changes metadata and documentation only. Full release verification
+and the unsigned build follow the clean merged commit under
+[RELEASING.md](RELEASING.md); this document claims no SIGN approval, publication
+or installation for 0.23.2.
 
 ## Release notes
 
-Hippocampus 0.23.1 is a fix release for Claude Code and Codex.
+Hippocampus 0.23.2 gives swept lessons and knowledge an explicit outcome: apply
+with a receipt, discard with a reason, or ask for a decision. A first failure is
+retried; a second consecutive failure escalates. Open asks take no apply slot,
+and approved knowledge captures run before receipt validation. Protected files
+still require their owner's action. These changes use the opt-in `auto_apply`
+route; it remains off by default.
 
-- A sweep no longer plans the same item once for every handoff that carries it.
-  Very large plans could end a run with nothing applied.
-- Prompts in long sessions no longer wait while the prompt hook reads the whole
-  conversation file. End-of-turn and pre-compaction checks still read it.
-- A direct ask saved while a checkpoint published its report now settles instead
-  of being carried again. A lesson or knowledge item still waits for its capture.
-- A lesson waiting on a protected file no longer takes an apply slot on every run
-  after it is re-assessed against a different file.
-- A self-started checkpoint that cannot access what it needs now says so and
-  keeps its pass. In Codex's `workspace-write` sandbox on macOS it still
-  [cannot run](https://github.com/coreyfloyd/hippocampus/issues/810).
-- There is now a written rule for correcting a current fact, such as a version or
-  path, directly on the wiki page that owns it, with evidence. It has not been
-  run in a real session.
+Lessons accepted with read-only Git metadata are preserved. Knowledge-root
+lessons keep existing working-file edits and wait for normal delivery; lessons
+for other repositories wait without changing their checkout. Repeated sweeps do
+not spend another apply slot on them. Edits missing from both the working file and remote branch return for
+assessment. Uncertain confirmation asks for a decision when those files match;
+otherwise it retains the waiting lesson with its error.
 
-Owed-work asks: `owed_asks` stays off by default. New-ticket work now reaches its
-ask, and an unconfirmed item stays carried on a second machine. The setting's
-joint test has not been repeated on this release, so do not treat it as ready.
+Whoever schedules the sweep must run
+`python3 scripts/lib/sweep.py deliver-waiting --report PATH` **outside the
+sandbox**, after the sandboxed agent ends, from the installed runtime directory
+with its configuration and bindings. This after-sweep step confirms
+knowledge-root commits and delivers other repositories through the configured
+lesson pull-request command. It preserves receipts, retains failed delivery
+reasons and protects resumed sessions. Installing the package does not update an
+external scheduler.
 
-No profile change is required. Adapter authors should read the
-[migration notes](https://github.com/coreyfloyd/hippocampus/blob/v0.23.1/RELEASE_CANDIDATE.md#migration). See also the
-[known limits](https://github.com/coreyfloyd/hippocampus/blob/v0.23.1/RELEASE_CANDIDATE.md#known-limits).
+The 50% context message now asks the session to save and checkpoint, without
+clear or restart instructions. Set `HIPPOCAMPUS_SAVE_REMINDER=false` to disable
+it and self-started checkpoint admission. The old ownership setting
+`HIPPOCAMPUS_CONTROLLER_OWNED` and hook field `controller_owned` no longer have
+any effect. The five-minute self-started checkpoint bound remains.
 
-This release does not announce the Public launch.
+`owed_asks` stays off by default. This release does not announce the Public launch.

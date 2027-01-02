@@ -8,6 +8,9 @@ here runs unless the auto-apply setting is on.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 import copy
 import hashlib
 import importlib.util
@@ -20,6 +23,8 @@ import subprocess
 import tempfile
 from typing import Any, Mapping, Sequence
 
+_GIT_ENV = ContextVar("lesson_git_env", default={})
+
 SETTING = "auto_apply"
 RETIRED_SETTING = "auto_apply_lessons"
 OUTCOME = "lesson_outcome"
@@ -27,6 +32,8 @@ STATUSES = ("applied", "dropped", "failed", "asked")
 NOT_PUSHED = "committed, not pushed"
 CARRIED = "carried, not pushed"
 PULL_REQUEST = "pull request"
+WRITTEN_WAITING = "written, waiting for its commit"
+DELIVERY_WAITING = "waiting for delivery"
 LESSON_BRANCHES = "lesson/"
 IN_PROGRESS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")
 GENERATED_MARK = b"<!-- hippocampus-rules: generated"
@@ -208,6 +215,11 @@ def outcomes(module: Any, session_id: str) -> list[dict[str, Any]]:
     return list(latest.values())
 
 
+def _public_outcomes(module: Any, session_id: str) -> list[dict[str, Any]]:
+    return [{key: value for key, value in row.items() if key != "written_content"}
+            for row in outcomes(module, session_id)]
+
+
 def _record(module: Any, session_id: str, outcome: Mapping[str, Any]) -> None:
     module.append_ledger(session_id, {"kind": OUTCOME, "outcome": dict(outcome)})
 
@@ -216,7 +228,7 @@ def report_section(rows: Sequence[Mapping[str, Any]]) -> dict[str, list[dict[str
     section: dict[str, list[dict[str, Any]]] = {status: [] for status in STATUSES}
     for row in rows:
         section[row["status"]].append({key: value for key, value in row.items()
-                                       if key not in ("identity", "status", "edits") and value is not None})
+                                       if key not in ("identity", "status", "edits", "written_content") and value is not None})
     return section
 
 
@@ -240,7 +252,7 @@ def ask_text(outcome: Mapping[str, Any]) -> str:
 def _git(cwd: Path | str, *args: str, env: Mapping[str, str] | None = None,
          stdin: bytes | None = None) -> subprocess.CompletedProcess:
     return subprocess.run(["git", *args], cwd=str(cwd), input=stdin, capture_output=True, timeout=120,
-                          env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})})
+                          env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **_GIT_ENV.get(), **(env or {})})
 
 
 def _text(result: subprocess.CompletedProcess) -> str:
@@ -434,6 +446,42 @@ def _message(change: str) -> str:
     return f"lesson: {' '.join(change.split())}"
 
 
+def _git_writable(checkout: Path) -> bool:
+    """Probe both object and ref storage, including linked worktrees, before building."""
+    for name in ("objects", "refs"):
+        path = Path(_must(checkout, "rev-parse", "--git-path", name))
+        if not path.is_absolute():
+            path = checkout / path
+        try:
+            with tempfile.TemporaryFile(dir=path):
+                pass
+        except OSError:
+            return False
+    return True
+
+
+def _knowledge_checkout(checkout: Path) -> bool:
+    config = json.loads(config_file().read_text())
+    root = config.get("knowledge_root")
+    return bool(root) and _checkout(Path(root).expanduser() / "placeholder") == checkout
+
+
+def _atomic_edit(path: Path, before: bytes | None, after: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.write(after)
+            stream.flush()
+            if path.exists():
+                os.chmod(temporary, path.stat().st_mode)
+            if (path.read_bytes() if path.exists() else None) != before:
+                raise LessonError("working file changed while writing the lesson; retry")
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
 def _apply_one(row: Mapping[str, Any]) -> dict[str, Any]:
     target = Path(row["target"]).expanduser()
     if not target.is_absolute():
@@ -463,6 +511,19 @@ def _apply_one(row: Mapping[str, Any]) -> dict[str, Any]:
     branch = _git(checkout, "symbolic-ref", "--short", "HEAD")
     if branch.returncode:
         raise LessonError("the checkout has no branch checked out (detached HEAD)")
+    if not _git_writable(checkout):
+        after = _edited(before or b"", row["edits"], "working file")
+        written = _knowledge_checkout(checkout)
+        if not written:
+            _edited(_blob(checkout, "HEAD", source.relative_to(checkout).as_posix())[1],
+                    row["edits"], "committed file")
+        if written:
+            outcome["written_content"] = {"before": (before or b"").hex(),
+                                          "head": _must(checkout, "rev-parse", "HEAD")}
+            _atomic_edit(source, before, after)
+        return {**outcome, "checkout": str(checkout), "branch": _text(branch),
+                "delivery": WRITTEN_WAITING if written else DELIVERY_WAITING,
+                "reason": "Git folder is read-only"}
     # Committed at delivery, once the push shows which branch may hold the commit.
     _check(checkout, _text(branch), source, before, row)
     return {**outcome, "checkout": str(checkout), "branch": _text(branch), "delivery": None}
@@ -725,6 +786,8 @@ def apply(handoff: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], module:
                                                      "choices": _offered(row, item, record)})
                 continue  # A delivered ask still open: unchanged until the user answers.
             # A skip drops it below, with its reason.
+        elif prior and prior.get("delivery") in (WRITTEN_WAITING, DELIVERY_WAITING):
+            continue
         elif prior and prior["status"] not in ("failed", "asked"):
             if prior.get("ask"):
                 annotated[row["index"]] = _with_ask(item, prior)
@@ -771,6 +834,8 @@ def apply(handoff: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], module:
                 _record(module, session_id, outcome)
                 if outcome.get("checkout"):
                     module.touched_checkouts(session_id, [outcome["checkout"]])
+                if outcome.get("delivery") in (WRITTEN_WAITING, DELIVERY_WAITING):
+                    continue
                 if outcome["ask"]:
                     annotated[row["index"]] = _with_ask(item, outcome)
                 else:
@@ -796,7 +861,7 @@ def apply(handoff: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], module:
         ("dropped", "the lessons step skipped it") if item in dropped
         else ("applied", "the lessons step applied it")))
     module.retain_session_items(list(annotated.values()), session_id)
-    result["lesson_outcomes"] = outcomes(module, session_id)
+    result["lesson_outcomes"] = _public_outcomes(module, session_id)
     # Only the lessons this call asked about: the caller builds their asks and removes the key.
     result["new_skill_asked"] = [annotated[index] for index in asked]
     # Protected-target lessons this call proposed in an ask: none was written or committed.
@@ -995,6 +1060,9 @@ def _reapply(checkout: Path, worktree: str, row: Mapping[str, Any]) -> str:
     """
     relative = _inside(checkout, row["target"])
     path = Path(worktree) / relative
+    _inside(Path(worktree), str(path))
+    if ".git" in relative.parts:
+        raise LessonError("Git metadata is not a lesson target")
     before = path.read_bytes() if path.exists() else b""
     try:
         _write(path, before, _edited(before, row["edits"], "remote's file"))
@@ -1012,6 +1080,203 @@ def _undelivered(row: Mapping[str, Any]) -> str:
     return NOT_PUSHED if row.get("commit") else CARRIED
 
 
+def _written_present(directory: Path, content: bytes, batches: Sequence[bytes] = ()) -> bool | None:
+    """Would merging the lesson change this version? A conflict proves neither answer."""
+    (directory / "current").write_bytes(content)
+    result = subprocess.run(["git", "merge-file", "-p", "current", "before", "after"],
+                            cwd=directory, capture_output=True, timeout=120,
+                            env={"PATH": os.environ["PATH"], "GIT_CONFIG_GLOBAL": os.devnull,
+                                 "GIT_CONFIG_SYSTEM": os.devnull, "GIT_CEILING_DIRECTORIES": str(directory.parent)})
+    if result.returncode == 0:
+        return result.stdout == content
+    if not 1 <= result.returncode <= 127:
+        raise LessonError("Git could not compare the written lesson")
+    if not batches:
+        return None
+    # A combined edit proves presence only; it cannot prove any individual edit absent.
+    after = (directory / "after").read_bytes()
+    try:
+        for batch in batches:
+            (directory / "after").write_bytes(batch)
+            if _written_present(directory, content) is True:
+                return True
+    finally:
+        (directory / "after").write_bytes(after)
+    return None
+
+
+def _only_adds_lines(before: bytes, after: bytes) -> bool:
+    """Preserve original lines byte-for-byte, allowing an unterminated last line to gain an ending."""
+    remaining = iter(after.splitlines(keepends=True))
+    return all(any(candidate == line or (not line.endswith((b'\r', b'\n'))
+                                        and candidate.rstrip(b'\r\n') == line)
+                   for candidate in remaining) for line in before.splitlines(keepends=True))
+
+
+def _saved_revision(clean: Path, relative: str, commit: str, content: bytes,
+                    row: Mapping[str, Any], links: Sequence[Mapping[str, Any]]) -> tuple[str | None, str | None]:
+    """Return a remote receipt, or the reason presence is uncertain. Neither means clean absence."""
+    evidence = row.get("written_content")
+    if not isinstance(evidence, dict) or not isinstance(evidence.get("before"), str):
+        return None, "Written lesson has no saved content evidence"
+    before = bytes.fromhex(evidence["before"])
+    directory = clean.parent
+    (directory / "before").write_bytes(before)
+    after = _edited(before, row["edits"], "saved file")
+    (directory / "after").write_bytes(after)
+    edits: dict[bytes, list[bytes]] = {}
+    for link in links:
+        if (link.get("target"), link.get("checkout"), link.get("branch")) != (row["target"], row["checkout"], row["branch"]):
+            continue
+        evidence_link = link.get("written_content")
+        if not isinstance(evidence_link, dict) or not isinstance(evidence_link.get("before"), str):
+            continue
+        try:
+            previous = bytes.fromhex(evidence_link["before"])
+            following = _edited(previous, link["edits"], "saved file")
+        except (KeyError, TypeError, ValueError, LessonError):
+            continue
+        if _only_adds_lines(previous, following):
+            edits.setdefault(previous, []).append(following)
+    batches: list[bytes] = []
+    seen = {before, after}
+    pending = [after] if _only_adds_lines(before, after) else []
+    while pending:
+        for following in edits.get(pending.pop(), []):
+            if following not in seen:
+                seen.add(following)
+                batches.append(following)
+                pending.append(following)
+    present = _written_present(directory, content, batches)
+    uncertain = present is None
+    if present:
+        return commit, None
+    # The clone is unshallow. Limit comparisons to recent changes to this file since the write.
+    head = evidence.get("head")
+    if head != commit:
+        if (not isinstance(head, str) or not re.fullmatch(r"[0-9a-f]{40,64}", head)
+                or _git(clean, "merge-base", "--is-ancestor", head, commit).returncode):
+            return None, "Cannot trace the remote branch back to the written lesson's starting commit"
+        history = _must(clean, "--literal-pathspecs", "rev-list", "--full-history", "-65",
+                        f"{head}..{commit}", "--", relative).splitlines()
+        for revision in history[:64]:
+            if revision == commit:
+                continue
+            historical = _written_present(directory, _blob(clean, revision, relative)[1], batches)
+            if historical:
+                return revision, None
+            uncertain = uncertain or historical is None
+        if len(history) > 64:
+            return None, "More than 64 revisions of this file since the lesson was written"
+    return None, "The lesson conflicts with a remote revision" if uncertain else None
+
+
+def confirm_waiting(module: Any, session_id: str) -> None:
+    rows = outcomes(module, session_id)
+    if not any(row.get("delivery") == WRITTEN_WAITING for row in rows):
+        return
+    # Keep confirmed lessons as links, including those saved by another session.
+    links = [row for session in module.ledger_sessions() for row in outcomes(module, session)]
+    for row in rows:
+        if row.get("delivery") != WRITTEN_WAITING:
+            continue
+        try:
+            checkout = Path(row["checkout"])
+            relative = _inside(checkout, row["target"]).as_posix()
+            remote = _remote(checkout, row["branch"])
+            url = _clone_url(checkout, remote) if remote else ""
+            with tempfile.TemporaryDirectory() as temp, _clean_clone(url, Path(temp)) as clean:
+                tip = _must(clean, "rev-parse", f"refs/remotes/origin/{row['branch']}")
+                content = _blob(clean, tip, relative)[1]
+                commit, uncertain = _saved_revision(clean, relative, tip, content, row, links)
+                if commit:
+                    _record(module, session_id, {**row, "delivery": "pushed", "commit": commit, "error": None})
+                    continue
+                target = Path(row["target"])
+                working = target.read_bytes() if target.exists() else b""
+                if not uncertain and _written_present(Path(temp), working) is False:
+                    _record(module, session_id, {**row, "status": "failed", "delivery": None,
+                                                "error": "Written lesson lost from working file and remote branch; offer again"})
+                elif uncertain and working == content:
+                    question = f"Reassess or discard the lesson for {relative}: {row['change']}?"
+                    _record(module, session_id, {
+                        "identity": row["identity"], "status": "asked", "sweep_escalation": True,
+                        "reason": question, "assessment": {
+                            "question": question, "choices": ["reassess", "discard"],
+                            "recommendation": "reassess", "proposal": {"target": row["target"]},
+                            "evidence": f"Working and remote files match. {uncertain}."}})
+                elif uncertain and row.get("error") != uncertain:
+                    _record(module, session_id, {**row, "error": uncertain})
+        except (LessonError, OSError, ValueError, subprocess.SubprocessError) as error:
+            _record(module, session_id, {**row, "error": str(error)})
+
+
+def _clone_url(checkout: Path, remote: str) -> str:
+    url = _must(checkout, "remote", "get-url", remote)
+    # Local paths are relative to the source checkout, not the temporary clone.
+    if ":" not in url and not Path(url).is_absolute():
+        return str((checkout / url).resolve())
+    return url
+
+
+@contextmanager
+def _clean_clone(url: str, directory: Path):
+    # Never inherit executable Git settings or hooks from the agent's checkout.
+    if not url or url.startswith("-") or (":" in url and not re.match(r"^(https://|ssh://|file://|[^/:]+@[^:]+:)", url)):
+        raise LessonError("unsupported remote URL")
+    helpers = []
+    for scope in ("--system", "--global"):
+        configured = _git(directory, "config", scope, "--includes", "--null", "--get-regexp",
+                          r"^credential(\..*)?\.helper$")
+        if configured.returncode not in (0, 1):
+            raise LessonError(f"cannot read {scope} credential helpers: {_error(configured)}")
+        for entry in configured.stdout.decode().split("\0"):
+            if entry:
+                helpers.append(tuple(entry.split("\n", 1)))
+    clean = directory / "repository"
+    credentials = [argument for key, value in helpers for argument in ("-c", f"{key}={value}")]
+    _must(directory, *credentials, "-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never",
+          "clone", "--no-local", "--no-checkout", "--", url, str(clean),
+          env={"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull})
+    for key, value in helpers:
+        _must(clean, "config", "--add", key, value)
+    _must(clean, "config", "core.hooksPath", os.devnull)
+    _must(clean, "config", "user.name", "Lesson delivery")
+    _must(clean, "config", "user.email", "lessons@example.invalid")
+    token = _GIT_ENV.set({"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull})
+    try:
+        yield clean
+    finally:
+        _GIT_ENV.reset(token)
+
+
+def deliver_waiting(module: Any, session_id: str, rules: Mapping[str, Any]) -> None:
+    confirm_waiting(module, session_id)
+    for row in outcomes(module, session_id):
+        if row.get("delivery") != DELIVERY_WAITING:
+            continue
+        try:
+            checkout = Path(row["checkout"])
+            if ".." in Path(row["target"]).parts:
+                raise LessonError("target contains parent traversal")
+            relative = _inside(checkout, row["target"])
+            if _protected(row):
+                raise LessonError("protected target")
+            remote = _remote(checkout, row["branch"])
+            if not remote or not _requires_pull_request(checkout, remote, rules):
+                raise LessonError("repository is not listed under lesson-pull-requests")
+            with tempfile.TemporaryDirectory() as directory, _clean_clone(
+                    _clone_url(checkout, remote), Path(directory)) as clean:
+                mapped = {**row, "target": str(clean / relative)}
+                updates = _pull_requests(clean, "origin", session_id, [mapped], rules["command"])
+            update = updates[0]
+            if update.get("delivery") != PULL_REQUEST:
+                update["delivery"] = DELIVERY_WAITING
+            _record(module, session_id, {**row, **update})
+        except (LessonError, OSError, ValueError, subprocess.SubprocessError) as error:
+            _record(module, session_id, {**row, "error": str(error)})
+
+
 def deliver(module: Any, session_id: str, persist_bound: bool, rules: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Run after the persist binding: commit and deliver every undelivered lesson.
 
@@ -1020,6 +1285,7 @@ def deliver(module: Any, session_id: str, persist_bound: bool, rules: Mapping[st
     can push). A repository the lesson routing lists, or one that refuses the direct push, gets
     the lesson on a lesson branch with a pull request, and its checkout is untouched.
     """
+    confirm_waiting(module, session_id)
     rows = [row for row in outcomes(module, session_id) if row["status"] == "applied" and row.get("checkout")
             and row.get("delivery") in (None, NOT_PUSHED, CARRIED)]
     groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
@@ -1090,7 +1356,7 @@ def deliver(module: Any, session_id: str, persist_bound: bool, rules: Mapping[st
             updates = [{"delivery": _undelivered(row), "error": str(error)} for row in group]
         for row, update in zip(group, updates):
             _record(module, session_id, {**row, **update})
-    return outcomes(module, session_id)
+    return _public_outcomes(module, session_id)
 
 
 if __name__ == "__main__":

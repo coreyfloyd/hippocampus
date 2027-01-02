@@ -1754,3 +1754,126 @@ def test_failed_approved_capture_keeps_proposal_and_ask(sandbox, tool, failure):
                for work in run['work'])
     assert len(set(receipts)) == 1
     assert not (root / 'wiki/other.md').exists()
+
+
+@pytest.mark.parametrize('confirmation', ['deliver-waiting', 'next-sweep', 'resumed'])
+def test_readonly_knowledge_waits_for_outside_push(sandbox, tool, confirmation):
+    checkout, remote, _ = clone_pair(sandbox[0])
+    source(sandbox, PRODUCER, loops=[lesson()])
+    configure(sandbox)
+    config = json.loads(sandbox[2].read_text())
+    config['knowledge_root'] = str(checkout)
+    sandbox[2].write_text(json.dumps(config))
+    target = checkout / 'rules.md'
+    target.write_text(target.read_text() + 'Concurrent user edit.\n')
+    objects = checkout / '.git/objects'
+    objects.chmod(0o555)
+    try:
+        payload = start(sandbox)
+        run, rounds = finish(sandbox, payload, agent(assessment(target)))
+        assert not archived(sandbox, PRODUCER)
+        assert 'Run the suite first.' in target.read_text()
+        assert 'Concurrent user edit.' in target.read_text()
+        second = start(sandbox)
+        assert not any(row['operation'] == 'apply_lesson' for row in second['work'])
+        finish(sandbox, second, agent(assessment(target)))
+    finally:
+        objects.chmod(0o755)
+    git(checkout, 'add', '.')
+    git(checkout, 'commit', '-qm', 'outside commit')
+    git(checkout, 'push', '-q')
+    if confirmation == 'resumed':
+        config = json.loads(sandbox[2].read_text())
+        config['sweep']['open_session_checks'] = ['echo ' + PRODUCER]
+        sandbox[2].write_text(json.dumps(config))
+    if confirmation in ('deliver-waiting', 'resumed'):
+        command(sandbox, 'deliver-waiting', '--report', payload['report'])
+        before = Path(payload['report']).read_bytes()
+        command(sandbox, 'deliver-waiting', '--report', payload['report'])
+        assert Path(payload['report']).read_bytes() == before
+    else:
+        finish(sandbox, start(sandbox), agent(assessment(target)))
+    assert archived(sandbox, PRODUCER) == (confirmation != 'resumed')
+
+
+@pytest.mark.parametrize('confirmation', ['deliver-waiting', 'next-sweep'])
+def test_sequential_replacements_settle_and_archive(sandbox, tool, confirmation):
+    checkout, remote, _ = clone_pair(sandbox[0])
+    target = checkout / 'rules.md'
+    target.write_text('First rule\n')
+    git(checkout, 'add', '.')
+    git(checkout, 'commit', '-qm', 'original rule')
+    git(checkout, 'push', '-q')
+    source(sandbox, PRODUCER, loops=[lesson()])
+    configure(sandbox)
+    config = json.loads(sandbox[2].read_text())
+    config['knowledge_root'] = str(checkout)
+    sandbox[2].write_text(json.dumps(config))
+    proposal = assessment(target, edits=[
+        {'old': 'First rule', 'new': 'Intermediate rule'},
+        {'old': 'Intermediate rule', 'new': 'Final rule'},
+    ])
+    objects = checkout / '.git/objects'
+    objects.chmod(0o555)
+    try:
+        payload = start(sandbox)
+        finish(sandbox, payload, agent(proposal))
+        assert target.read_text() == 'Final rule\n'
+        assert not archived(sandbox, PRODUCER)
+    finally:
+        objects.chmod(0o755)
+    git(checkout, 'commit', '-qam', 'save sequential replacements')
+    target.write_text(target.read_text() + 'Unrelated outside edit.\n')
+    git(checkout, 'add', '.')
+    git(checkout, 'commit', '-qm', 'outside commit')
+    git(checkout, 'push', '-q')
+    if confirmation == 'deliver-waiting':
+        command(sandbox, 'deliver-waiting', '--report', payload['report'])
+        run = read_run(Path(payload['report']))
+        assert section(sandbox, run)['lessons_applied'][0]['delivery'] == 'pushed'
+    else:
+        run, _ = finish(sandbox, start(sandbox), agent(proposal))
+        assert section(sandbox, run)['already_settled'][0]['delivery'] == 'pushed'
+    assert archived(sandbox, PRODUCER)
+    assert target.read_text() == 'Final rule\nUnrelated outside edit.\n'
+
+
+@pytest.mark.parametrize('protection', ['open', 'failed', 'active'])
+def test_waiting_external_delivery_holds_resumed_sessions(sandbox, tool, protection):
+    checkout, remote, _ = clone_pair(sandbox[0])
+    log, routing = pull_request_command(sandbox[0])
+    handoff_path = source(sandbox, PRODUCER, loops=[lesson()])
+    configure(sandbox)
+    write_policy(True, routing + f'lesson-pull-requests:\n  - {sandbox[0].name}/rules\n')
+    objects = checkout / '.git/objects'
+    objects.chmod(0o555)
+    try:
+        payload = start(sandbox)
+        finish(sandbox, payload, agent(assessment(checkout / 'rules.md')))
+    finally:
+        objects.chmod(0o755)
+    assert not log.exists()
+    branches = git(remote, 'for-each-ref')
+    config = json.loads(sandbox[2].read_text())
+    if protection == 'active':
+        original = handoff_path.stat()
+        os.utime(handoff_path, None)
+    else:
+        config['sweep']['open_session_checks'] = ['echo ' + PRODUCER if protection == 'open' else 'false']
+        sandbox[2].write_text(json.dumps(config))
+    command(sandbox, 'deliver-waiting', '--report', payload['report'])
+    assert not log.exists()
+    assert git(remote, 'for-each-ref') == branches
+    assert not archived(sandbox, PRODUCER)
+    assert_checkout_untouched(checkout)
+    if protection == 'active':
+        os.utime(handoff_path, ns=(original.st_atime_ns, original.st_mtime_ns))
+    else:
+        config['sweep']['open_session_checks'] = []
+        sandbox[2].write_text(json.dumps(config))
+    command(sandbox, 'deliver-waiting', '--report', payload['report'])
+    assert len(log.read_text().splitlines()) == 1
+    # A touched handoff keeps its existing source-change archival protection.
+    assert archived(sandbox, PRODUCER) == (protection != 'active')
+    command(sandbox, 'deliver-waiting', '--report', payload['report'])
+    assert len(log.read_text().splitlines()) == 1

@@ -62,3 +62,27 @@ row, and let the checklist deliver its ask.
 
 A sweep in act mode assesses a carried lesson the same way, from its handoff, and returns the
 row to `complete`; see the sweep skill's Apply lessons and knowledge section.
+
+### Waiting lesson delivery
+
+When Git metadata is read-only, an accepted lesson in the knowledge root is
+**written, waiting for its commit**: the working file keeps existing edits and
+normal knowledge-root delivery commits it. Other repositories stay **waiting for
+delivery**, with their checkout untouched. Neither waiting state consumes another
+apply slot or raises a failure ask. An edit missing from both the working file
+and remote branch is offered again with its reason. Only remote confirmation or
+an open pull request settles the lesson.
+If Git cannot confirm a written lesson and the working and remote files match,
+the sweep asks whether to reassess or discard it. Otherwise an uncertain
+comparison retains the waiting lesson and its error.
+
+Whoever schedules the sweep must run
+`python3 scripts/lib/sweep.py deliver-waiting --report PATH` outside the sandbox,
+after the sandboxed agent ends, from the installed runtime directory with the
+sweep's configuration and bindings. Installation does not update an external
+scheduler. The command confirms knowledge-root commits, delivers
+other listed repositories through the lesson pull-request command in an isolated
+clone and temporary worktree, retains failed deliveries with their reason, and
+refreshes the report and archive eligibility. Repeating it preserves receipts.
+The next sweep also confirms knowledge-root lessons. No new setting is needed;
+Claude Code and Codex share these states and command.
